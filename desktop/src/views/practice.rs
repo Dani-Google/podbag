@@ -221,6 +221,7 @@ pub fn entered(d: &mut Desktop) {
         ..PracticeState::default()
     };
     poll(d);
+    crate::views::training::check_live(d);
 }
 
 /// A course session first, else the lesson's.

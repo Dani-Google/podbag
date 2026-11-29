@@ -1515,6 +1515,15 @@ podbag lab remove container-network
 
 - A window with Containers, Images, Volumes, Networks, Training, Kubernetes, Migrate and
   Settings.
+- **Practice containers** and **Practice volumes** are under **Training** in the sidebar.
+  They stay there when the module list is folded.
+- The search box on the **Training** page finds a module by its id, its title in any
+  language, a step's name or a step's command (for example `podbag logs`). A card that a
+  step matched names that step.
+- While a practice session runs, **In progress** shows beside **Training** in the
+  sidebar, or a green dot where the sidebar is too narrow. The module's card shows its
+  step, for example **In progress · 2/10**. The window checks every minute, and every
+  5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
 - Open **Kubernetes** and choose a **Cluster context** from the host's kubeconfig.
   **Current context** follows the active kubectl context. The selector applies only to

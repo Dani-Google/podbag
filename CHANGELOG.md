@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Desktop
+
+- **Practice containers** and **Practice volumes** moved under **Training** in the
+  sidebar, above the module list.
+- The Training page has a search box. It finds modules by id, title in any language,
+  step name or step command, and names the step that matched.
+- While a practice session runs, the sidebar shows **In progress** beside Training (a
+  green dot where it does not fit), and the module's card shows its step, for example
+  **In progress · 2/10**.
+
 ## v0.4.0 (2026-11-28)
 
 ### Desktop
