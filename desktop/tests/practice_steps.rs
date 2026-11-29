@@ -88,6 +88,26 @@ fn training_says_where_each_ui_step_is_done() {
 }
 
 #[test]
+fn the_step_button_says_what_it_does() {
+    let mut h = window();
+    at_the_logs_step(&mut h);
+    let label = app(&h).t("action.logs");
+    // On the row: the step's icon and its name, not a 30 px icon alone.
+    let row = h
+        .hitbox(practice::row_id(0).with("action"))
+        .expect("the Logs button on the lab-web row");
+    assert!(row.w > 30., "the row button is {} px wide", row.w);
+    assert!(h.shows(&label), "the row button says {label}");
+    // The header of the container shown has the same button.
+    h.click_id(practice::row_id(0));
+    wake(&mut h);
+    let header = h
+        .hitbox(practice::DETAIL_ACTION)
+        .expect("the Logs button in the header");
+    assert!(header.w > 30., "the header button is {} px wide", header.w);
+}
+
+#[test]
 fn a_row_step_is_done_by_name_and_its_log_stays_under_its_container() {
     let mut h = window();
     at_the_logs_step(&mut h);

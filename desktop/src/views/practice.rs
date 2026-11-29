@@ -678,15 +678,65 @@ fn start_options(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, flavor: 
     y - y0
 }
 
+/// The action button of a list row or of the header of the item shown.
+struct RowAction {
+    icon: Icon,
+    label: String,
+    enabled: bool,
+    danger: bool,
+    /// The current Training step: the button shows its name next to its icon, so the
+    /// learner finds it. Otherwise it is an icon with its name as the tooltip.
+    step: bool,
+}
+
+impl RowAction {
+    /// The width of the button.
+    fn width(&self, ui: &mut Ui) -> f32 {
+        if self.step {
+            button::width(ui, &self.label, Some(self.icon.id()), false)
+        } else {
+            30.
+        }
+    }
+
+    /// Draws the button with its right edge at `right`; true when clicked.
+    fn show(&self, ui: &mut Ui, id: Id, right: f32, y: f32) -> bool {
+        let w = self.width(ui);
+        let r = Rect::new(right - w, y, w, 30.);
+        if self.step {
+            let kind = if self.danger {
+                ButtonKind::Danger
+            } else {
+                ButtonKind::Primary
+            };
+            button::button(
+                ui,
+                id,
+                r,
+                &self.label,
+                Some(self.icon.id()),
+                kind,
+                self.enabled,
+            )
+        } else {
+            let kind = if self.danger {
+                IconKind::Danger
+            } else {
+                IconKind::Plain
+            };
+            button::icon_button(ui, id, r, self.icon.id(), &self.label, kind, self.enabled)
+        }
+    }
+}
+
 /// A list row: the columns' texts from the left, an optional chip, and the action.
-#[allow(clippy::too_many_arguments)]
 fn list_row(
     ui: &mut Ui,
     id: Id,
     r: Rect,
     cols: &[(String, f32, bool)],
     state: Option<(&str, String)>,
-    action: Option<(Icon, String, bool, bool)>,
+    action: Option<RowAction>,
 ) -> (bool, bool) {
     let t = ui.theme;
     if ui.hovered(id) {
@@ -707,25 +757,27 @@ fn list_row(
         );
         x += w;
     }
+    // A step's named button may reach into the chip's column: the chip stops before it.
+    let action_x = action.as_ref().map(|a| r.right() - 10. - a.width(ui));
     if let Some((s, label)) = state {
         let (fg, bg) = if s == "running" {
             (t.green, t.green_soft)
         } else {
             (t.ink2, t.gray_soft)
         };
-        pill(ui, x, r.y + r.h / 2., &label, fg, bg, avail * 0.2 - 8.);
+        let max = action_x.map_or(avail * 0.2 - 8., |ax| (avail * 0.2 - 8.).min(ax - x - 8.));
+        pill(ui, x, r.y + r.h / 2., &label, fg, bg, max);
     }
     ui.p.hitbox(r, id, CursorIcon::Pointer);
     ui.focusable(id, FocusKind::Activate, r, 6.);
     let mut acted = false;
-    if let Some((icon, label, enabled, danger)) = action {
-        let b = Rect::new(r.right() - 40., r.y + (r.h - 30.) / 2., 30., 30.);
-        let kind = if danger {
-            IconKind::Danger
-        } else {
-            IconKind::Plain
-        };
-        acted = button::icon_button(ui, id.with("action"), b, icon.id(), &label, kind, enabled);
+    if let Some(a) = action {
+        acted = a.show(
+            ui,
+            id.with("action"),
+            r.right() - 10.,
+            r.y + (r.h - 30.) / 2.,
+        );
     }
     (ui.clicked(id) && !acted, acted)
 }
@@ -772,15 +824,15 @@ fn volumes(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, s: &Value) -> 
             return 0.;
         }
         heading(ui, x + 40., y + 3., w - 90., &name, 16.);
-        if button::icon_button(
-            ui,
-            DETAIL_ACTION,
-            Rect::new(x + w - 30., y, 30., 30.),
-            Icon::Remove.id(),
-            &remove_label,
-            IconKind::Danger,
-            can_remove(&name),
-        ) {
+        let step = can_remove(&name);
+        let action = RowAction {
+            icon: Icon::Remove,
+            label: remove_label.clone(),
+            enabled: step,
+            danger: true,
+            step,
+        };
+        if action.show(ui, DETAIL_ACTION, x + w, y) {
             remove(d, name.clone());
         }
         y += 46.;
@@ -838,7 +890,14 @@ fn volumes(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, s: &Value) -> 
                 false,
             ),
         ];
-        let action = Some((Icon::Remove, remove_label.clone(), can_remove(&name), true));
+        let step = can_remove(&name);
+        let action = Some(RowAction {
+            icon: Icon::Remove,
+            label: remove_label.clone(),
+            enabled: step,
+            danger: true,
+            step,
+        });
         let (open, acted) = list_row(ui, row_id(i), Rect::new(x, y, w, 44.), &cols, None, action);
         y += 44.;
         if acted {
@@ -870,10 +929,17 @@ fn containers(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, s: &Value) 
     let stop_label = d.t("action.stop");
     // The row's action: the module `ui` step on the row it names, else the step's Stop.
     let row_action = |d: &Desktop, c: &Value| {
+        let action = |icon, label, danger| RowAction {
+            icon,
+            label,
+            enabled: !d.practice.busy,
+            danger,
+            step: true,
+        };
         if let Some((u, icon, label)) = row_step(s, &container_name(c)) {
-            return Some((icon, d.t(label), !d.practice.busy, u.action == "remove"));
+            return Some(action(icon, d.t(label), u.action == "remove"));
         }
-        can_stop(c).then(|| (Icon::Stop, stop_label.clone(), !d.practice.busy, false))
+        can_stop(c).then(|| action(Icon::Stop, stop_label.clone(), false))
     };
     let do_row = |d: &mut Desktop, c: &Value| match row_step(s, &container_name(c)) {
         Some((u, ..)) => {
@@ -913,16 +979,10 @@ fn containers(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, s: &Value) 
             return 0.;
         }
         heading(ui, x + 40., y + 3., w - 90., &name, 16.);
-        if let Some((icon, label, enabled, danger)) = row_action(d, &c) {
-            let kind = if danger {
-                IconKind::Danger
-            } else {
-                IconKind::Plain
-            };
-            let b = Rect::new(x + w - 30., y, 30., 30.);
-            if button::icon_button(ui, DETAIL_ACTION, b, icon.id(), &label, kind, enabled) {
-                do_row(d, &c);
-            }
+        if let Some(action) = row_action(d, &c)
+            && action.show(ui, DETAIL_ACTION, x + w, y)
+        {
+            do_row(d, &c);
         }
         y += 46.;
         y += step_button(d, ui, x, y, w, s, &rows);
