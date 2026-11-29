@@ -1,6 +1,6 @@
 use podbag_desktop::{Desktop, Msg, Options, Page, dialogs, shell, views::extensions as ext};
 use podbag_desktop_core::{Backend, mock::Options as MockOptions};
-use podbag_ui::{Synthetic, testing::Harness, ui::UiView};
+use podbag_ui::{KeyPress, Synthetic, testing::Harness, ui::UiView};
 
 type Window = Harness<UiView<Desktop>>;
 
@@ -58,6 +58,20 @@ fn installs_grants_revokes_and_removes_the_selected_manifest() {
     h.click_id(dialogs::YES);
     drain(&mut h);
     assert!(h.shows("Install a local Podbag extension manifest to get started."));
+}
+
+#[test]
+fn a_pasted_path_installs_the_manifest() {
+    let mut h = window();
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/workspace-checklist.json");
+    h.clipboard().write(file.to_string_lossy().into());
+    h.click_id(ext::PATH);
+    // The key the app menu's Paste gives the window (main.rs).
+    h.input(Synthetic::Key(KeyPress::shortcut('v')));
+    h.click_id(ext::INSTALL);
+    drain(&mut h);
+    assert!(h.shows("Workspace checklist"));
 }
 
 #[test]
