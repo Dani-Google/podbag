@@ -1,0 +1,67 @@
+name: macOS v0.4.1 live QA
+
+on:
+  push:
+    branches: [qa/macos-v041-live]
+    paths: ['.github/workflows/macos-v041-qa.yml', 'dev/qa/macos/**']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  packaged:
+    name: ${{ matrix.arch }} packaged GUI TUI CLI
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: aarch64, runner: macos-15, vm: '0'}
+          - {arch: x86_64, runner: macos-15-intel, vm: '1'}
+    env:
+      QA_ARTIFACTS: ${{ github.workspace }}/macos-qa-evidence
+      QA_ARCH: ${{ matrix.arch }}
+      QA_VM: ${{ matrix.vm }}
+      PODBAG_MAC_HOME: ${{ github.workspace }}/macos-qa-machine
+      PODBAG_UI_DIR: ${{ github.workspace }}/macos-qa-ui
+      DOCKER_CONFIG: ${{ github.workspace }}/macos-qa-docker
+      PODBAG_VM_CPUS: '2'
+      PODBAG_VM_IDLE: '0'
+      PODBAG_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: podbag-${{ matrix.arch }}-macos
+          run-id: 46382277864
+          github-token: ${{ github.token }}
+          path: packaged/cli
+      - uses: actions/download-artifact@v8
+        with:
+          name: podbag-desktop-${{ matrix.arch }}-macos
+          run-id: 46382277864
+          github-token: ${{ github.token }}
+          path: packaged/desktop
+      - name: Stage the release binaries
+        run: |
+          mkdir -p "$QA_ARTIFACTS" "$PODBAG_UI_DIR" "$DOCKER_CONFIG" packaged/app
+          chmod +x "packaged/cli/podbag-$QA_ARCH-macos"
+          ditto -x -k "packaged/desktop/podbag-desktop-$QA_ARCH-macos.zip" packaged/app
+          codesign --verify --strict "packaged/cli/podbag-$QA_ARCH-macos"
+          codesign --verify --strict --deep packaged/app/podbag.app
+          file "packaged/cli/podbag-$QA_ARCH-macos" packaged/app/podbag.app/Contents/MacOS/podbag-desktop
+          sw_vers
+          stat -f '%Su' /dev/console
+          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          xcrun swiftc dev/qa/macos/window.swift -o packaged/window
+      - name: Compare native inputs and outputs
+        run: python3 -u dev/qa/macos/live.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-qa-${{ matrix.arch }}
+          path: macos-qa-evidence
+          if-no-files-found: warn
+          retention-days: 14
