@@ -248,6 +248,15 @@ fn remove_parent(dir: &Path, parent: &str) {
             .status()
     };
     assert!(status.unwrap().success());
+    if !root_mode() {
+        assert!(
+            std::process::Command::new("systemctl")
+                .args(["--user", "revert", &format!("{parent}.slice")])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 }
 
 fn page_aligned(bytes: u64) -> u64 {
