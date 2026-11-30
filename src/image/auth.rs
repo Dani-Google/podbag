@@ -444,7 +444,18 @@ impl Credentials {
         let program = format!("docker-credential-{helper}");
         let path = match &self.helper_dir {
             Some(d) => d.join(&program),
-            None => PathBuf::from(&program),
+            None => {
+                #[cfg(target_os = "macos")]
+                if helper == "osxkeychain"
+                    && let Some(path) = crate::client::choice::find_tool(&program)
+                {
+                    path
+                } else {
+                    PathBuf::from(&program)
+                }
+                #[cfg(not(target_os = "macos"))]
+                PathBuf::from(&program)
+            }
         };
         let fail = |why: String| {
             Error::new(
@@ -458,6 +469,8 @@ impl Credentials {
             )
         };
         let mut command = Command::new(&path);
+        #[cfg(target_os = "macos")]
+        crate::macos::keychain::use_account_home(&mut command);
         command
             .arg(action)
             .stdin(Stdio::piped())
@@ -481,6 +494,16 @@ impl Credentials {
             let said = String::from_utf8_lossy(if out.is_empty() { &err } else { &out })
                 .trim()
                 .to_string();
+            let next = if cfg!(target_os = "macos")
+                && helper == "osxkeychain"
+                && (said.contains("(-60008)")
+                    || said.contains("(-25308)")
+                    || said.contains("session does not allow user interaction"))
+            {
+                "unlock the login keychain in Keychain Access from your macOS session, then retry"
+            } else {
+                "check the credential helper"
+            };
             return Err(Error::new(
                 ErrorKind::Runtime,
                 format!("{program} {action} failed"),
@@ -489,7 +512,7 @@ impl Credentials {
                 } else {
                     said
                 },
-                "check the credential helper",
+                next,
             ));
         }
         Ok(out)

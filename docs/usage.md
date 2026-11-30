@@ -2222,6 +2222,8 @@ The synchronizer ignores its recovery and temporary files.
 
 - `login`, `logout` and `search` run on the Mac. Logins stay in the Mac's Docker config
   and its keychain (`credsStore: "osxkeychain"`).
+- The `osxkeychain` helper uses the current macOS account's login keychain when
+  `HOME` points to another directory. `DOCKER_CONFIG` still selects the Docker configuration.
 - `pull`, `push`, `run` and `create` take the Mac's login for the image's registry to the
   VM with the command. It stays in memory there: nothing is written to the VM's disk.
 - `build` takes the Mac's logins for the registries its Dockerfile pulls from, in the same
