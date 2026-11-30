@@ -1,0 +1,10 @@
+PASS_REAL tui-training-cli-volume-persistence-01-pull {'index': 1, 'check': {'kind': 'image-exists', 'name': 'docker.io/library/busybox:1.37.0'}}
+PASS_REAL tui-training-cli-volume-persistence-02-create {'index': 2, 'check': {'kind': 'volume-exists', 'name': 'training-data'}}
+PASS_REAL tui-training-cli-volume-persistence-03-write {'index': 3, 'check': {'kind': 'container-exited', 'name': 'app-a', 'code': 0}}
+PASS_REAL tui-training-cli-volume-persistence-04-removeWriter {'index': 4, 'check': {'kind': 'container-absent', 'name': 'app-a'}}
+PASS_REAL tui-training-cli-volume-persistence-05-read {'index': 5, 'check': {'kind': 'stdout-equals', 'text': 'hello from app-a'}}
+PASS_REAL tui-training-cli-volume-persistence-06-removeReader {'index': 6, 'check': {'kind': 'container-absent', 'name': 'app-b'}}
+PASS_REAL tui-training-cli-volume-persistence-07-inspect {'index': 7, 'check': {'kind': 'output-contains', 'text': 'training-data'}}
+PASS_REAL tui-training-cli-volume-persistence-08-delete {'index': 8, 'check': {'kind': 'volume-absent', 'name': 'training-data'}}
+PASS_REAL tui-training-cli-volume-persistence-09-checkVolumes {'index': 9, 'check': {'kind': 'volumes-empty'}}
+PASS_REAL tui-training-cli-volume-persistence-10-finish {'message': '\nPodbag Training · Keep files across containers\nhttps://podbag.dev/blog/volume-persistence/\n\ntraining $

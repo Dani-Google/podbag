@@ -1,0 +1,30 @@
+Podbag Training · Keep files across containers
+https://podbag.dev/blog/volume-persistence/
+training $ podbag pull docker.io/library/busybox:1.37.0
+Pulling docker.io/library/busybox:1.37.0 (1 layers)
+  layer 1 68fe9bff2ad4: done (2.21MB)
+docker.io/library/busybox:1.37.0@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+training $ podbag volume create training-data
+training-data
+training $ podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf "%s\n" "hello from app-a" > /data/note.txt'
+training $ podbag rm app-a
+0d02fe676248bd98dd57ea02fde8585e15ddc0e0410eccc174ece5a70c1aa2a5
+training $ podbag run --name app-b --network none -v training-data:/data:ro docker.io/library/busybox:1.37.0 cat /data/note.txt
+hello from app-a
+training $ podbag rm app-b
+28c9317f69b5d6afcdbc13a18235198f498de379e2a0ce44ee67684522fd61e2
+training $ podbag volume inspect training-data
+{
+  "name": "training-data",
+  "mountpoint": "/tmp/podbag-container-ZkmY1S/data/volumes/training-data/data",
+  "created": 1796056601,
+  "anonymous": false,
+  "labels": {}
+}
+training $ podbag volume rm training-data
+training-data
+training $ podbag volume ls
+DRIVER    VOLUME NAME
+Verified. Type exit to finish the lab.
+training $ exit
+Lab complete. Practice resources removed.

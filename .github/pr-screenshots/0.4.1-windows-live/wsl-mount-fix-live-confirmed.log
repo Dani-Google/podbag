@@ -1,0 +1,7 @@
+podbag 0.4.1
+WIN-DRVFS-FIX-INPUT
+WINDOWS_READBACK=WIN-DRVFS-FIX-OUTPUT
+  NAME                  STATE           VERSION
+* podbag                Running         2
+  PodbagMountFixLive    Running         2
+  PodbagQADiag          Stopped         2
