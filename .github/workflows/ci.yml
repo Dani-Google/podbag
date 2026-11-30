@@ -117,6 +117,9 @@ jobs:
       - name: Store tests
         timeout-minutes: 30
         run: cargo test --test store --test image_mount
+      - name: Coding task sandbox tests
+        timeout-minutes: 5
+        run: cargo test --locked --test agent_sandboxes
       - name: Exercise NVIDIA device selection and driver hooks
         if: matrix.mode == 'root'
         timeout-minutes: 5

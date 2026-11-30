@@ -5,6 +5,7 @@ The [README](../README.md) shows how to install podbag. This page shows what it 
 ## Contents
 
 - [Commands](#commands)
+- [Coding task sandboxes](#coding-task-sandboxes)
 - [How containers run](#how-containers-run)
   - [Forward container logs](#forward-container-logs)
   - [No daemon](#no-daemon)
@@ -156,6 +157,44 @@ podbag tutorial status                       # the volume and HTTP tutorial
 podbag system docker use                     # point the docker command at podbag
 podbag upgrade                               # install the latest release
 ```
+
+## Coding task sandboxes
+
+`podbag sandbox` runs commands in a normal Podbag container with its own copy of a
+workspace. Create one sandbox per task. Give each sandbox a different name to run
+tasks concurrently.
+
+```sh
+podbag sandbox create --name agent-tests --image node:22 --workspace .
+podbag sandbox exec agent-tests -- npm test
+podbag sandbox stop agent-tests
+podbag sandbox export agent-tests > agent-tests.tar
+podbag sandbox rm agent-tests
+```
+
+- Ask a local coding agent, such as Codex, to use `podbag sandbox exec agent-tests --`
+  for test commands. Each command starts in `/workspace`. Output streams to stdout and
+  stderr, and Podbag returns the command's exit code. Use `--interactive` to pass stdin.
+- Prepare the dependencies in the image if tests need them. The image needs `/bin/sh`
+  and `sleep`. Podbag can pull the image during creation. The running sandbox has no
+  network unless you create it with `--network`, which grants access through the
+  Podbag bridge.
+- The workspace is copied with its hidden files. Choose the directory deliberately
+  and keep secrets outside it. Symbolic links are copied as links. The sandbox gets
+  no host directory mounts, host environment variables, or host credential sockets.
+- The default limits are one CPU, 1 GiB of memory, and 256 processes and threads.
+  Adjust them with `--cpus`, `--memory`, and `--pids-limit`. The Linux engine needs
+  cgroup v2 with the controllers available, including user delegation for rootless
+  operation. The sandbox drops all capabilities and blocks gaining privileges.
+- Stopping a sandbox keeps its files. Use `sandbox start` to resume it. Export after
+  stopping to capture a stable copy. Inspect the archive before extracting the
+  `workspace/` directory to a separate location. Removing the sandbox discards its
+  private files without changing the source directory or the export. Use `rm --force`
+  to stop and remove a running sandbox.
+- The engine runs directly on Linux and inside the Podbag Linux VM on macOS. A Mac
+  source directory must be shared with the VM so the CLI can read it for the copy.
+  Each sandbox shares the Linux kernel with the engine and its other containers.
+  Use a dedicated VM for code that requires a stronger isolation boundary.
 
 ## How containers run
 
