@@ -489,7 +489,7 @@ fn migrate_container(
     owner: &str,
     created: &mut Owned<'_>,
     progress: &impl Fn(&str),
-) -> Result<(), String> {
+) -> Result<String, String> {
     let spec = from.inspect(Kind::Containers, id).map_err(|e| e.message)?;
     let name = field(&spec, "Name")?.trim_start_matches('/');
     require_new(to, Kind::Containers, name)?;
@@ -646,7 +646,8 @@ fn migrate_container(
         let checked = to
             .inspect(Kind::Containers, target)
             .map_err(|e| e.message)?;
-        verify_container(&spec, &checked)
+        verify_container(&spec, &checked)?;
+        Ok(name.to_owned())
     })();
     with_cleanup(result, source.clean())
 }
@@ -696,8 +697,7 @@ pub fn migrate_with_destination_name(
             &owner,
             &mut dest,
             &progress,
-        )
-        .map(|()| id.to_owned()),
+        ),
         Kind::Networks => Err("Select a container, image or volume".into()),
     };
     match result {
