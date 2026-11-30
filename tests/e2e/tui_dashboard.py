@@ -136,7 +136,7 @@ esac
     kubectl = root / "kubectl"
     kubectl.write_text("""#!/bin/sh
 case "$*" in
-  'api-versions '*) printf 'v1\\\\n' ;;
+  'api-versions '*) printf 'v1\\n' ;;
   'config get-contexts -o name') printf 'development\\nstaging\\n' ;;
   'config view'*) printf '{"name":"development","context":{"namespace":"apps"}}' ;;
   '--context=development --namespace=apps get pods web '*) printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"web","uid":"1"},"spec":{}}' ;;
