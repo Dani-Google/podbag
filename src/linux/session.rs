@@ -265,7 +265,11 @@ fn create() -> Result<u32> {
         )
     };
     if ret == -1 {
-        return Err(fail("create", std::io::Error::last_os_error()));
+        return Err(super::userns_create_error(
+            true,
+            "cannot create the rootless network session",
+            std::io::Error::last_os_error(),
+        ));
     }
     if ret == 0 {
         drop(sync_w);

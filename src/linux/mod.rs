@@ -36,13 +36,54 @@ pub(crate) fn userns_denial(
     if !rootless || !is_apparmor_userns_denial(rootless, errno, &apparmor_label(pid)) {
         return None;
     }
-    Some(Error::new(
+    Some(apparmor_userns_error())
+}
+
+fn apparmor_userns_error() -> Error {
+    Error::new(
         ErrorKind::MissingRequirement,
         "cannot create an unprivileged user namespace",
         "AppArmor restricts user namespaces for programs without a profile \
          (kernel.apparmor_restrict_unprivileged_userns=1)",
         "install an AppArmor profile for podbag that allows userns (see README, \"AppArmor\"), then run again",
-    ))
+    )
+}
+
+/// A failed clone that creates a user namespace. If AppArmor cannot transition an
+/// unconfined process to `unprivileged_userns`, clone itself fails and there is no
+/// child label to inspect. Only this creation failure uses the parent's label and
+/// the restriction sysctl; filesystem permission errors keep their own diagnosis.
+pub(crate) fn userns_create_error(rootless: bool, what: &str, e: std::io::Error) -> Error {
+    let restricted =
+        std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+            .is_ok_and(|v| v.trim() == "1");
+    if is_apparmor_userns_create_denial(
+        rootless,
+        e.raw_os_error().unwrap_or(0),
+        &apparmor_label(None),
+        restricted,
+    ) {
+        return apparmor_userns_error();
+    }
+    Error::new(
+        ErrorKind::Runtime,
+        what,
+        e.to_string(),
+        "check that user namespaces are enabled: `sysctl user.max_user_namespaces` must be above 0",
+    )
+}
+
+fn is_apparmor_userns_create_denial(
+    rootless: bool,
+    errno: i32,
+    label: &str,
+    restricted: bool,
+) -> bool {
+    is_apparmor_userns_denial(rootless, Some(errno), label)
+        || (rootless
+            && matches!(errno, libc::EPERM | libc::EACCES)
+            && restricted
+            && label.split_whitespace().next() == Some("unconfined"))
 }
 
 /// True when the failure is a permission error (or a failed helper tool) in rootless mode
@@ -95,5 +136,33 @@ mod tests {
     fn other_errors_and_root_mode_are_not_blamed() {
         assert!(!is_apparmor_userns_denial(true, Some(libc::ENOENT), DENIED));
         assert!(!is_apparmor_userns_denial(false, Some(libc::EPERM), DENIED));
+    }
+
+    #[test]
+    fn clone_denial_can_precede_the_apparmor_transition() {
+        for errno in [libc::EPERM, libc::EACCES] {
+            assert!(is_apparmor_userns_create_denial(
+                true,
+                errno,
+                "unconfined",
+                true
+            ));
+            assert!(is_apparmor_userns_create_denial(true, errno, DENIED, true));
+        }
+    }
+
+    #[test]
+    fn clone_denial_needs_permission_and_an_apparmor_restriction() {
+        for (rootless, errno, label, restricted) in [
+            (false, libc::EACCES, "unconfined", true),
+            (true, libc::ENOMEM, "unconfined", true),
+            (true, libc::EPERM, "unconfined", false),
+            (true, libc::EPERM, "", true),
+            (true, libc::EPERM, "podbag-dev (unconfined)", true),
+        ] {
+            assert!(!is_apparmor_userns_create_denial(
+                rootless, errno, label, restricted
+            ));
+        }
     }
 }

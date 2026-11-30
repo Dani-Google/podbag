@@ -58,12 +58,10 @@ pub fn run_in_namespaces<T: Serialize + DeserializeOwned>(
         )
     };
     if pid == -1 {
-        let e = std::io::Error::last_os_error();
-        return Err(Error::new(
-            ErrorKind::Runtime,
+        return Err(super::userns_create_error(
+            true,
             "cannot create a user namespace",
-            e.to_string(),
-            "check that user namespaces are enabled: `sysctl user.max_user_namespaces` must be above 0",
+            std::io::Error::last_os_error(),
         ));
     }
     if pid == 0 {
