@@ -18,8 +18,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {arch: aarch64, runner: macos-15, vm: '0'}
-          - {arch: x86_64, runner: macos-15-intel, vm: '1'}
+          - {arch: aarch64, runner: macos-26, vm: '0'}
+          - {arch: x86_64, runner: macos-26-intel, vm: '1'}
     env:
       QA_ARTIFACTS: ${{ github.workspace }}/macos-qa-evidence
       QA_ARCH: ${{ matrix.arch }}
@@ -45,6 +45,7 @@ jobs:
           github-token: ${{ github.token }}
           path: packaged/desktop
       - name: Stage the release binaries
+        id: stage
         run: |
           mkdir -p "$QA_ARTIFACTS" "$PODBAG_UI_DIR" "$DOCKER_CONFIG" packaged/app
           chmod +x "packaged/cli/podbag-$QA_ARCH-macos"
@@ -58,6 +59,10 @@ jobs:
           xcrun swiftc dev/qa/macos/window.swift -o packaged/window
       - name: Compare native inputs and outputs
         run: python3 -u dev/qa/macos/live.py
+      - name: Actual CLI and TUI Training steps
+        if: ${{ always() && matrix.vm == '1' && steps.stage.outcome == 'success' }}
+        timeout-minutes: 20
+        run: python3 -u dev/qa/macos/training.py
       - uses: actions/upload-artifact@v7
         if: always()
         with:
