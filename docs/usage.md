@@ -2363,6 +2363,9 @@ docker buildx build --load -t app .
 - The first command imports the distribution into `%LOCALAPPDATA%\podbag\wsl`, with the
   engine that `podbag.exe` carries.
 - A newer `podbag.exe` updates the engine there. Images, containers and volumes stay.
+- After upgrading from a version without the drive-mount helper, run
+  `podbag vm restart` if the Windows drives are still missing. This stops its containers
+  and lets WSL mount the drives with the new helper.
 
 ### How it works
 

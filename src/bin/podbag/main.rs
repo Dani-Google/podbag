@@ -67,6 +67,14 @@ fn migrate(
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    if let Some(result) = podbag::wsl::drive_mount_command(std::env::args_os()) {
+        if let Err(err) = result {
+            eprintln!("podbag: cannot mount the WSL drive: {err}");
+            std::process::exit(1);
+        }
+        std::process::exit(0);
+    }
     // A login a front end (macOS, Windows) sent with the command: kept in memory, gone
     // from the environment before any thread or child process starts.
     // SAFETY: the first thing in main; no other thread runs yet.
