@@ -1,9 +1,7 @@
 //! Training, Migrate, updates, registry login, the import from Docker and the notices,
 //! on the mock backend through the headless harness.
 
-use podbag_desktop::views::{
-    import, login, migrate, notices, practice, pull, settings, training, updates,
-};
+use podbag_desktop::views::{import, login, migrate, notices, practice, pull, training, updates};
 use podbag_desktop::{Desktop, Msg, Options, Page, dialogs, shell};
 use podbag_desktop_core::Backend;
 use podbag_desktop_core::mock::{Options as MockOptions, Scenario, sample_module};
@@ -319,10 +317,14 @@ fn opening_the_failed_container_is_the_inspect_step() {
 #[test]
 fn an_update_check_shows_the_new_version_and_update_needs_an_administrator() {
     let mut h = window();
-    // Tall enough to show the whole section.
+    h.resize(560., 480.);
+    h.click_id(shell::TOP_UPDATES);
+    assert_eq!(app(&h).page, Page::Settings);
+    assert!(app(&h).open_sections.contains("updates"));
+    assert_eq!(h.focused(), Some(updates::CHECK));
+    assert!(h.hitbox(updates::CHECK).is_some());
+    // Leave room for the administrator instructions after the check.
     h.resize(1200., 1400.);
-    h.click_id(shell::TOP_SETTINGS);
-    h.click_id(settings::section_id("updates"));
     assert!(!app(&h).updates.as_ref().unwrap().newer);
     assert!(h.hitbox(podbag_ui::Id::of("status-update")).is_none());
     h.click_id(updates::CHECK);
