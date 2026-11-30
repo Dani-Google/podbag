@@ -306,12 +306,22 @@ impl<V: View> Host<V> {
         self.dispatch(Event::PointerLeft);
     }
 
-    /// Count presses on the same hitbox for widgets and the draggable title bar.
-    pub fn record_press(&mut self, pos: Point, hit: Option<Id>) -> u8 {
+    pub fn titlebar_double_click(&mut self, pos: Point) -> bool {
+        #[cfg(windows)]
+        // SAFETY: GetDoubleClickTime reads a process-independent setting and takes no pointers.
+        let interval = Duration::from_millis(unsafe {
+            windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime()
+        } as u64);
+        #[cfg(not(windows))]
+        let interval = MULTI_CLICK;
+        self.record_press(pos, self.hover, interval) == 2
+    }
+
+    fn record_press(&mut self, pos: Point, hit: Option<Id>, interval: Duration) -> u8 {
         let now = Instant::now();
         let clicks = match self.last_press {
             Some((t, p, h, n))
-                if now - t < MULTI_CLICK && p.distance(pos) <= MULTI_CLICK_SLOP && h == hit =>
+                if now - t < interval && p.distance(pos) <= MULTI_CLICK_SLOP && h == hit =>
             {
                 n.saturating_add(1)
             }
@@ -325,7 +335,7 @@ impl<V: View> Host<V> {
         let Some(pos) = self.pointer else { return };
         let hit = self.scene.hit(pos).map(|h| h.id);
         if pressed {
-            let clicks = self.record_press(pos, hit);
+            let clicks = self.record_press(pos, hit, MULTI_CLICK);
             self.dispatch(Event::PointerDown {
                 pos,
                 hit,

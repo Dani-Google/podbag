@@ -138,6 +138,34 @@ fn client_caption_fits_the_minimum_width_and_uses_the_system_close_policy() {
 }
 
 #[test]
+fn client_window_controls_work_above_a_modal() {
+    use podbag_ui::WindowFrame;
+
+    let (mut h, _) = window(true);
+    h.set_window_frame(WindowFrame::Client { maximized: false });
+    h.view_mut().app.desktop.open_pull();
+    h.repaint();
+    h.click_id(shell::WINDOW_MAXIMIZE);
+    assert_eq!(h.window_frame(), WindowFrame::Client { maximized: true });
+    assert!(app(&h).in_dialog());
+    let minimize = h.hitbox(shell::WINDOW_MINIMIZE).unwrap().center(0., 0.);
+    let hit = h.scene().hit(podbag_ui::Point::new(minimize.x, minimize.y));
+    assert_eq!(hit.map(|hit| hit.id), Some(shell::WINDOW_MINIMIZE));
+    h.tab();
+    assert!(
+        ![
+            shell::WINDOW_MINIMIZE,
+            shell::WINDOW_MAXIMIZE,
+            shell::WINDOW_CLOSE
+        ]
+        .contains(&h.focused().unwrap())
+    );
+    h.click_id(shell::WINDOW_CLOSE);
+    assert!(!h.window_visible());
+    assert!(!h.quit_requested());
+}
+
+#[test]
 fn tray_items_open_the_window_where_they_say() {
     let (mut h, _) = window(true);
     h.close_window();

@@ -59,7 +59,16 @@ pub(crate) fn titlebar_press(window: &Window) {
         .map(|s| s.to_string());
     match action.as_deref() {
         Some("Minimize") => native.performMiniaturize(None),
-        None | Some("Maximize" | "Fill") => native.performZoom(None),
+        Some("Fill") => {
+            // AppKit's Fill action applies the system tiling margins, including on
+            // repeated clicks. Older versions that lack it fall back to Zoom.
+            // SAFETY: this is a window action taking a nullable sender. The responder
+            // chain checks whether the selector is supported before dispatching it.
+            if !unsafe { native.tryToPerform_with(sel!(_zoomFill:), None) } {
+                native.performZoom(None);
+            }
+        }
+        None | Some("Maximize") => native.performZoom(None),
         _ => {}
     }
 }

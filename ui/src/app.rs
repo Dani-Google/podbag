@@ -438,7 +438,7 @@ impl<V: View> Live<V> {
                 WindowFrame::Client { maximized } => {
                     // Wait for movement before handing the pointer to the window manager.
                     // A stationary first click must still allow a second click to maximize.
-                    if self.host.record_press(pos, self.host.hover) == 2 {
+                    if self.host.titlebar_double_click(pos) {
                         self.window.set_maximized(!maximized);
                     } else {
                         self.drag_start = Some(pos);

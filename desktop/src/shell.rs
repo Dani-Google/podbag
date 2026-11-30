@@ -137,7 +137,9 @@ fn topbar(d: &mut Desktop, ui: &mut Ui, top: Rect, left: f32) {
     }
 
     if let WindowFrame::Client { maximized } = ui.p.window_frame() {
-        caption_buttons(d, ui, &mut row, maximized);
+        ui.on_layer(podbag_ui::layer::WINDOW_CONTROLS, |ui| {
+            caption_buttons(d, ui, &mut row, maximized)
+        });
     }
     let mut updates = Item::new(d.t("settings.updates"));
     updates.id = Some(TOP_UPDATES);
