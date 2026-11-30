@@ -1602,8 +1602,8 @@ podbag lab remove container-network
 - Open shell opens a terminal window: Terminal on macOS, the first terminal found on
   Linux, a console window on Windows.
 - Light and dark themes follow the system. Settings can change the theme.
-- Languages: English, 한국어, 日本語, 简体中文, Filipino, Español and Tiếng Việt. The app
-  follows the system language. Settings can change it.
+- Languages: English, 한국어, 日本語, 简体中文, Filipino, Español, Tiếng Việt and Русский.
+  The app follows the system language. Settings can change it.
 
 #### Local development cluster
 
@@ -2141,6 +2141,12 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
 
 - Pods and containers: create, start, stop, remove, status and lists, with filters.
 - `kubectl logs`, `exec`, `attach` and `port-forward` (over SPDY, as the kubelet sends them).
+- `kubectl attach -it` and `kubectl run -it` reach a container's terminal (`tty: true`):
+  the input, size changes, and the output as it comes.
+- Leaving an attach keeps the container running. A new attach reaches the same terminal.
+- With a terminal, `stdinOnce` does not end the container's input. A terminal has no end
+  of input. containerd does the same.
+- Output written before the attach does not show. `kubectl logs` has it.
 - Probes: exec probes (ExecSync, with a timeout), and HTTP and TCP probes.
 - Resources: CPU, memory, swap, cpusets, huge pages, and live updates of them.
 - The reason `OOMKilled` when a container ran out of memory.
@@ -2148,17 +2154,21 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
 - Security: users and groups, a read-only root, privileged containers, capabilities,
   `allowPrivilegeEscalation: false`, the default seccomp filter, masked and read-only
   paths, kernel settings (sysctls), devices.
-- Mounts, with host-to-container propagation.
+- Mounts, with host-to-container and bidirectional propagation.
+- A `Bidirectional` mount needs a host path on a shared mount (`findmnt -o PROPAGATION`).
+  The kubelet's folder is shared. podbag does not change the host's mounts.
+- A mount that a container makes below a `Bidirectional` mount stays on the host after the
+  container stops, as with runc.
+- Image volumes (`volumes[].image`), with or without `subPath`. They are read-only and
+  noexec.
+- An image that an image volume uses stays until its container is removed.
 - Container events (GetContainerEvents).
 
 ### What does not work
 
 - User namespaces for pods (`hostUsers: false`).
 - SELinux labels, AppArmor profiles, and seccomp profiles from files (`Localhost`).
-- Mounts that propagate from the container back to the host (`Bidirectional`).
-- Image volumes, checkpoints, runtime classes other than the default one.
-- Input to a container that has a terminal, through `kubectl attach`. Input works without
-  a terminal (`stdin: true`, `tty: false`).
+- Checkpoints, runtime classes other than the default one.
 
 ## macOS
 
@@ -2286,7 +2296,12 @@ The synchronizer ignores its recovery and temporary files.
 
 ### Resources
 
-- Memory: 2 GiB. CPUs: the Mac's, up to 8. Idle power-off: 60 seconds.
+- The default CPU count is half of the Mac's logical CPUs, rounded down, with a minimum
+  of 1 and a maximum of 16. The default memory is a quarter of the Mac's memory, rounded
+  down to 256 MiB steps, with a minimum of 1 GiB and a maximum of 16 GiB. The defaults
+  also respect the Mac's memory limit below and the upper limits of Apple's virtualization
+  framework. For example, a Mac with 10 logical CPUs and 24 GiB gets 5 CPUs and 6 GiB.
+  Idle power-off: 60 seconds.
 - `podbag vm set` changes them and saves them in `~/.podbag/vm.json`:
 
 ```sh
@@ -2363,6 +2378,9 @@ docker buildx build --load -t app .
 - The first command imports the distribution into `%LOCALAPPDATA%\podbag\wsl`, with the
   engine that `podbag.exe` carries.
 - A newer `podbag.exe` updates the engine there. Images, containers and volumes stay.
+- After upgrading from a version without the drive-mount helper, run
+  `podbag vm restart` if the Windows drives are still missing. This stops its containers
+  and lets WSL mount the drives with the new helper.
 
 ### How it works
 
