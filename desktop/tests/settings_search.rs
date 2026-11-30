@@ -140,6 +140,34 @@ fn nothing_found_escape_and_clear() {
 }
 
 #[test]
+fn a_linux_search_result_reveals_its_control_below_the_fold() {
+    for keyboard in [false, true] {
+        let mut h = window(MockOptions {
+            platform: Some("linux"),
+            ..MockOptions::default()
+        });
+        h.resize(700., 500.);
+        query(&mut h, "Check for updates");
+        let result = result_id("update.check");
+        assert!(h.hitbox(result).is_some());
+        if keyboard {
+            press(&mut h, NamedKey::ArrowDown);
+            press(&mut h, NamedKey::Enter);
+        } else {
+            h.click_id(result);
+        }
+        h.repaint();
+        let control = podbag_desktop::views::updates::CHECK;
+        assert_eq!(h.focused(), Some(control));
+        assert!(
+            app(&h).settings_scroll.offset > 0.,
+            "the selected control must scroll into view"
+        );
+        assert!(h.hitbox(control).is_some(), "the control must be clickable");
+    }
+}
+
+#[test]
 fn results_move_with_the_arrows() {
     let mut h = english();
     query(&mut h, "Virtual machine");

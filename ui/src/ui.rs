@@ -209,7 +209,7 @@ pub struct Memory {
     alias_next: HashMap<Id, Id>,
     /// The focus came from the keyboard: show the focus ring.
     focus_visible: bool,
-    /// Tab moved the focus this frame (scroll views bring it into view).
+    /// Tab or an explicit focus request moved focus (scroll views reveal it).
     focus_moved: bool,
     /// The one text selection of the window: its widget, the range and the text.
     selection: Option<(Id, Selection)>,
@@ -393,6 +393,9 @@ impl Ui<'_, '_> {
     }
 
     pub fn focus(&mut self, id: Option<Id>) {
+        if self.p.focused() != id {
+            self.mem.focus_moved = true;
+        }
         self.p.set_focus(id);
     }
 
