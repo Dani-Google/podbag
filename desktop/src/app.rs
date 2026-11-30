@@ -1805,6 +1805,8 @@ impl Desktop {
     /// The search box of the page, if it shows one.
     fn search_field(&self) -> Option<Id> {
         match self.page {
+            Page::Settings => Some(self.settings_search.input.id),
+            Page::Training if self.training.view.is_none() => Some(self.training.search.id),
             Page::Kubernetes if self.kube.error.is_none() && !self.kube.loading => {
                 Some(self.kube.search.id)
             }

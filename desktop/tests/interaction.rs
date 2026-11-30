@@ -2,7 +2,7 @@
 //! container actions, dialogs, the pull panel, languages, search and logs.
 
 use podbag_desktop::app::{KubeKind, Tab};
-use podbag_desktop::views::{detail, pull, resources, settings};
+use podbag_desktop::views::{detail, pull, resources, settings, settings_search, training};
 use podbag_desktop::{Desktop, Options, Page, dialogs, shell};
 use podbag_desktop_core::mock::{Options as MockOptions, Scenario};
 use podbag_desktop_core::{Backend, Event, Kind};
@@ -281,6 +281,23 @@ fn search_filters_the_list_and_ctrl_f_focuses_it() {
         h.hitbox(row(Kind::Containers, 0)).is_none(),
         "nothing matches"
     );
+}
+
+#[test]
+fn search_shortcut_focuses_settings_and_training() {
+    let mut h = window();
+
+    h.click_id(shell::nav_id(Page::Settings));
+    h.press_key(KeyPress::shortcut('k'));
+    assert_eq!(h.focused(), Some(settings_search::SEARCH));
+    type_text(&mut h, "Check for updates");
+    assert!(h.shows("Check for updates"));
+
+    h.click_id(shell::nav_id(Page::Training));
+    h.press_key(KeyPress::shortcut('k'));
+    assert_eq!(h.focused(), Some(training::SEARCH));
+    type_text(&mut h, "volume");
+    assert_eq!(app(&h).training.search.content(), "volume");
 }
 
 #[test]
