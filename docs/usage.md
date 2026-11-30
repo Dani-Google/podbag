@@ -2286,7 +2286,12 @@ The synchronizer ignores its recovery and temporary files.
 
 ### Resources
 
-- Memory: 2 GiB. CPUs: the Mac's, up to 8. Idle power-off: 60 seconds.
+- The default CPU count is half of the Mac's logical CPUs, rounded down, with a minimum
+  of 1 and a maximum of 16. The default memory is a quarter of the Mac's memory, rounded
+  down to 256 MiB steps, with a minimum of 1 GiB and a maximum of 16 GiB. The defaults
+  also respect the Mac's memory limit below and the upper limits of Apple's virtualization
+  framework. For example, a Mac with 10 logical CPUs and 24 GiB gets 5 CPUs and 6 GiB.
+  Idle power-off: 60 seconds.
 - `podbag vm set` changes them and saves them in `~/.podbag/vm.json`:
 
 ```sh
