@@ -1155,10 +1155,10 @@ mod tests {
                     .arg(&config)
                     .args(args))
             };
-            // The hosted Intel runner runs this guest under nested virtualization.
-            // Its worker can still be initializing the network after creation or reset.
+            // On hosted Intel runners, the nested guest's API and worker network can
+            // still be initializing three minutes after Kind creates the nodes.
             let seconds = if cfg!(target_arch = "x86_64") {
-                180
+                360
             } else {
                 60
             };
