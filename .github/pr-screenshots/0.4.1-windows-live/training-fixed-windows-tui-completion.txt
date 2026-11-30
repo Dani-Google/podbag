@@ -1,0 +1,21 @@
+Podbag Training · Keep files across containers
+https://podbag.dev/blog/volume-persistence/
+Training shell. Type exit to return to the TUI.
+Write a file from app-a
+  podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf "%s\n" "hello from app-a" > /data/note.txt'
+training $ podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf "%s\n" "hello from app-a" > /data/note.txt'
+training $ exit
+Training shell. Type exit to return to the TUI.
+Read the same file from app-b
+  podbag run --name app-b --network none -v training-data:/data:ro docker.io/library/busybox:1.37.0 cat /data/note.txt
+training $ podbag run --name app-b --network none -v training-data:/data:ro docker.io/library/busybox:1.37.0 cat /data/note.txt
+hello from app-a
+training $ exit
+Training shell. Type exit to return to the TUI.
+Check the volume list in the CLI
+  podbag volume ls
+training $ podbag volume ls
+DRIVER    VOLUME NAME
+Verified. Type exit to finish the lab.
+training $ exit
+Lab complete. Practice resources removed.
