@@ -154,6 +154,28 @@ fn results_move_with_the_arrows() {
 }
 
 #[test]
+fn a_selected_result_scrolls_its_control_into_view() {
+    for keyboard in [false, true] {
+        let mut h = english();
+        h.resize(1000., 520.);
+        query(&mut h, "shared folders");
+        let hit = result_id("settings.sharedFolders");
+        if keyboard {
+            press(&mut h, NamedKey::Enter);
+        } else {
+            h.click_id(hit);
+        }
+        let field = app(&h).vm_form.share.id;
+        assert_eq!(h.focused(), Some(field));
+        assert!(
+            h.hitbox(field)
+                .is_some_and(|rect| rect.y >= 0. && rect.bottom() <= 520.),
+            "the focused control must be visible after selecting the result"
+        );
+    }
+}
+
+#[test]
 fn other_languages_search_their_own_words() {
     let mut ko = window(MockOptions {
         language: Some("ko".into()),
