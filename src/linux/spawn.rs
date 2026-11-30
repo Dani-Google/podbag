@@ -167,12 +167,10 @@ pub(crate) fn spawn_with_gpu(
         )
     };
     if ret == -1 {
-        let e = std::io::Error::last_os_error();
-        return Err(Error::new(
-            ErrorKind::Runtime,
+        return Err(super::userns_create_error(
+            userns == UserNs::New,
             "cannot create the container namespaces",
-            e.to_string(),
-            "check that user namespaces are enabled: `sysctl user.max_user_namespaces` must be above 0",
+            std::io::Error::last_os_error(),
         ));
     }
     if ret == 0 {

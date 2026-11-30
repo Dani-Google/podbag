@@ -49,19 +49,42 @@ fn apparmor_restriction_is_explained() {
     let dir = tempfile::tempdir_in("/tmp").unwrap();
     let copy = dir.path().join("podbag");
     std::fs::copy(BIN, &copy).unwrap();
+    // Bridge networking creates a session first; host/none create the container's
+    // user namespace directly. Store helpers create a user namespace of their own.
+    for network in ["bridge", "host", "none"] {
+        let sb = Sandbox::new();
+        let out = sb
+            .podbag_bin(copy.to_str().unwrap())
+            .env_remove("PODBAG_BIN")
+            .args(["run", "--network", network, "--rootfs", &rootfs(), "true"])
+            .output()
+            .unwrap();
+        assert_apparmor_denial(&out);
+    }
     let sb = Sandbox::new();
+    let archive = dir.path().join("rootfs.tar");
+    tar::Builder::new(std::fs::File::create(&archive).unwrap())
+        .finish()
+        .unwrap();
     let out = sb
         .podbag_bin(copy.to_str().unwrap())
-        .args(["run", "--rootfs", &rootfs(), "true"])
+        .env_remove("PODBAG_BIN")
+        .args(["image", "import"])
+        .arg(&archive)
         .output()
         .unwrap();
+    assert_apparmor_denial(&out);
+}
+
+fn assert_apparmor_denial(out: &std::process::Output) {
     assert_eq!(out.status.code(), Some(125));
-    let err = stderr(&out);
+    let err = stderr(out);
     assert!(
         err.starts_with("podbag: cannot create an unprivileged user namespace\n"),
         "{err}"
     );
     assert!(err.contains("AppArmor"), "{err}");
+    assert!(!err.contains("runtime directory is writable"), "{err}");
 }
 
 #[test]

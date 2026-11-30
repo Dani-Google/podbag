@@ -17,11 +17,13 @@ from http.server import BaseHTTPRequestHandler
 def check_translations():
     repo = Path(__file__).resolve().parents[2]
     labels = json.loads((repo / "src/bin/podbag/tui/labels.json").read_text())
+    # The tutorial navigation and empty-state wording differ between the interfaces.
+    interface_copy = {"empty.containers.text", "nav.tutorials", "tutorial.empty"}
     for index, language in enumerate(("en", "ko", "ja", "zh-CN", "fil", "es", "vi")):
         desktop = json.loads((repo / "desktop-core/i18n" / (language + ".json")).read_text())
         for key, translations in labels.items():
             assert len(translations) == 7 and translations[index], (language, key)
-            if key in desktop:
+            if key in desktop and key not in interface_copy:
                 assert translations[index] == desktop[key], (language, key)
 
 
@@ -138,6 +140,7 @@ esac
 case "$*" in
   'config get-contexts -o name') printf 'development\\nstaging\\n' ;;
   'config view'*) printf '{"name":"development","context":{"namespace":"apps"}}' ;;
+  'api-versions '*) printf 'v1\\napps/v1\\n' ;;
   '--context=development --namespace=apps get pods web '*) printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"web","uid":"1"},"spec":{}}' ;;
   '--context=staging --namespace=apps create '*) cat > "$PODBAG_UI_DIR/created.json"; printf '{"metadata":{"uid":"2"}}' ;;
   '--context=staging --namespace=apps get pods web '*) printf '{"metadata":{"uid":"2"}}' ;;

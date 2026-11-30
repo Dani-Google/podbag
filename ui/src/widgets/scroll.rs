@@ -1,5 +1,4 @@
-//! A vertical scroll view for content of any height. When Tab moves the focus to a
-//! widget inside that is out of view, the view scrolls to it.
+//! A vertical scroll view that reveals a newly focused widget outside its viewport.
 
 use crate::geom::Rect;
 use crate::scene::Id;

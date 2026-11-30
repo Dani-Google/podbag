@@ -37,6 +37,9 @@ pub enum Action {
     /// Start or stop the VM.
     Vm,
     Quit,
+    /// Cut, Copy, Paste or Select All of the app menu: the letter of its shortcut.
+    /// main.rs gives the window that shortcut, as if typed.
+    Edit(char),
 }
 
 impl Action {
@@ -50,6 +53,10 @@ impl Action {
             "docker-other" => Action::DockerOther,
             "vm" => Action::Vm,
             "quit" => Action::Quit,
+            "edit-cut" => Action::Edit('x'),
+            "edit-copy" => Action::Edit('c'),
+            "edit-paste" => Action::Edit('v'),
+            "edit-select-all" => Action::Edit('a'),
             _ => return None,
         })
     }
@@ -155,6 +162,8 @@ impl Native {
                 let _ = api.toggle_vm();
             }),
             Action::Quit => cx.quit(),
+            // main.rs sends these to the window as keys; they never come here.
+            Action::Edit(_) => return,
         }
         cx.notify();
     }
@@ -250,6 +259,10 @@ mod tests {
             ("docker-other", Action::DockerOther),
             ("vm", Action::Vm),
             ("quit", Action::Quit),
+            ("edit-cut", Action::Edit('x')),
+            ("edit-copy", Action::Edit('c')),
+            ("edit-paste", Action::Edit('v')),
+            ("edit-select-all", Action::Edit('a')),
         ] {
             assert_eq!(Action::from_id(id), Some(action));
         }

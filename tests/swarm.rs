@@ -113,6 +113,24 @@ impl Swarm {
         let out = self.sb.podbag().args(["ps", "-aq"]).output().unwrap();
         stdout(&out).lines().map(String::from).collect()
     }
+
+    // Docker returns once the tasks run; the update can still be monitoring them.
+    fn wait_update(&self, service: &str, expected: &str) {
+        let state = || {
+            self.ok(&[
+                "service",
+                "inspect",
+                service,
+                "--format",
+                "{{.UpdateStatus.State}}",
+            ])
+        };
+        assert!(
+            wait_for(Duration::from_secs(20), || state() == expected),
+            "{service}: expected {expected}, got {}",
+            state()
+        );
+    }
 }
 
 impl Drop for Swarm {
@@ -207,25 +225,11 @@ fn services_scale_update_and_roll_back() {
     let tasks = s.running("web");
     assert_eq!(tasks.len(), 2, "{tasks:?}");
     assert!(tasks.iter().all(|t| t.1 == v2), "{tasks:?}");
-    let status = s.ok(&[
-        "service",
-        "inspect",
-        "web",
-        "--format",
-        "{{.UpdateStatus.State}}",
-    ]);
-    assert_eq!(status, "completed");
+    s.wait_update("web", "completed");
     s.ok(&["service", "rollback", "-q", "web"]);
     let tasks = s.running("web");
     assert!(tasks.iter().all(|t| t.1 == v1), "{tasks:?}");
-    let status = s.ok(&[
-        "service",
-        "inspect",
-        "web",
-        "--format",
-        "{{.UpdateStatus.State}}",
-    ]);
-    assert_eq!(status, "rollback_completed");
+    s.wait_update("web", "rollback_completed");
 
     // The tasks' output, with Docker's task prefixes.
     let logs = s.docker(&["service", "logs", "web"]);
@@ -462,21 +466,7 @@ fn a_failing_update_rolls_back_by_itself() {
         said.contains("rolled back") || said.contains("rollback"),
         "{said}"
     );
-    // The CLI stops once the tasks run; the rollback still watches them a moment.
-    let state = || {
-        s.ok(&[
-            "service",
-            "inspect",
-            "web",
-            "--format",
-            "{{.UpdateStatus.State}}",
-        ])
-    };
-    assert!(
-        wait_for(Duration::from_secs(20), || state() == "rollback_completed"),
-        "{}",
-        state()
-    );
+    s.wait_update("web", "rollback_completed");
     let tasks = s.running("web");
     assert_eq!(tasks.len(), 2, "{tasks:?}");
     assert!(tasks.iter().all(|t| t.1 == v1), "{tasks:?}");

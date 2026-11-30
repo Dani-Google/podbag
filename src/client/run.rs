@@ -40,6 +40,8 @@ pub type Run = dyn Fn(&Path, &[&str], Option<&[u8]>) -> io::Result<Ran>;
 /// reads and changes its saved context, not this program's environment.
 pub fn system(program: &Path, args: &[&str], stdin: Option<&[u8]>) -> io::Result<Ran> {
     let mut cmd = Command::new(program);
+    #[cfg(target_os = "macos")]
+    crate::macos::keychain::use_account_home(&mut cmd);
     cmd.args(args)
         .env_remove("DOCKER_HOST")
         .env_remove("DOCKER_CONTEXT")

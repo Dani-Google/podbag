@@ -393,6 +393,7 @@ impl Ui<'_, '_> {
     }
 
     pub fn focus(&mut self, id: Option<Id>) {
+        self.mem.focus_moved |= self.p.focused() != id;
         self.p.set_focus(id);
     }
 

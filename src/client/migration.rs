@@ -1,5 +1,6 @@
 //! Transfer resources between two independent engine connections.
 use super::{ApiError, Client, Kind, encode, wire};
+use crate::image::reference::{Reference, is_digest};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,10 +115,10 @@ fn archive_config(file: &mut std::fs::File, name: &str) -> Result<(Value, String
     let [image] = manifest.as_slice() else {
         return Err("Select a single-platform image for migration".into());
     };
-    let expected = crate::image::reference::Reference::parse(name).ok();
+    let expected = Reference::parse(name).ok();
     for tag in image["RepoTags"].as_array().into_iter().flatten() {
         let tag = tag.as_str().ok_or("Invalid archive tag")?;
-        if tag != name && crate::image::reference::Reference::parse(tag).ok() != expected {
+        if tag != name && Reference::parse(tag).ok() != expected {
             return Err(format!(
                 "Select a single tag instead of an archive that would also load {tag}"
             ));
@@ -170,8 +171,42 @@ fn matches_config(config: &Value, loaded: &Value) -> bool {
         .all(|k| nonempty(&config["config"][k]) == nonempty(&loaded["Config"][k]))
 }
 
-fn copy_image(from: &Client, to: &Client, name: &str) -> Result<(), String> {
+fn source_image_name<'a>(name: &'a str, source: &'a Value) -> &'a str {
+    let Ok(reference) = Reference::parse(name) else {
+        return name;
+    };
+    if reference.registry != "docker.io"
+        || name.starts_with("docker.io/")
+        || reference.digest.is_some()
+        || is_digest(name)
+        || crate::id::is_valid(name)
+    {
+        return name;
+    }
+
+    // Podman tags a local image under localhost. Only use that spelling if
+    // inspection of the requested image actually reports the tag.
+    let Ok(local) = Reference::parse(&format!("localhost/{name}")) else {
+        return name;
+    };
+    let mut tags = source["RepoTags"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|tag| Reference::parse(tag).ok().map(|parsed| (tag, parsed)));
+    let Some((local_tag, _)) = tags.clone().find(|(_, tag)| *tag == local) else {
+        return name;
+    };
+    // An image can have both forms. Request the Docker Hub tag explicitly
+    // when it exists so the archive can't select the local one instead.
+    tags.find(|(_, tag)| *tag == reference)
+        .map_or(local_tag, |(tag, _)| tag)
+}
+
+fn copy_image(from: &Client, to: &Client, name: &str) -> Result<String, String> {
     let source = from.inspect(Kind::Images, name).map_err(|e| e.message)?;
+    let name = source_image_name(name, &source);
     let mut archive = archive_file(from, name)?;
     let (config, digest) = archive_config(&mut archive, name)?;
     let matches = |loaded: &Value| {
@@ -181,7 +216,7 @@ fn copy_image(from: &Client, to: &Client, name: &str) -> Result<(), String> {
     };
     if !missing(to, Kind::Images, name)? {
         return if matches(&to.inspect(Kind::Images, name).map_err(|e| e.message)?) {
-            Ok(())
+            Ok(name.to_owned())
         } else {
             Err(format!("Destination tag {name} belongs to another image"))
         };
@@ -195,7 +230,7 @@ fn copy_image(from: &Client, to: &Client, name: &str) -> Result<(), String> {
             return Err(format!("Image {name} failed destination verification"));
         }
     }
-    Ok(())
+    Ok(name.to_owned())
 }
 
 struct Owned<'a> {
@@ -454,7 +489,7 @@ fn migrate_container(
     owner: &str,
     created: &mut Owned<'_>,
     progress: &impl Fn(&str),
-) -> Result<(), String> {
+) -> Result<String, String> {
     let spec = from.inspect(Kind::Containers, id).map_err(|e| e.message)?;
     let name = field(&spec, "Name")?.trim_start_matches('/');
     require_new(to, Kind::Containers, name)?;
@@ -611,7 +646,8 @@ fn migrate_container(
         let checked = to
             .inspect(Kind::Containers, target)
             .map_err(|e| e.message)?;
-        verify_container(&spec, &checked)
+        verify_container(&spec, &checked)?;
+        Ok(name.to_owned())
     })();
     with_cleanup(result, source.clean())
 }
@@ -624,6 +660,18 @@ pub fn migrate(
     destination_defaults: bool,
     progress: impl Fn(&str),
 ) -> Result<(), String> {
+    migrate_with_destination_name(from, to, kind, id, destination_defaults, progress).map(drop)
+}
+
+/// Copy a resource and return the name verified on the destination engine.
+pub fn migrate_with_destination_name(
+    from: &Client,
+    to: &Client,
+    kind: Kind,
+    id: &str,
+    destination_defaults: bool,
+    progress: impl Fn(&str),
+) -> Result<String, String> {
     progress("prepare");
     if from.endpoint.same_target(&to.endpoint) {
         return Err("Choose two different engines".into());
@@ -639,7 +687,7 @@ pub fn migrate(
         }
         Kind::Volumes => {
             progress("files");
-            copy_volume(from, to, id, &owner, &mut dest)
+            copy_volume(from, to, id, &owner, &mut dest).map(|()| id.to_owned())
         }
         Kind::Containers => migrate_container(
             from,
@@ -652,15 +700,114 @@ pub fn migrate(
         ),
         Kind::Networks => Err("Select a container, image or volume".into()),
     };
-    if result.is_err() {
-        return with_cleanup(result, dest.clean());
+    match result {
+        Ok(name) => Ok(name),
+        Err(error) => with_cleanup(Err(error), dest.clean()),
     }
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn migrates_a_short_podman_name_without_overwriting_another_tag() {
+        use crate::client::fake::{FakeEngine, json as response};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let ping = (200, "text/plain", b"OK".to_vec());
+        let mut builder = tar::Builder::new(Vec::new());
+        let tag = "localhost/team/demo:1";
+        let manifest = json!([{"Config":"config.json","RepoTags":[tag]}]).to_string();
+        for (path, bytes) in [
+            ("manifest.json", manifest.as_bytes()),
+            ("config.json", b"{}"),
+        ] {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(bytes.len() as u64);
+            builder.append_data(&mut header, path, bytes).unwrap();
+        }
+        let archive = builder.into_inner().unwrap();
+        let source_ping = ping.clone();
+        let source = FakeEngine::start(move |method, path| match (method, path) {
+            ("GET", "/_ping") => source_ping.clone(),
+            ("GET", "/images/team/demo:1/json") => {
+                response(200, json!({"Id":"source", "RepoTags":[tag]}))
+            }
+            ("GET", "/images/get?names=localhost%2Fteam%2Fdemo%3A1") => {
+                (200, "application/x-tar", archive.clone())
+            }
+            _ => response(404, json!({"message":"Unexpected source request"})),
+        });
+
+        for occupied in [false, true] {
+            let loaded = AtomicBool::new(false);
+            let ping = ping.clone();
+            let target = FakeEngine::start(move |method, path| match (method, path) {
+                ("GET", "/_ping") => ping.clone(),
+                ("GET", "/images/localhost/team/demo:1/json") if occupied => {
+                    response(200, json!({"Id":"different"}))
+                }
+                ("GET", "/images/localhost/team/demo:1/json") if loaded.load(Ordering::Relaxed) => {
+                    response(200, json!({"Id":"source"}))
+                }
+                ("GET", "/images/localhost/team/demo:1/json") => {
+                    response(404, json!({"message":"No such image"}))
+                }
+                ("POST", "/images/load") => {
+                    loaded.store(true, Ordering::Relaxed);
+                    response(200, json!({"stream":"Loaded image"}))
+                }
+                _ => response(404, json!({"message":"Unexpected destination request"})),
+            });
+            let result = migrate_with_destination_name(
+                &source.client,
+                &target.client,
+                Kind::Images,
+                "team/demo:1",
+                false,
+                |_| {},
+            );
+            if occupied {
+                assert_eq!(
+                    result.unwrap_err(),
+                    "Destination tag localhost/team/demo:1 belongs to another image"
+                );
+            } else {
+                assert_eq!(result.unwrap(), tag);
+            }
+            assert_eq!(
+                target.requests().iter().any(|r| r == "POST /images/load"),
+                !occupied
+            );
+        }
+    }
+
+    #[test]
+    fn resolves_only_an_inspected_local_tag() {
+        assert_eq!(
+            source_image_name("demo", &json!({"RepoTags":["localhost/demo:latest"]})),
+            "localhost/demo:latest"
+        );
+        for (name, tags, resolved) in [
+            ("demo:1", vec!["localhost/demo:2"], "demo:1"),
+            ("demo:1", vec!["ghcr.io/demo:1"], "demo:1"),
+            (
+                "docker.io/library/demo:1",
+                vec!["localhost/demo:1"],
+                "docker.io/library/demo:1",
+            ),
+            (
+                "demo:1",
+                vec!["localhost/demo:1", "docker.io/library/demo:1"],
+                "docker.io/library/demo:1",
+            ),
+        ] {
+            assert_eq!(source_image_name(name, &json!({"RepoTags":tags})), resolved);
+        }
+    }
 
     #[test]
     fn verifies_the_created_container_after_engine_normalization() {

@@ -248,6 +248,15 @@ fn remove_parent(dir: &Path, parent: &str) {
             .status()
     };
     assert!(status.unwrap().success());
+    if !root_mode() {
+        assert!(
+            std::process::Command::new("systemctl")
+                .args(["--user", "revert", &format!("{parent}.slice")])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
 }
 
 fn page_aligned(bytes: u64) -> u64 {
@@ -279,6 +288,30 @@ fn budget_exceeded_kills_one_container_with_a_reason() {
     let hog = ["sh", "-c", "dd if=/dev/zero bs=48M count=1 | sleep 60"];
     start(&sb, "a", &[], &hog);
     let a_cgroup = running_cgroup(&sb, "a", 10);
+    let dir = parent_dir(&a_cgroup, &parent);
+    // This probe needs an OOM, even on hosts where the anonymous buffers can swap.
+    // Limit swap only in this test's parent, without changing the host's swap policy.
+    let status = if root_mode() {
+        std::process::Command::new("sudo")
+            .args(["-n", "sh", "-c", "echo 0 > \"$1/memory.swap.max\"", "sh"])
+            .arg(&dir)
+            .status()
+    } else {
+        std::process::Command::new("systemctl")
+            .args([
+                "--user",
+                "set-property",
+                "--runtime",
+                &format!("{parent}.slice"),
+                "MemorySwapMax=0",
+            ])
+            .status()
+    };
+    assert!(status.unwrap().success());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("memory.swap.max")).unwrap(),
+        "0\n"
+    );
     std::thread::sleep(Duration::from_secs(2));
     start(&sb, "b", &[], &hog);
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -308,7 +341,6 @@ fn budget_exceeded_kills_one_container_with_a_reason() {
         "{}",
         ps_line(&sb, name)
     );
-    let dir = parent_dir(&a_cgroup, &parent);
     ok(&podbag(&sb, &["rm", "-f", "a", "b"]));
     remove_parent(&dir, &parent);
 }

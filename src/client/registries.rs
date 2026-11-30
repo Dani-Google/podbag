@@ -223,6 +223,9 @@ impl Location {
     /// login of that kind.
     pub fn account<'a>(&self, logins: &'a [(String, String)]) -> Option<&'a str> {
         let host = self.host();
+        if host.is_empty() && matches!(self, Self::Custom(_)) {
+            return None;
+        }
         logins
             .iter()
             .find(|(server, _)| {

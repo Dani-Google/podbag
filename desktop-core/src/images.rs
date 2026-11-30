@@ -201,6 +201,7 @@ mod tests {
                 "123456789012.dkr.ecr.eu-west-1.amazonaws.com".to_string(),
                 "AWS".to_string(),
             ),
+            ("another.example.com".to_string(), "custom-user".to_string()),
         ];
         let all = locations(&logins, &[]);
         let ids: Vec<&str> = all.iter().map(|l| l.id).collect();
@@ -215,6 +216,12 @@ mod tests {
         );
         assert_eq!(all[0].account, None);
         assert_eq!(all[1].account.as_deref(), Some("octo"));
+        assert_eq!(all.last().unwrap().account, None);
+        let selected = locations(&logins, &[("custom".into(), "another.example.com".into())]);
+        assert_eq!(
+            selected.last().unwrap().account.as_deref(),
+            Some("custom-user")
+        );
         // ECR with no host yet: any ECR login.
         assert_eq!(all[2].account.as_deref(), Some("AWS"));
         assert!(all[2].needs_host && all[2].hint.as_deref().unwrap().contains("aws ecr"));

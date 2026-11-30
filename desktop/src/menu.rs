@@ -19,8 +19,18 @@ impl AppMenu {
             version: Some(env!("CARGO_PKG_VERSION").into()),
             ..AboutMetadata::default()
         };
-        let accel: Accelerator = "CmdOrCtrl+,".parse().map_err(|e| format!("{e:?}"))?;
-        let settings = MenuItem::with_id("app-settings", settings, true, Some(accel));
+        let item = |id: &str, text: &str, keys: &str| -> Result<MenuItem, String> {
+            let accel: Accelerator = keys.parse().map_err(|e| format!("{e:?}"))?;
+            Ok(MenuItem::with_id(id, text, true, Some(accel)))
+        };
+        let settings = item("app-settings", settings, "CmdOrCtrl+,")?;
+        // Not the predefined items: they send cut:, copy:, paste: and selectAll: to the
+        // window, which has no such methods, and take the key from it first. These come
+        // back as Action::Edit, and the window gets the key.
+        let cut = item("edit-cut", "Cut", "CmdOrCtrl+X")?;
+        let copy = item("edit-copy", "Copy", "CmdOrCtrl+C")?;
+        let paste = item("edit-paste", "Paste", "CmdOrCtrl+V")?;
+        let select_all = item("edit-select-all", "Select All", "CmdOrCtrl+A")?;
         let sep = PredefinedMenuItem::separator;
         let app = Submenu::with_items(
             "podbag",
@@ -48,10 +58,10 @@ impl AppMenu {
                 &PredefinedMenuItem::undo(None),
                 &PredefinedMenuItem::redo(None),
                 &sep(),
-                &PredefinedMenuItem::cut(None),
-                &PredefinedMenuItem::copy(None),
-                &PredefinedMenuItem::paste(None),
-                &PredefinedMenuItem::select_all(None),
+                &cut,
+                &copy,
+                &paste,
+                &select_all,
             ],
         )
         .map_err(e)?;
