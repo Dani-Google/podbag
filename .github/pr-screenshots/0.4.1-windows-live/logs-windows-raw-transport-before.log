@@ -1,0 +1,2 @@
+VISIBLE_DURING_RUN=False
+5.017s AFTER-STOP b'HTTP/1.1 200 OK\r\nApi-Version: 1.47\r\nDocker-Experimental: false\r\nOstype: linux\r\nServer: podbag/0.4.1\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: close\r\n\r\n\x01\x00\x00\x00\x00\x00\x00\x19WIN-QA-STDIO-LIVE-MARKER\n'
