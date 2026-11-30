@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.4.1 (2026-11-30)
+
+### Fixes
+
+- The CLI finds its own helper when run under the downloaded release filename, such
+  as `podbag-x86_64-linux`. Image operations and TUI engine startup no longer require
+  renaming it or setting `PODBAG_BIN`.
+- Rootless startup reports AppArmor user-namespace restrictions instead of suggesting
+  that a writable runtime directory has incorrect permissions.
+- Training practice pages show the name of each step's action button.
+
 ## v0.4.0 (2026-11-28)
 
 ### Desktop
