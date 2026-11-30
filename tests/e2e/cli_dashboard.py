@@ -116,6 +116,7 @@ case "$*" in
   'config get-contexts -o name') printf 'development\nstaging\n' ;;
   'config view'*'--context staging') printf '{"name":"staging","context":{"namespace":"review"}}' ;;
   'config view'*) printf '{"name":"development","context":{"namespace":"apps"}}' ;;
+  'api-versions '*) printf 'v1\napps/v1\n' ;;
   *custom-columns*) printf 'Pod\n' ;;
   'get pods --context development '*--all-namespaces)
     printf '{"items":[{"kind":"Pod","metadata":{"name":"web","namespace":"apps","uid":"1"}}]}' ;;

@@ -43,7 +43,7 @@ fn migrate(
         _ => return 2,
     };
     let result = (|| {
-        migration::migrate(
+        migration::migrate_with_destination_name(
             &connect(&from)?,
             &connect(&to)?,
             kind,
@@ -53,7 +53,7 @@ fn migrate(
         )
     })();
     match result {
-        Ok(()) => {
+        Ok(name) => {
             println!("Verified {name} on {}", to.label());
             0
         }

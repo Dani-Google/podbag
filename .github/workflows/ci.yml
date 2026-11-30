@@ -183,6 +183,13 @@ jobs:
       - name: Packages
         run: dev/ci/setup.sh
       - run: sudo install -m 0755 bin/podbag /usr/local/bin/podbag
+      - name: CLI and TUI dashboards
+        if: matrix.mode == 'rootless'
+        timeout-minutes: 5
+        run: |
+          command -v tmux >/dev/null || sudo apt-get install -y -qq tmux
+          python3 tests/e2e/cli_dashboard.py /usr/local/bin/podbag
+          python3 tests/e2e/tui_dashboard.py /usr/local/bin/podbag
       - name: Files, repair and compression
         timeout-minutes: 20
         run: tests/e2e/run.sh
@@ -307,6 +314,13 @@ jobs:
         run: sh tests/install.sh
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test
+      - name: CLI and TUI dashboards
+        timeout-minutes: 10
+        run: |
+          command -v tmux >/dev/null || brew install tmux
+          cargo build --locked --bin podbag
+          python3 tests/e2e/cli_dashboard.py target/debug/podbag
+          python3 tests/e2e/tui_dashboard.py target/debug/podbag
 
   # The Macs' VM guests: a kernel and the static podbag, built on Linux of the same CPU.
   macos-guest:
