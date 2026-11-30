@@ -17,11 +17,17 @@ from http.server import BaseHTTPRequestHandler
 def check_translations():
     repo = Path(__file__).resolve().parents[2]
     labels = json.loads((repo / "src/bin/podbag/tui/labels.json").read_text())
+    # These labels describe different controls or flows in the two interfaces.
+    contextual = {
+        "empty.containers.text",  # Desktop also offers a create button.
+        "nav.tutorials",  # TUI's legacy Tutorials menu; Desktop's Training page.
+        "tutorial.empty",  # TUI's install action; Desktop's empty-list status.
+    }
     for index, language in enumerate(("en", "ko", "ja", "zh-CN", "fil", "es", "vi")):
         desktop = json.loads((repo / "desktop-core/i18n" / (language + ".json")).read_text())
         for key, translations in labels.items():
             assert len(translations) == 7 and translations[index], (language, key)
-            if key in desktop:
+            if key in desktop and key not in contextual:
                 assert translations[index] == desktop[key], (language, key)
 
 
