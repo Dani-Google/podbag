@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import Vision
 
 struct Probe: Encodable {
     let pid: Int32
@@ -14,6 +15,28 @@ struct Probe: Encodable {
 }
 
 let args = CommandLine.arguments
+if args[1] == "ocr" {
+    struct TextBlock: Encodable {
+        let text: String
+        let x: Double
+        let y: Double
+        let width: Double
+        let height: Double
+    }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["en-US"]
+    let handler = VNImageRequestHandler(url: URL(fileURLWithPath: args[2]), options: [:])
+    try handler.perform([request])
+    let blocks = (request.results ?? []).compactMap { observation -> TextBlock? in
+        guard let text = observation.topCandidates(1).first else { return nil }
+        let rect = observation.boundingBox
+        return TextBlock(text: text.string, x: Double(rect.minX), y: 1 - Double(rect.maxY),
+                         width: Double(rect.width), height: Double(rect.height))
+    }
+    print(String(data: try JSONEncoder().encode(blocks), encoding: .utf8)!)
+    exit(0)
+}
 let pid = Int32(args[1])!
 let app = NSRunningApplication(processIdentifier: pid)
 app?.activate(options: [.activateIgnoringOtherApps])
@@ -32,6 +55,13 @@ let probe = Probe(pid: pid, id: id, onScreen: true, x: bounds["X"]!, y: bounds["
 if args.count > 2 {
     guard canPostInput else { exit(4) }
     let source = CGEventSource(stateID: .hidSystemState)
+    func sendKey(_ key: CGKeyCode, _ flags: CGEventFlags) {
+        for pressed in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: pressed)
+            event?.flags = flags
+            event?.post(tap: .cghidEventTap)
+        }
+    }
     if args[2] == "click" {
         let point = CGPoint(x: probe.x + Double(args[3])!, y: probe.y + Double(args[4])!)
         for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
@@ -40,11 +70,11 @@ if args.count > 2 {
     } else if args[2] == "key" {
         let key = CGKeyCode(args[3])!
         let flags = CGEventFlags(rawValue: UInt64(args[4])!)
-        for pressed in [true, false] {
-            let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: pressed)
-            event?.flags = flags
-            event?.post(tap: .cghidEventTap)
-        }
+        sendKey(key, flags)
+    } else if args[2] == "paste" {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(args[3], forType: .string)
+        sendKey(9, .maskCommand)
     }
 }
 print(String(data: try JSONEncoder().encode(probe), encoding: .utf8)!)

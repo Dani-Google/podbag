@@ -3,7 +3,6 @@
 import json
 import os
 import platform
-import re
 import shlex
 import socket
 import subprocess
@@ -23,6 +22,10 @@ SOCK = ROOT / 'packaged/tmux.sock'
 IMAGE = 'mirror.gcr.io/library/alpine:3.22'
 TARGET = '32318803bbd24ea0f23fdc3a24250116336bbd4d'
 RESULTS = []
+
+
+class Blocked(RuntimeError):
+    pass
 
 
 def run(*args, code=0, stdin=None, timeout=90):
@@ -57,6 +60,8 @@ def record(name, input_value, expected, fn):
     row = dict(id=name, input=input_value, expected=expected, source=TARGET, arch=ARCH)
     try:
         row.update(status='PASS', observed=fn())
+    except Blocked as error:
+        row.update(status='BLOCKED', observed=str(error))
     except Exception as error:
         row.update(status='FAIL', observed=repr(error), traceback=traceback.format_exc())
     RESULTS.append(row)
@@ -76,19 +81,99 @@ def contains(observed, expected):
     return observed[:4000]
 
 
-def app_check():
+class Desktop:
+    def __init__(self, pid):
+        self.pid = pid
+        self.current = EVIDENCE / 'desktop-current.png'
+
+    def probe(self, *args):
+        return json.loads(run(WINDOW, self.pid, *args).stdout)
+
+    def snapshot(self, name):
+        info = self.probe()
+        path = EVIDENCE / f'{name}.png'
+        run('screencapture', '-x', '-o', '-l', info['id'], path)
+        assert path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+        return path
+
+    def blocks(self):
+        path = self.snapshot(self.current.stem)
+        return json.loads(run(WINDOW, 'ocr', path).stdout)
+
+    def words(self):
+        return '\n'.join(block['text'] for block in self.blocks())
+
+    def wait(self, text, timeout=22):
+        return until(lambda: (view if text.casefold() in (view := self.words()).casefold() else None), timeout)
+
+    def click(self, text, *, left=None, exact=True):
+        def target():
+            for block in self.blocks():
+                seen = block['text'].strip().casefold()
+                match = seen == text.casefold() if exact else text.casefold() in seen
+                if match and (left is None or (block['x'] < 0.21) == left):
+                    return block
+        block = until(target, 18)
+        info = self.probe()
+        self.probe('click', (block['x'] + block['width']/2) * info['width'],
+                   (block['y'] + block['height']/2) * info['height'])
+        time.sleep(.35)
+
+    def key(self, code, flag=0):
+        self.probe('key', code, flag)
+        time.sleep(.35)
+
+    def paste(self, text):
+        self.probe('paste', text)
+        time.sleep(.35)
+
+    def evidence(self, name, phrase):
+        return dict(text=self.wait(phrase), png=self.snapshot(name).name)
+
+
+def app_check(interactive=False):
     with (EVIDENCE / 'native-gui.log').open('w') as output:
         app = subprocess.Popen([APP], stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     try:
-        probe = until(lambda: json.loads(run(WINDOW, app.pid).stdout), 35)
-        name = 'desktop-window.png'
-        run('screencapture', '-x', '-l', probe['id'], EVIDENCE / name)
-        assert (EVIDENCE / name).read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
+        desktop = Desktop(app.pid)
+        probe = until(desktop.probe, 35)
+        name = desktop.snapshot('desktop-window-live' if interactive else 'desktop-window').name
+        if interactive:
+            gui_cases(desktop)
         return dict(window=probe, screenshot=name)
     finally:
         if app.poll() is None:
             app.terminate()
             app.wait(timeout=10)
+
+
+def gui_cases(desktop):
+    if not desktop.probe()['canPostInput']:
+        def inaccessible():
+            raise Blocked('macOS CoreGraphics returned false for CGPreflightPostEventAccess')
+        record('gui-native-input', 'native CoreGraphics mouse and key input', 'Accessibility permission to post input', inaccessible)
+        return
+
+    def settings():
+        desktop.key(43, 1 << 20)  # Command+comma
+        return desktop.evidence('desktop-settings', 'Language')
+
+    record('gui-settings', 'Command+comma', 'native Settings window with Language', settings)
+
+    def training():
+        desktop.click('Training', left=True)
+        return desktop.evidence('desktop-training', 'Install module')
+
+    record('gui-training-open', 'click Training in the sidebar', 'Training list and Install module control', training)
+
+    def container_logs():
+        desktop.click('Containers', left=True)
+        desktop.click('qa-live', left=False)
+        desktop.click('Logs', left=False)
+        return desktop.evidence('desktop-container-logs', 'MAC-GUI-LOG')
+
+    if VM:
+        record('gui-container-logs', 'click Containers, qa-live, Logs', 'actual guest log MAC-GUI-LOG', container_logs)
 
 
 def tmux(*args, **kwargs):
@@ -107,16 +192,38 @@ def tui_check():
     tmux('new-session', '-d', '-x', '125', '-y', '32', '-s', 'native', *env, cmd)
     screens = {}
     def capture(label, word):
-        rendered = until(lambda: (text := pane()) if word in (text := pane()) else None, 45)
+        rendered = until(lambda: text if word in (text := pane()) else None, 35)
         (EVIDENCE / f'tui-{label}.txt').write_text(rendered)
         screens[label] = word
+        return rendered
+
+    def keys(*entries):
+        for entry in entries:
+            tmux('send-keys', '-t', 'native', entry)
+            time.sleep(.13)
+
     try:
         capture('containers', 'qa-live')
-        tmux('send-keys','-t','native','/','qa-live','Enter')
-        capture('search','qa-live')
+        keys('/')
+        tmux('send-keys','-t','native','-l','qa-live')
+        keys('Enter')
+        capture('search','Search: qa-live')
+        keys('i')
+        capture('inspect','HostConfig')
+        keys('Escape','l')
+        capture('logs','MAC-GUI-LOG')
+        keys('Escape', 'p')
+        capture('pause','Paused')
+        until(lambda: docker_container('qa-live')['State']['Paused'])
+        keys('p')
+        until(lambda: not docker_container('qa-live')['State']['Paused'])
+        capture('resume','Up ')
+        keys('Escape')
         for key, label, word in [('2','images','alpine'),('3','volumes','qa-data'),('4','networks','qa-net')]:
-            tmux('send-keys','-t','native',key)
+            keys(key)
             capture(label,word)
+        keys('?')
+        capture('help','Restart')
         return screens
     finally:
         tmux('kill-server',code=None)
@@ -124,6 +231,104 @@ def tui_check():
 
 def image_env():
     return cli('run','--rm','-e','QA_VALUE=mac-value','--workdir','/tmp',IMAGE,'sh','-c','printf "%s|%s" "$QA_VALUE" "$PWD"',timeout=160)
+
+
+def docker_container(name):
+    return json.loads(run('curl','--fail','--silent','--show-error','--unix-socket',
+                          Path(os.environ['PODBAG_MAC_HOME'])/'run/docker.sock',
+                          f'http://localhost/containers/{name}/json').stdout)
+
+
+def cli_host_shares():
+    share = ROOT / 'packaged/host-share'
+    share.mkdir(exist_ok=True)
+    source = share / 'source.txt'
+    source.write_text('from-mac\n')
+
+    def bind():
+        result = cli('run','--rm','-v',f'{share}:/qa',IMAGE,'sh','-ec','cat /qa/source.txt; echo from-guest >/qa/guest.txt')
+        return dict(stdout=eq(result,'from-mac'), host=eq((share/'guest.txt').read_text(),'from-guest\n'))
+
+    record('cli-macos-virtiofs', 'mount real /Users directory, read host file and write guest file', 'exact bytes in both directions', bind)
+
+    def sync():
+        added = json.loads(cli('vm','sync','add','qa-sync',share))
+        eq(added['volume'], 'podbag-sync-qa-sync')
+        eq(added['lastError'], None)
+        result = cli('run','--rm','-v','podbag-sync-qa-sync:/qa',IMAGE,'sh','-ec','cat /qa/source.txt; echo sync-guest >/qa/synced.txt')
+        eq(result,'from-mac')
+        synced = json.loads(cli('vm','sync','now','qa-sync'))
+        eq(synced['lastError'],None)
+        eq(synced['conflicts'],[])
+        data = eq((share/'synced.txt').read_text(),'sync-guest\n')
+        cli('vm','sync','remove','qa-sync')
+        return dict(sync=synced, data=data)
+
+    record('cli-macos-sync-share', 'vm sync add, write named volume, vm sync now and remove', 'exact synced bytes on Mac', sync)
+
+
+def extended_cli():
+    def file_copy():
+        source = ROOT / 'packaged/copy-in.txt'
+        target = ROOT / 'packaged/copy-out.txt'
+        source.write_bytes(b'copy-from-mac\n')
+        cli('cp',source,'qa-live:/tmp/copied.txt')
+        eq(cli('exec','qa-live','cat','/tmp/copied.txt'),'copy-from-mac')
+        cli('cp','qa-live:/tmp/copied.txt',target)
+        return eq(target.read_bytes().decode(),source.read_text())
+
+    record('cli-copy-round-trip', 'copy Mac file into container and copy it out', 'source and destination bytes equal', file_copy)
+
+    def limits():
+        cli('update','--memory','64m','--pids-limit','75','qa-live')
+        config = docker_container('qa-live')['HostConfig']
+        return dict(memory=eq(config['Memory'],64*1024*1024), pids=eq(config['PidsLimit'],75))
+
+    record('cli-limits', 'update --memory 64m --pids-limit 75', 'Docker API reports the requested limits', limits)
+
+    def image_archive():
+        archive = ROOT / 'packaged/image.tar'
+        tag = 'qa/archive:041'
+        cli('tag',IMAGE,tag)
+        cli('save','-o',archive,tag)
+        assert archive.stat().st_size > 0
+        cli('rmi',tag)
+        cli('load','-i',archive)
+        out = eq(cli('run','--rm',tag,'echo','ARCHIVE-OK'),'ARCHIVE-OK')
+        return dict(archive_bytes=archive.stat().st_size, stdout=out)
+
+    record('cli-image-archive', 'tag; save; remove tag; load; run image', 'archive restores tag and runs', image_archive)
+
+    def image_build():
+        build = ROOT / 'packaged/build'
+        build.mkdir(exist_ok=True)
+        (build/'Dockerfile').write_text(f'FROM {IMAGE}\nCOPY proof.txt /proof.txt\n')
+        (build/'proof.txt').write_text('built-from-mac\n')
+        cli('build','-t','qa/build:041',build,timeout=160)
+        return eq(cli('run','--rm','qa/build:041','cat','/proof.txt'),'built-from-mac')
+
+    record('cli-build', 'build Dockerfile from a Mac folder; run resulting image', 'built-from-mac output', image_build)
+
+    def rootless_guest_input():
+        return eq(cli('run','--rm','--network','none','--read-only','--tmpfs','/scratch',IMAGE,'sh','-ec',
+                      'touch /scratch/writeable && ! touch /qa-readonly && echo READONLY-OK'),'READONLY-OK')
+
+    record('cli-container-read-only', 'network none and read-only root with writable tmpfs', 'READONLY-OK', rootless_guest_input)
+
+    record('cli-registry-proxy', 'read registry-proxy, save direct, restore initial settings', 'engine reflects direct mode and then restores', registry_proxy)
+    cli_host_shares()
+
+
+def registry_proxy():
+    original = json.loads(cli('system','registry-proxy'))
+    try:
+        setting = json.dumps(dict(mode='direct', url='', bypass=''))
+        changed = json.loads(cli('system','registry-proxy','--set',stdin=setting))
+        eq(changed['mode'],'direct')
+    finally:
+        restored = json.loads(cli('system','registry-proxy','--set',stdin=json.dumps(original)))
+        eq(restored, original)
+    return dict(changed=changed, restored=restored)
 
 
 def cli_vm():
@@ -140,23 +345,33 @@ def cli_vm():
         with socket.socket() as port_socket:
             port_socket.bind(('127.0.0.1',0))
             port = port_socket.getsockname()[1]
-        cli('run','-d','--name','qa-live','--network','qa-net','-p',f'{port}:8080','-v','qa-data:/data',IMAGE,'sh','-c','echo MAC-HTTP-OK >/data/index.html; exec busybox httpd -f -p 8080 -h /data')
+        cli('run','-d','--name','qa-live','--network','qa-net','-p',f'{port}:8080','-v','qa-data:/data',IMAGE,'sh','-c','echo MAC-GUI-LOG; echo MAC-HTTP-OK >/data/index.html; exec busybox httpd -f -p 8080 -h /data')
         def response():
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/',timeout=2) as res:
                 return res.read().decode()
         return eq(until(response), 'MAC-HTTP-OK\n')
     record('cli-published-port','run web server inside VM; HTTP GET from macOS','MAC-HTTP-OK response',web)
     record('cli-exec','exec qa-live cat /data/index.html','MAC-HTTP-OK',lambda: eq(cli('exec','qa-live','cat','/data/index.html'),'MAC-HTTP-OK'))
-    record('tui-live-resources','native tmux keys search, 2, 3, 4 against Podbag VM','live container, image, volume and network shown',tui_check)
+    record('tui-live-resources','native tmux keys against Podbag VM','search, inspect, log, pause/resume and resource views match live engine',tui_check)
+    record('gui-live-engine','launch Desktop while VM and qa-live are running','live macOS window and actions recorded',lambda: app_check(True))
+    extended_cli()
     record('cli-volume-after-delete','rm -f qa-live; run new container with read-only mount','volume data persists',lambda: (cli('rm','-f','qa-live'),eq(cli('run','--rm','-v','qa-data:/data:ro',IMAGE,'cat','/data/index.html'),'MAC-HTTP-OK')))
+
+    def restart_storage():
+        cli('vm','restart','--yes',timeout=180)
+        eq(json.loads(cli('vm','status','--json'))['state'],'running')
+        return eq(cli('run','--rm','-v','qa-data:/data:ro',IMAGE,'cat','/data/index.html'),'MAC-HTTP-OK')
+
+    record('cli-vm-restart-storage','vm restart; re-open existing volume','VM running and volume bytes persist',restart_storage)
     record('cli-vm-stop','vm stop; vm status --json','stopped after clean shutdown',lambda: (cli('vm','stop',timeout=180),eq(json.loads(cli('vm','status','--json'))['state'],'stopped')))
+    record('cli-vm-storage','vm storage after stopping private VM','editable storage with active disk path',lambda: contains(cli('vm','storage'),'disk.img'))
 
 
 if __name__ == '__main__':
     EVIDENCE.mkdir(exist_ok=True)
     record('cli-version','packaged podbag --version','podbag 0.4.1',lambda: eq(cli('--version'),'podbag 0.4.1'))
     record('cli-vm-status','vm status --json','native macOS host returns parseable VM status',lambda: json.loads(cli('vm','status','--json')))
-    record('gui-packaged-window','launch signed Desktop and capture its window','real visible macOS window and PNG',app_check)
+    record('gui-packaged-window','launch signed Desktop and capture its window','real visible macOS window and PNG',lambda: app_check(not VM))
     try:
         if VM:
             cli_vm()
