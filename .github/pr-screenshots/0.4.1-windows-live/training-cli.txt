@@ -1,0 +1,6 @@
+training $ podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf "%s\n" "hello from app-a" > /data/note.txt'
+hello from app-a
+Verified. Type exit to finish the lab.
+podbag: Read-only file system (os error 30) at path "/tmp/podbag-container-XQqnfW"
+podbag: Could not finish cleaning the practice store.
+podbag: The lab did not finish in WSL.

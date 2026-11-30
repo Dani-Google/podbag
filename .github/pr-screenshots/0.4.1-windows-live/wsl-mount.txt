@@ -1,0 +1,5 @@
+  PodbagQADiag    Stopped         2
+WIN-DRVFS-CONTROL
+[   28.476042] WSL (2 - init(podbag)) ERROR: UtilCreateProcessAndWait:722: execv(/bin/mount) failed with 2
+[   68.704300] WSL (2 - init(podbag)) ERROR: UtilCreateProcessAndWait:722: execv(/bin/mount) failed with 2
+[  157.604406] WSL (255 - init(podbag)) ERROR: UtilCreateProcessAndWait:722: execv(/bin/mount) failed with 2

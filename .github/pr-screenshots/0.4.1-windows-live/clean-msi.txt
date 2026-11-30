@@ -1,0 +1,2 @@
+MSIExit=0
+InstalledCliExit=-1073741515
