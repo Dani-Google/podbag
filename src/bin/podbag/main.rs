@@ -69,6 +69,14 @@ fn main() {
     // from the environment before any thread or child process starts.
     // SAFETY: the first thing in main; no other thread runs yet.
     unsafe { podbag::image::auth::take_front_end_logins() };
+    // This is the CLI even when downloaded or renamed to another filename. Both its
+    // helpers and its TUI must use this binary; library hosts still discover podbag.
+    if std::env::var_os("PODBAG_BIN").is_none_or(|b| b.is_empty())
+        && let Ok(exe) = std::env::current_exe()
+    {
+        // SAFETY: still at startup, before any thread or child process starts.
+        unsafe { std::env::set_var("PODBAG_BIN", exe) };
+    }
     // PID 1 of the macOS VM: podbag is its initramfs's /init, which the kernel starts as
     // `/init __vm-init`. Anywhere else (a container's entry point, `unshare -pf`), PID 1
     // is a CLI like any other.
