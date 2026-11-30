@@ -20,6 +20,7 @@ APP = ROOT / 'packaged/app/podbag.app/Contents/MacOS/podbag-desktop'
 WINDOW = ROOT / 'packaged/window'
 SOCK = ROOT / 'packaged/tmux.sock'
 IMAGE = 'mirror.gcr.io/library/alpine:3.22'
+WEB_IMAGE = 'mirror.gcr.io/library/busybox:1.37.0'
 TARGET = '32318803bbd24ea0f23fdc3a24250116336bbd4d'
 RESULTS = []
 
@@ -132,7 +133,8 @@ class Desktop:
 
 
 def app_check(interactive=False):
-    with (EVIDENCE / 'native-gui.log').open('w') as output:
+    log = 'native-gui-live.log' if interactive else 'native-gui.log'
+    with (EVIDENCE / log).open('w') as output:
         app = subprocess.Popen([APP], stdin=subprocess.DEVNULL, stdout=output, stderr=output)
     try:
         desktop = Desktop(app.pid)
@@ -153,6 +155,13 @@ def gui_cases(desktop):
             raise Blocked('macOS CoreGraphics returned false for CGPreflightPostEventAccess')
         record('gui-native-input', 'native CoreGraphics mouse and key input', 'Accessibility permission to post input', inaccessible)
         return
+
+    if 'Star podbag on GitHub?' in desktop.words():
+        def skip():
+            desktop.click('Skip')
+            view = until(lambda: output if 'Star podbag on GitHub?' not in (output := desktop.words()) else None)
+            return dict(text=view, screenshot=desktop.snapshot('desktop-first-launch-dismissed').name)
+        record('gui-first-launch-skip','click Skip in the first launch dialog','the dialog closes',skip)
 
     def settings():
         desktop.key(43, 1 << 20)  # Command+comma
@@ -345,8 +354,11 @@ def cli_vm():
         with socket.socket() as port_socket:
             port_socket.bind(('127.0.0.1',0))
             port = port_socket.getsockname()[1]
-        cli('run','-d','--name','qa-live','--network','qa-net','-p',f'{port}:8080','-v','qa-data:/data',IMAGE,'sh','-c','echo MAC-GUI-LOG; echo MAC-HTTP-OK >/data/index.html; exec busybox httpd -f -p 8080 -h /data')
+        cli('run','-d','--name','qa-live','--network','qa-net','-p',f'127.0.0.1:{port}:8080','-v','qa-data:/data',
+            WEB_IMAGE,'sh','-ec','echo MAC-GUI-LOG; echo MAC-HTTP-OK >/data/index.html; exec httpd -f -p 8080 -h /data',timeout=160)
         def response():
+            state = docker_container('qa-live')['State']
+            assert state['Running'], (state, cli('logs','qa-live'))
             with urllib.request.urlopen(f'http://127.0.0.1:{port}/',timeout=2) as res:
                 return res.read().decode()
         return eq(until(response), 'MAC-HTTP-OK\n')
