@@ -113,6 +113,7 @@ def exercise(binary, root, source, destination):
     kubectl = root / "kubectl"
     kubectl.write_text("""#!/bin/sh
 case "$*" in
+  'api-versions '*) printf 'v1\\n' ;;
   'config get-contexts -o name') printf 'development\nstaging\n' ;;
   'config view'*'--context staging') printf '{"name":"staging","context":{"namespace":"review"}}' ;;
   'config view'*) printf '{"name":"development","context":{"namespace":"apps"}}' ;;
