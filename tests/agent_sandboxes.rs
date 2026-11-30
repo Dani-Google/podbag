@@ -56,9 +56,16 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
 test "$(cat input)" = source
 test -L external && test ! -e external
 test -z "${PODBAG_AGENT_FIXTURE_SECRET:-}"
-test "$(ls /sys/class/net)" = lo
+routes4=$(ip route show default)
+routes6=$(ip -6 route show default)
+test -z "$routes4$routes6"
+for interface in /sys/class/net/*; do
+    test "${interface##*/}" = lo || test "$(cat "$interface/operstate")" != up
+done
 grep -q '^CapEff:[[:space:]]*0000000000000000$' /proc/self/status
 grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/self/status
+test "$(cat /sys/fs/cgroup/memory.max)" = 1073741824
+test "$(cat /sys/fs/cgroup/cpu.max)" = '100000 100000'
 test "$(cat /sys/fs/cgroup/pids.max)" = 256
 printf 'changed\n' > input
 printf 'working\n'
