@@ -151,6 +151,23 @@ pub(crate) fn nav_item(
     current: bool,
     collapsed: bool,
 ) -> bool {
+    nav_item_reserving(ui, r, id, icon, label, count, current, collapsed, 0.)
+}
+
+/// A sidebar item whose label leaves `space` free at its right end, for a mark drawn
+/// there.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn nav_item_reserving(
+    ui: &mut Ui,
+    r: Rect,
+    id: Id,
+    icon: Icon,
+    label: &str,
+    count: Option<usize>,
+    current: bool,
+    collapsed: bool,
+    space: f32,
+) -> bool {
     let t = ui.theme;
     let hovered = ui.hovered(id);
     if current {
@@ -172,7 +189,7 @@ pub(crate) fn nav_item(
     };
     ui.p.icon(icon.id(), icon_r, fg);
     if !collapsed {
-        let mut inner = r.inset(38., 0., 10., 0.);
+        let mut inner = r.inset(38., 0., 10. + space, 0.);
         if let Some(n) = count {
             let style = ui.style().with_size(12.);
             let text = ui.p.layout(&n.to_string(), style, None);

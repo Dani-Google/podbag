@@ -126,8 +126,16 @@ fn main() {
     ))]
     {
         let (on_action, on_tray) = (send.clone(), send.clone());
+        use podbag_desktop::platform::Action;
+        let keys = app.proxy();
         podbag_desktop::tray::forward_events(
-            move |a| on_action(NativeMsg::Action(a)),
+            move |a| match a {
+                // The app menu's Cut, Copy, Paste and Select All, and their shortcuts.
+                Action::Edit(letter) => {
+                    keys.synthetic(Synthetic::Key(podbag_ui::KeyPress::shortcut(letter)));
+                }
+                a => on_action(NativeMsg::Action(a)),
+            },
             move || on_tray(NativeMsg::TrayHover),
         );
     }

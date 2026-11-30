@@ -16,7 +16,7 @@ use podbag_ui::widgets::button::Kind as ButtonKind;
 use podbag_ui::widgets::scroll::{ScrollState, scroll_view};
 use podbag_ui::widgets::text_field::text_field;
 use podbag_ui::winit::keyboard::NamedKey;
-use podbag_ui::{CursorIcon, Id, Rect, TextInput, icons};
+use podbag_ui::{CursorIcon, Id, Rect, TextInput, TextStyle, icons};
 use serde_json::Value;
 
 use crate::app::{Desktop, Page};
@@ -25,6 +25,7 @@ use crate::icons::Icon;
 use crate::views::blocks::{
     self, Buttons, card, code_box, heading, input, pre, small, spawn, text,
 };
+use crate::views::training_search::{Hit, fields, find, lesson_fields, step_of};
 use crate::views::{TOOLBAR_H, title_bar};
 
 /// The id of the JSON lesson (the one tutorial kept by the app itself).
@@ -48,6 +49,10 @@ const FORMATS: [(&str, &str); 8] = [
 const POLL: Duration = Duration::from_millis(800);
 /// The Training page syncs the catalog at most this often (Refresh always does).
 const SYNC_EVERY: Duration = Duration::from_secs(60);
+/// How often the window checks for a running practice session: every minute, and every
+/// few seconds on the pages that follow one.
+const LIVE_EVERY: Duration = Duration::from_secs(60);
+const LIVE_NEAR: Duration = Duration::from_secs(5);
 
 pub const INSTALL: Id = Id(0x7472_6169_6e01);
 pub const TOGGLE: Id = Id(0x7472_6169_6e03);
@@ -61,6 +66,8 @@ pub const LAB_SERVE: Id = Id(0x7472_6169_6e0a);
 pub const LAB_EDIT: Id = Id(0x7472_6169_6e0b);
 pub const LAB_SEND: Id = Id(0x7472_6169_6e0c);
 pub const REFRESH: Id = Id(0x7472_6169_6e0d);
+/// The search box of the module list.
+pub const SEARCH: Id = Id(0x7472_6169_6e0e);
 
 /// The sidebar item of a module.
 pub fn module_nav_id(id: &str) -> Id {
@@ -426,6 +433,13 @@ pub struct TrainingState {
     pub synced_at: Option<Instant>,
     pub syncing: bool,
     pub scroll: ScrollState,
+    /// The module list's search box.
+    pub search: TextInput,
+    /// The practice session that runs, when the last check found one.
+    pub live: Option<Live>,
+    /// When to check again, and whether a check runs.
+    pub live_at: Option<Instant>,
+    pub live_checking: bool,
 }
 
 impl TrainingState {
@@ -450,6 +464,10 @@ impl TrainingState {
             synced_at: None,
             syncing: false,
             scroll: ScrollState::default(),
+            search: input(SEARCH, ""),
+            live: None,
+            live_at: None,
+            live_checking: false,
         }
     }
 
@@ -520,6 +538,7 @@ pub fn start(d: &mut Desktop) {
             );
         },
     );
+    check_live(d);
 }
 
 /// New and changed modules from podbag.dev, on Refresh
@@ -619,6 +638,8 @@ pub fn entered(d: &mut Desktop) {
     } else {
         tools(d, "status", None, None);
     }
+    // The sidebar's mark follows the session as closely as this page does.
+    check_live(d);
 }
 
 /// Read each shown practice again (watchPractice's `refresh`).
@@ -692,6 +713,10 @@ pub fn poll(d: &mut Desktop) {
 
 /// Poll when it is time; true if a poll started.
 pub fn tick(d: &mut Desktop, now: Instant) -> bool {
+    if d.training.live_at.is_some_and(|t| t <= now) {
+        d.training.live_at = None;
+        check_live(d);
+    }
     if d.page == Page::Training && d.training.poll_at.is_some_and(|t| t <= now) {
         d.training.poll_at = None;
         poll(d);
@@ -701,9 +726,144 @@ pub fn tick(d: &mut Desktop, now: Instant) -> bool {
 }
 
 pub fn next_due(d: &Desktop) -> Option<Instant> {
-    (d.page == Page::Training)
+    let poll = (d.page == Page::Training)
         .then_some(d.training.poll_at)
-        .flatten()
+        .flatten();
+    [poll, d.training.live_at].into_iter().flatten().min()
+}
+
+// ---- the running session ----
+
+/// The practice session that runs: its module, its practice view and its stage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    pub module: String,
+    pub flavor: Flavor,
+    pub stage: String,
+}
+
+/// The running session from the status of the course, containers and volumes sessions
+/// (null where none runs). Only a course names its module.
+pub fn live_of(course: &Value, containers: &Value, volumes: &Value) -> Option<Live> {
+    let stage = |v: &Value| v["stage"].as_str().unwrap_or_default().to_string();
+    if !course.is_null() {
+        return Some(Live {
+            module: course["module"].as_str().unwrap_or_default().to_string(),
+            flavor: Flavor::Course,
+            stage: stage(course),
+        });
+    }
+    [
+        (containers, "container-basics", Flavor::Containers),
+        (volumes, "volume-basics", Flavor::Volumes),
+    ]
+    .into_iter()
+    .find(|(v, _, _)| !v.is_null())
+    .map(|(v, module, flavor)| Live {
+        module: module.into(),
+        flavor,
+        stage: stage(v),
+    })
+}
+
+/// Reads whether a practice session runs (three status calls), then sets the next check:
+/// soon on the pages that follow a session, else in a minute.
+pub fn check_live(d: &mut Desktop) {
+    if d.training.live_checking {
+        return;
+    }
+    d.training.live_checking = true;
+    spawn(
+        d,
+        |api| {
+            let status = |containers, course| {
+                api.practice("status", None, None, containers, course)
+                    .unwrap_or(Value::Null)
+            };
+            live_of(
+                &status(false, true),
+                &status(true, false),
+                &status(false, false),
+            )
+        },
+        |d, live| {
+            d.training.live_checking = false;
+            d.training.live = live;
+            let near = matches!(
+                d.page,
+                Page::Training | Page::LabContainers | Page::LabVolumes
+            );
+            let every = if near { LIVE_NEAR } else { LIVE_EVERY };
+            d.training.live_at = Some(Instant::now() + every);
+        },
+    );
+}
+
+/// The module whose practice runs: the session's, or the JSON lesson while its lab is on.
+pub fn running_module(d: &Desktop) -> Option<String> {
+    if let Some(live) = &d.training.live {
+        return Some(live.module.clone());
+    }
+    let lab = d.training.lab.as_ref().is_some_and(|l| l.active);
+    lab.then(|| JSON_LESSON.to_string())
+}
+
+/// The practice page that shows the running session.
+pub fn live_page(d: &Desktop) -> Option<Page> {
+    let live = d.training.live.as_ref()?;
+    let volumes = match live.flavor {
+        Flavor::Volumes => true,
+        Flavor::Containers => false,
+        Flavor::Course => d
+            .training
+            .records
+            .iter()
+            .any(|r| r.id == live.module && r.uses_volumes()),
+    };
+    Some(if volumes {
+        Page::LabVolumes
+    } else {
+        Page::LabContainers
+    })
+}
+
+/// The width of a green "in progress" pill with `text`.
+fn live_pill_width(ui: &mut Ui, text: &str, size: f32) -> f32 {
+    let style = ui.style().with_size(size).weight(600);
+    ui.p.layout(text, style, None).width + 22.
+}
+
+/// A green pill: a dot and `text`, in `r`.
+fn live_pill(ui: &mut Ui, r: Rect, text: &str, size: f32) {
+    let t = ui.theme;
+    let style = ui.style().with_size(size).weight(600);
+    ui.p.rounded(r, r.h / 2., t.green_soft);
+    ui.p.rounded(
+        Rect::new(r.x + 7., r.y + (r.h - 7.) / 2., 7., 7.),
+        3.5,
+        t.green,
+    );
+    ui.p.label(
+        Rect::new(r.x + 17., r.y, r.w - 17., r.h),
+        text,
+        style,
+        t.green,
+    );
+}
+
+/// The room a sidebar label leaves for a green dot at its end.
+const DOT_SPACE: f32 = 14.;
+
+/// A green dot on a sidebar item: right of its label, or on its icon in the rail.
+fn live_dot(ui: &mut Ui, r: Rect, collapsed: bool) -> Rect {
+    let t = ui.theme;
+    let at = if collapsed {
+        Rect::new(r.x + r.w / 2. + 6., r.y + r.h / 2. - 12., 7., 7.)
+    } else {
+        Rect::new(r.right() - 16., r.y + (r.h - 7.) / 2., 7., 7.)
+    };
+    ui.p.rounded(at, 3.5, t.green);
+    at
 }
 
 // ---- installing and removing ----
@@ -937,10 +1097,21 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     let refresh_label = d.t("action.refresh");
     let rw = podbag_ui::widgets::button::width(ui, &refresh_label, Some(Icon::Refresh.id()), false);
     let refresh = Rect::new(install.x - 8. - rw, install.y, rw, 32.);
-    ui.clip(
+    let title_right = ui.clip(
         Rect::new(bar.x, bar.y, refresh.x - bar.x - 12., bar.h),
         |ui| title_bar(ui, bar, &title),
     );
+    // The search box, after the title of the module list.
+    if view.is_none() {
+        let placeholder = d.t("search.placeholder");
+        d.training.search.set_placeholder(&placeholder);
+        let x = title_right + 12.;
+        let w = (refresh.x - 12. - x).clamp(0., 280.);
+        if w >= 120. {
+            let r = Rect::new(x, bar.y + 15., w, 32.);
+            text_field(ui, &mut d.training.search, r, Some(Icon::Search.id()), true);
+        }
+    }
     if podbag_ui::widgets::button::button(
         ui,
         REFRESH,
@@ -984,18 +1155,67 @@ fn library(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
     let t = ui.theme;
     let lang = d.lang();
     let view = d.training.view.clone();
+    // The search applies to the module list only.
+    let query = match view {
+        None => d.training.search.content().trim().to_string(),
+        Some(_) => String::new(),
+    };
+    let mut hits: HashMap<String, Hit> = HashMap::new();
+    if !query.is_empty() {
+        for rec in &d.training.records {
+            let p = practice_for(rec);
+            let label = |k: &str| p.as_ref().map_or_else(|| k.to_string(), |p| p.label(d, k));
+            if let Some(hit) = find(&query, &fields(rec, p.as_ref(), lang, &label)) {
+                hits.insert(rec.id.clone(), hit);
+            }
+        }
+    }
     let records: Vec<Record> = d
         .training
         .records
         .iter()
         .filter(|r| view.as_ref().is_none_or(|v| *v == r.id))
+        .filter(|r| query.is_empty() || hits.contains_key(&r.id))
         .cloned()
         .collect();
+    let lesson_found = d
+        .training
+        .lesson
+        .as_ref()
+        .is_some_and(|l| query.is_empty() || find(&query, &lesson_fields(&l.pack)).is_some());
     let mut y = y0;
+    if !query.is_empty() {
+        let total = d.training.records.len() + usize::from(d.training.lesson.is_some());
+        let count = records.len() + usize::from(lesson_found);
+        let line = if count == 0 {
+            d.tv("empty.search", &[("q", &query)])
+        } else {
+            d.tv(
+                "training.search.count",
+                &[
+                    ("count", &count.to_string()),
+                    ("total", &total.to_string()),
+                    ("q", &query),
+                ],
+            )
+        };
+        y += small(ui, x, y, w, &line, t.muted) + 12.;
+    }
     for rec in &records {
         let id = rec.id.clone();
         let practice = practice_for(rec);
         let (title, guide) = rec.words(lang);
+        // "In progress · 2/10" right of the title while the session is at a step.
+        let steps = practice
+            .as_ref()
+            .zip(d.training.stages.get(&id))
+            .and_then(|(p, s)| step_of(p, &s.stage))
+            .map(|(n, total)| {
+                d.tv(
+                    "training.progress.steps",
+                    &[("n", &n.to_string()), ("total", &total.to_string())],
+                )
+            });
         let h = card(
             ui,
             Id::of(("training-card", &id)),
@@ -1006,8 +1226,15 @@ fn library(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
                 let mut y = y0;
                 let detail = view.is_some() && practice.is_some();
                 if view.is_none() {
+                    let pw = steps
+                        .as_ref()
+                        .map_or(0., |s| live_pill_width(ui, s, 12.) + 8.);
+                    if let Some(s) = &steps {
+                        let r = Rect::new(x + w - pw + 8., y, pw - 8., 22.);
+                        live_pill(ui, r, s, 12.);
+                    }
                     let (clicked, h) =
-                        blocks::link(ui, link_id(&id), x, y, w, &title_of(&title), 16.);
+                        blocks::link(ui, link_id(&id), x, y, w - pw, &title_of(&title), 16.);
                     if clicked {
                         show(d, Some(id.clone()));
                     }
@@ -1056,6 +1283,14 @@ fn library(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
                         y += small(ui, x, y, w, &d.t(key), t.ink2) + 10.;
                     }
                 }
+                if let Some(Hit::Step { name, command }) = hits.get(&id) {
+                    let line = d.tv("training.search.match", &[("step", name)]);
+                    y += small(ui, x, y, w, &line, t.accent_text) + 4.;
+                    if let Some(c) = command {
+                        let style = TextStyle::new(12.5).mono().line_height(18.);
+                        y += ui.paragraph(x, y, w, c, style, t.ink2) + 10.;
+                    }
+                }
                 if view.is_some() && practice.is_none() {
                     y += text(ui, x, y, w, &guide, t.ink2) + 10.;
                     y += code_box(
@@ -1102,7 +1337,7 @@ fn library(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
     let lesson = d.training.lesson.clone();
     if let Some(l) = &lesson {
         let title = title_of(&l.word(lang, "title"));
-        if view.is_none() {
+        if view.is_none() && lesson_found {
             let h = card(
                 ui,
                 Id::of(("training-card", JSON_LESSON)),
@@ -1134,7 +1369,7 @@ fn library(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
         }
     }
     let shown_lesson = lesson.is_some() && view.as_deref().is_none_or(|v| v == JSON_LESSON);
-    if records.is_empty() && !shown_lesson {
+    if records.is_empty() && !shown_lesson && query.is_empty() {
         y += text(ui, x, y, w, &d.t("tutorial.empty"), t.muted) + 8.;
     }
     y - y0
@@ -1516,8 +1751,8 @@ fn lab_card(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, l: &Lesson) -
 
 // ---- the sidebar ----
 
-/// The Training item with its module list, then the practice items (updateTrainingNav
-/// and renderNav's `nav-practice`). `y` moves down past them.
+/// The Training item, then under it the practice items and its module list. `y` moves
+/// down past them.
 pub fn nav(d: &mut Desktop, ui: &mut Ui, inner: Rect, y: &mut f32, collapsed: bool) {
     let t = ui.theme;
     let entries = entries(d);
@@ -1548,39 +1783,38 @@ pub fn nav(d: &mut Desktop, ui: &mut Ui, inner: Rect, y: &mut f32, collapsed: bo
     ) {
         show(d, None);
     }
+    let running = running_module(d);
+    let live_page = live_page(d);
+    if running.is_some() {
+        // "In progress" right of the label where it fits, else a dot with a tooltip.
+        let text = d.t("practice.current");
+        let tip = crate::shell::nav_id(Page::Training).with("live");
+        let weight = if page == Page::Training && view.is_none() {
+            600
+        } else {
+            400
+        };
+        let label_w = ui.p.layout(&label, ui.style().weight(weight), None).width;
+        let pw = live_pill_width(ui, &text, 11.5);
+        let pill = Rect::new(open_r.x + 38. + label_w + 6., open_r.y + 7., pw, 20.);
+        if !collapsed && pill.right() <= open_r.right() - 4. {
+            live_pill(ui, pill, &text, 11.5);
+            ui.tooltip(tip, pill, &text);
+        } else {
+            let dot = live_dot(ui, open_r, collapsed);
+            ui.tooltip(tip, dot.inset(-5., -5., -5., -5.), &text);
+        }
+    }
     if !collapsed && !entries.is_empty() {
         let tr = Rect::new(r.right() - 30., r.y + 2., 30., 30.);
         if toggle(ui, TOGGLE, tr, expanded, &d.t("training.modules")) {
             d.training.expanded = !d.training.expanded;
         }
     }
-    if expanded {
-        let sub_x = if collapsed { 0. } else { 28. };
-        let top = *y;
-        for (id, title, label) in &entries {
-            let r = Rect::new(inner.x, *y, inner.w, 30.).inset(sub_x, 0., 0., 0.);
-            *y += 32.;
-            let current = page == Page::Training && view.as_deref() == Some(id.as_str());
-            if crate::shell::nav_item(
-                ui,
-                r,
-                module_nav_id(id),
-                Icon::Tutorials,
-                label,
-                None,
-                current,
-                collapsed,
-            ) {
-                show(d, Some(id.clone()));
-            }
-            if !collapsed {
-                ui.tooltip(module_nav_id(id).with("tip"), r, title);
-            }
-        }
-        if !collapsed {
-            ui.p.fill(Rect::new(inner.x + 18., top, 1., *y - top - 2.), t.line);
-        }
-    }
+    let sub_x = if collapsed { 0. } else { 28. };
+    let top = *y;
+    // The practice pages sit under Training, above the modules, and stay when the
+    // modules are folded.
     let practice = [
         (
             d.training.practice_containers(),
@@ -1595,18 +1829,17 @@ pub fn nav(d: &mut Desktop, ui: &mut Ui, inner: Rect, y: &mut f32, collapsed: bo
             Icon::Volumes,
         ),
     ];
-    let shown = practice.iter().any(|p| p.0);
-    if shown {
-        *y += 4.;
-    }
+    let mut practice_shown = false;
     for (on, page_of, key, icon) in practice {
         if !on {
             continue;
         }
-        let r = Rect::new(inner.x, *y, inner.w, 34.);
-        *y += 36.;
+        practice_shown = true;
+        let r = Rect::new(inner.x, *y, inner.w, 30.).inset(sub_x, 0., 0., 0.);
+        *y += 32.;
         let label = d.t(key);
-        if crate::shell::nav_item(
+        let live = live_page == Some(page_of);
+        if crate::shell::nav_item_reserving(
             ui,
             r,
             crate::shell::nav_id(page_of),
@@ -1615,9 +1848,47 @@ pub fn nav(d: &mut Desktop, ui: &mut Ui, inner: Rect, y: &mut f32, collapsed: bo
             None,
             page == page_of,
             collapsed,
+            if live { DOT_SPACE } else { 0. },
         ) {
             d.go(page_of);
         }
+        if live {
+            live_dot(ui, r, collapsed);
+        }
+    }
+    if expanded {
+        if practice_shown && !collapsed {
+            ui.p.fill(Rect::new(inner.x + 36., *y + 3., inner.w - 42., 1.), t.line);
+            *y += 8.;
+        }
+        for (id, title, label) in &entries {
+            let r = Rect::new(inner.x, *y, inner.w, 30.).inset(sub_x, 0., 0., 0.);
+            *y += 32.;
+            let current = page == Page::Training && view.as_deref() == Some(id.as_str());
+            let live = running.as_deref() == Some(id.as_str());
+            if crate::shell::nav_item_reserving(
+                ui,
+                r,
+                module_nav_id(id),
+                Icon::Tutorials,
+                label,
+                None,
+                current,
+                collapsed,
+                if live { DOT_SPACE } else { 0. },
+            ) {
+                show(d, Some(id.clone()));
+            }
+            if live {
+                live_dot(ui, r, collapsed);
+            }
+            if !collapsed {
+                ui.tooltip(module_nav_id(id).with("tip"), r, title);
+            }
+        }
+    }
+    if !collapsed && *y > top {
+        ui.p.fill(Rect::new(inner.x + 18., top, 1., *y - top - 2.), t.line);
     }
 }
 
@@ -1642,6 +1913,39 @@ pub fn toggle(ui: &mut Ui, id: Id, r: Rect, expanded: bool, tip: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_of_reads_the_course_module() {
+        let course = serde_json::json!({"module": "web-basics", "stage": "ports"});
+        let live = super::live_of(&course, &Value::Null, &Value::Null);
+        assert_eq!(
+            live,
+            Some(super::Live {
+                module: "web-basics".into(),
+                flavor: super::Flavor::Course,
+                stage: "ports".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn live_of_names_the_built_in_labs() {
+        let containers = serde_json::json!({"stage": "stop"});
+        let live = super::live_of(&Value::Null, &containers, &Value::Null).unwrap();
+        assert_eq!(live.module, "container-basics");
+        assert_eq!(live.flavor, super::Flavor::Containers);
+        let volumes = serde_json::json!({"stage": "inspect"});
+        let live = super::live_of(&Value::Null, &Value::Null, &volumes).unwrap();
+        assert_eq!(live.module, "volume-basics");
+    }
+
+    #[test]
+    fn live_of_is_none_without_a_session() {
+        assert_eq!(
+            super::live_of(&Value::Null, &Value::Null, &Value::Null),
+            None
+        );
+    }
 
     #[test]
     fn titles_lose_the_lab_number_and_labels_the_prefix() {

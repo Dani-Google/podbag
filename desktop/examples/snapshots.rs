@@ -271,6 +271,16 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         &["nav kubernetes", "kube-context ocp", "kube routes"],
         1200.,
     ),
+    (
+        "training-search",
+        &["training", "training search logs"],
+        1200.,
+    ),
+    (
+        "training-live",
+        &["lab start web-service-recovery", "lab advance", "training"],
+        1200.,
+    ),
     ("narrow", &["nav containers"], 700.),
 ];
 

@@ -26,6 +26,7 @@ pub mod settings;
 pub mod settings_search;
 pub mod sync_shares;
 pub mod training;
+pub mod training_search;
 pub mod updates;
 pub mod vm_storage;
 
@@ -126,11 +127,17 @@ pub fn command(d: &mut Desktop, line: &str) {
             });
             training::install(d, None, pack.to_string());
         }
+        ["training", "search", rest @ ..] => {
+            d.training.view = None;
+            d.training.search.set_content(&rest.join(" "));
+            d.go(Page::Training);
+        }
         ["training", id] => training::show(d, Some(id.to_string())),
         ["lab", "start", id] => {
             let _ = d.api.practice("start", None, Some(id), false, false);
             training::poll(d);
             practice::poll(d);
+            training::check_live(d);
         }
         ["lab", "advance"] => {
             // Only the flavor of the running session moves on.
@@ -139,6 +146,7 @@ pub fn command(d: &mut Desktop, line: &str) {
             }
             training::poll(d);
             practice::poll(d);
+            training::check_live(d);
         }
         // The current step's window part, as the page does it after any question.
         ["lab", "step"] => practice::debug_step(d),
