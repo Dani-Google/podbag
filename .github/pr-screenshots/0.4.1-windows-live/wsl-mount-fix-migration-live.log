@@ -1,0 +1,8 @@
+The operation completed successfully.
+wsl: Failed to mount C:\, see dmesg for more details.
+BEFORE_INSTALL=WINDOWS_DRIVE_UNAVAILABLE
+wsl: Failed to mount C:\, see dmesg for more details.
+wsl: Failed to mount C:\, see dmesg for more details.
+INSTALLED_LINK=/usr/local/bin/podbag
+The operation completed successfully.
+AFTER_RESTART=WIN-DRVFS-FIX-INPUT
