@@ -53,7 +53,10 @@ pub enum Then {
     /// Stop synchronizing a share of the macOS VM.
     SyncRemove(String),
     RemoveExtension(String),
-    LocalCluster(podbag_desktop_core::kubernetes::LocalAction),
+    LocalCluster {
+        action: podbag_desktop_core::kubernetes::LocalAction,
+        installer: bool,
+    },
     RemoveBuilder {
         session: u64,
         scope: String,
@@ -71,6 +74,7 @@ pub enum AskFor {
 }
 
 pub enum Dialog {
+    LocalInstaller(podbag_ui::widgets::scroll::ScrollState),
     Notifications(podbag_ui::widgets::scroll::ScrollState),
     Confirm {
         title: String,
@@ -181,6 +185,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
     let mut outcome = Outcome::Open;
     let mut submit = None;
     let escape = match &mut dlg {
+        Dialog::LocalInstaller(scroll) => crate::views::local_kubernetes::installer(d, ui, scroll),
         Dialog::Notifications(scroll) => crate::views::notifications::history(d, ui, scroll),
         Dialog::Migration(m) => {
             if crate::views::migrate::paint_dialog(d, ui, m) {
@@ -416,6 +421,20 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
     }
     match outcome {
         Outcome::Open => d.dialog = Some(dlg),
+        Outcome::Close
+            if matches!(
+                dlg,
+                Dialog::Confirm {
+                    then: Then::LocalCluster {
+                        installer: true,
+                        ..
+                    },
+                    ..
+                }
+            ) =>
+        {
+            crate::views::local_kubernetes::open_installer(d);
+        }
         Outcome::Close if matches!(dlg, Dialog::Star) => {
             crate::views::notices::star_answered(d, false)
         }
@@ -478,7 +497,12 @@ fn finish(d: &mut Desktop, ui: &mut Ui, dlg: Dialog, yes: bool) {
                 }
             }
             Then::RemoveExtension(id) => crate::views::extensions::remove(d, id),
-            Then::LocalCluster(action) => crate::views::local_kubernetes::change(d, action),
+            Then::LocalCluster { action, installer } => {
+                crate::views::local_kubernetes::change(d, action);
+                if installer {
+                    crate::views::local_kubernetes::open_installer(d);
+                }
+            }
             Then::SyncRemove(name) => {
                 crate::views::sync_shares::act(d, podbag_desktop_core::vm::SyncAction::Remove(name))
             }
@@ -490,6 +514,7 @@ fn finish(d: &mut Desktop, ui: &mut Ui, dlg: Dialog, yes: bool) {
             d.save_vm(change);
         }
         Dialog::Ask { .. }
+        | Dialog::LocalInstaller(_)
         | Dialog::Notifications(_)
         | Dialog::KubeObject { .. }
         | Dialog::Migration(_)

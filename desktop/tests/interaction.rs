@@ -85,6 +85,10 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
     ] {
         h.click_id(shell::nav_id(page));
         assert_eq!(app(&h).page, page, "{page:?}");
+        if page == Page::Kubernetes {
+            h.click_id(dialogs::CANCEL);
+            h.click_id(podbag_desktop::views::local_kubernetes::EXISTING);
+        }
     }
     // Kubernetes and its resources.
     h.click_id(shell::nav_id(Page::Kubernetes));

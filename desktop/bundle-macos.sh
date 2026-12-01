@@ -35,6 +35,14 @@ bundle=$stage/podbag.app
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 cp "$target/podbag-desktop" "$bundle/Contents/MacOS/podbag-desktop"
 cp desktop/icons/icon.icns "$bundle/Contents/Resources/icon.icns"
+case ${CARGO_BUILD_TARGET:-$(uname -m)} in
+  arm64|aarch64-apple-darwin) kind_arch=arm64 ;;
+  x86_64|x86_64-apple-darwin) kind_arch=amd64 ;;
+  *) echo "No Kind binary for the requested macOS architecture" >&2; exit 1 ;;
+esac
+sh desktop/kind/fetch.sh darwin "$kind_arch" "$bundle/Contents/MacOS/podbag-kind"
+cp desktop/kind/LICENSE "$bundle/Contents/Resources/kind-LICENSE"
+codesign --force --sign - "$bundle/Contents/MacOS/podbag-kind"
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

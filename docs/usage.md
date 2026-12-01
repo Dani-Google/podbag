@@ -1564,7 +1564,7 @@ podbag lab remove container-network
   step, for example **In progress · 2/10**. The window checks every minute, and every
   5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
-- Open **Kubernetes** and choose a **Cluster context** from the host's kubeconfig.
+- To browse a host kubeconfig, open **Kubernetes**. Close the installer if it opens, then select **Use an existing cluster** and choose a **Cluster context**.
   **Current context** follows the active kubectl context. The selector applies only to
   Podbag and works while the selected container engine is offline.
 - Install `kubectl` on the desktop host. Browse Pods, Services, Deployments and
@@ -1607,13 +1607,16 @@ podbag lab remove container-network
 
 #### Local development cluster
 
-- Install [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), `kubectl`, and the
-  Docker CLI on the desktop host. To use a separate Docker engine, select a local Docker
-  context that runs Linux containers.
-- Open **Local cluster** in Settings, or select it from the Kubernetes page. Enter a
-  Kubernetes release tag supported by your kind version, or keep the kind default.
+- Podbag Desktop packages include [Kind](https://kind.sigs.k8s.io/). If you run Desktop
+  from a Cargo build, install `kind` on your PATH. Install `kubectl` and the Docker CLI on
+  the desktop host. To use a separate Docker engine, select a local Docker context that
+  runs Linux containers.
+- Open **Kubernetes**. On the first visit without a ready local cluster, Desktop opens
+  **Install local Kubernetes**. You can reopen the installer from the page or from
+  **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
   Choose the node count and select **Create cluster**. The first node is the control
-  plane, and the remaining nodes are workers.
+  plane, and the remaining nodes are workers. The installer shows progress until creation finishes.
+  You can close it and reopen it while the cluster is being created.
 - The API server listens on loopback. The app stores the kubeconfig in its private
   `local-kubernetes` directory and includes that context in the cluster selector. Your
   normal kubeconfig and its current context are left alone.
@@ -1623,7 +1626,7 @@ podbag lab remove container-network
 
 **Podbag VM on macOS**
 
-- Choose **Podbag virtual machine** in the **Local cluster** form. Desktop starts its
+- **Podbag virtual machine** is the default in the **Local cluster** form. Desktop starts its
   VM and uses a private Docker socket for the Kind operation. The Kubernetes API is
   available on the Mac's loopback address. The Docker CLI is required for Kind.
 - Use an updated Podbag build and VM guest. The guest exposes its kernel modules

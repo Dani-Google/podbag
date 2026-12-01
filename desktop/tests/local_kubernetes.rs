@@ -46,21 +46,19 @@ fn write(w: &mut Window, id: Id, text: &str) {
 }
 
 #[test]
-fn macos_lifecycle_uses_the_chosen_engine_and_maintains_contexts() {
+fn macos_lifecycle_defaults_to_the_podbag_vm_and_maintains_contexts() {
     let calls = Calls::default();
     let mut w = window("macos", &calls, false);
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
-    w.click_id(local::OPEN);
-    settle(&mut w);
-    assert_eq!(app(&w).page, Page::Settings);
-    assert!(app(&w).open_sections.contains(local::SECTION));
-    w.click_id(local::PROVIDER);
-    w.click_id(local::PROVIDER.with(("item", 1usize)));
+    assert_eq!(app(&w).page, Page::Kubernetes);
+    assert!(w.shows("Install local Kubernetes"));
+    assert!(calls.of("kube_list").is_empty());
     write(&mut w, local::VERSION, "v1.35.8");
     write(&mut w, local::NODES, "2");
     w.click_id(local::CREATE);
     settle(&mut w);
+    assert!(!w.shows("Creating cluster…"));
 
     let cluster = app(&w).local_kube.cluster().unwrap();
     assert_eq!(cluster.provider, Provider::PodbagVm);
@@ -71,9 +69,14 @@ fn macos_lifecycle_uses_the_chosen_engine_and_maintains_contexts() {
     assert_eq!(app(&w).kube.context.as_deref(), Some(context.as_str()));
     assert!(app(&w).kube.contexts.contains(&context));
     assert_eq!(calls.of("local_kube_create"), ["true 2 v1.35.8"]);
-    assert!(w.shows("Podbag virtual machine"));
+
     assert!(w.shows("Cluster created"));
 
+    w.click_id(dialogs::YES);
+    settle(&mut w);
+    w.click_id(local::OPEN);
+    settle(&mut w);
+    assert!(w.shows("Manage local cluster"));
     w.view_mut().app.set_kube_context(Some("staging".into()));
     settle(&mut w);
     w.click_id(local::RESET);
@@ -110,6 +113,8 @@ fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
     w.click_id(settings_search::result_id("kube.localTitle"));
     settle(&mut w);
     assert!(app(&w).open_sections.contains(local::SECTION));
+    w.click_id(local::OPEN);
+    settle(&mut w);
     assert!(w.hitbox(local::PROVIDER).is_none());
     assert!(w.shows("Use a separate local Docker engine running Linux containers."));
     write(&mut w, local::NODES, "0");
@@ -128,7 +133,7 @@ fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
 fn failed_creation_shows_owned_incomplete_cluster_and_allows_reset() {
     let calls = Calls::default();
     let mut w = window("linux", &calls, true);
-    w.view_mut().app.open_section(local::SECTION);
+    w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
     w.click_id(local::CREATE);
     settle(&mut w);
@@ -138,8 +143,12 @@ fn failed_creation_shows_owned_incomplete_cluster_and_allows_reset() {
     assert!(!app(&w).kube.contexts.contains(&cluster.context));
     assert!(w.shows("Setup incomplete"));
     assert!(w.shows("The local cluster did not reach readiness"));
+    assert!(!w.shows("Creating cluster…"));
     assert!(w.hitbox(local::CREATE).is_none());
-
+    w.click_id(local::REMOVE);
+    w.click_id(dialogs::CANCEL);
+    settle(&mut w);
+    assert!(calls.of("local_kube_remove").is_empty());
     w.click_id(local::RESET);
     w.click_id(dialogs::YES);
     settle(&mut w);
@@ -147,4 +156,24 @@ fn failed_creation_shows_owned_incomplete_cluster_and_allows_reset() {
     assert!(cluster.ready);
     assert!(app(&w).kube.contexts.contains(&cluster.context));
     assert!(w.shows("Cluster created"));
+}
+
+#[test]
+fn closing_the_installer_leaves_setup_available_without_querying_the_current_cluster() {
+    let calls = Calls::default();
+    let mut w = window("macos", &calls, false);
+    w.view_mut().app.go(Page::Kubernetes);
+    settle(&mut w);
+    w.click_id(dialogs::CANCEL);
+    settle(&mut w);
+    assert!(w.hitbox(local::OPEN).is_some());
+    assert!(calls.of("kube_list").is_empty());
+    w.click_id(local::OPEN);
+    settle(&mut w);
+    assert!(w.hitbox(local::CREATE).is_some());
+    w.click_id(dialogs::CANCEL);
+    w.click_id(local::EXISTING);
+    settle(&mut w);
+    assert!(!calls.of("kube_list").is_empty());
+    assert!(app(&w).kube.contexts.iter().any(|c| c == "staging"));
 }
