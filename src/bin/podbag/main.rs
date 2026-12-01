@@ -10,6 +10,8 @@ mod container;
 mod control;
 mod dockerctx;
 mod image;
+#[cfg(unix)]
+mod info;
 mod lesson;
 #[cfg(unix)]
 mod manage;
@@ -505,6 +507,7 @@ fn fill_env(argv: &[String], trailing: usize) -> Vec<String> {
 #[cfg(unix)]
 fn dispatch(cmd: Cmd) -> i32 {
     match cmd {
+        Cmd::Info { json } => info::run(json),
         Cmd::Lab { cmd } => lesson::command(cmd),
         Cmd::Sandbox { cmd } => sandbox::command(cmd),
         Cmd::Run(a) => run::run(a),

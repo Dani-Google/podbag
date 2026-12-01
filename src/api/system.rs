@@ -64,10 +64,15 @@ pub fn version() -> Reply {
 }
 
 pub fn info(ctx: &Ctx) -> Reply {
-    let containers = match crate::ContainerHandle::list(true) {
-        Ok(c) => c,
-        Err(e) => return reply_error(&e),
-    };
+    match engine_info(&ctx.dirs) {
+        Ok(info) => Reply::Json(200, info),
+        Err(e) => reply_error(&e),
+    }
+}
+
+/// The Docker-compatible report used by both the CLI and GET /info.
+pub fn engine_info(dirs: &crate::paths::Dirs) -> crate::Result<serde_json::Value> {
+    let containers = crate::ContainerHandle::list(true)?;
     let count = |s: Status| containers.iter().filter(|c| c.state.status == s).count();
     let paused = containers.iter().filter(|c| c.state.paused).count();
     let images = crate::Image::list().map(|i| i.len()).unwrap_or(0);
@@ -79,44 +84,41 @@ pub fn info(ctx: &Ctx) -> Reply {
         security.push("name=rootless".to_string());
     }
     let cgroup2 = std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").exists();
-    Reply::Json(
-        200,
-        json!({
-            "ID": "podbag",
-            "Containers": containers.len(),
-            "ContainersRunning": count(Status::Running) - paused,
-            "ContainersPaused": paused,
-            "ContainersStopped": count(Status::Exited) + count(Status::Created),
-            "Images": images,
-            "Driver": "overlayfs",
-            "DriverStatus": [],
-            "DockerRootDir": ctx.dirs.data,
-            "KernelVersion": read("/proc/sys/kernel/osrelease"),
-            "OperatingSystem": os_name(),
-            "OSType": "linux",
-            "Architecture": machine(),
-            "NCPU": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
-            "MemTotal": mem_total(),
-            "Name": read("/proc/sys/kernel/hostname"),
-            "ServerVersion": env!("CARGO_PKG_VERSION"),
-            "CgroupDriver": if rootless() { "systemd" } else { "cgroupfs" },
-            "CgroupVersion": if cgroup2 { "2" } else { "1" },
-            "LoggingDriver": "json-file",
-            "SecurityOptions": security,
-            "Runtimes": {"podbag": {"path": "podbag"}},
-            "DefaultRuntime": "podbag",
-            "Swarm": crate::swarm::http::info(ctx),
-            // Docker Hub; local registries are reached over plain HTTP.
-            "IndexServerAddress": crate::image::auth::DOCKER_HUB_KEY,
-            "RegistryConfig": {
-                "InsecureRegistryCIDRs": ["127.0.0.0/8", "::1/128"],
-                "IndexConfigs": {"docker.io": {"Name": "docker.io", "Mirrors": [], "Secure": true, "Official": true}},
-                "Mirrors": [],
-            },
-            "Plugins": {"Volume": ["local"], "Network": ["bridge", "host", "null", "overlay"], "Log": ["json-file", "syslog", "journald"]},
-            "Warnings": [],
-        }),
-    )
+    Ok(json!({
+        "ID": "podbag",
+        "Containers": containers.len(),
+        "ContainersRunning": count(Status::Running) - paused,
+        "ContainersPaused": paused,
+        "ContainersStopped": count(Status::Exited) + count(Status::Created),
+        "Images": images,
+        "Driver": "overlayfs",
+        "DriverStatus": [],
+        "DockerRootDir": dirs.data,
+        "KernelVersion": read("/proc/sys/kernel/osrelease"),
+        "OperatingSystem": os_name(),
+        "OSType": "linux",
+        "Architecture": machine(),
+        "NCPU": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+        "MemTotal": mem_total(),
+        "Name": read("/proc/sys/kernel/hostname"),
+        "ServerVersion": env!("CARGO_PKG_VERSION"),
+        "CgroupDriver": if rootless() { "systemd" } else { "cgroupfs" },
+        "CgroupVersion": if cgroup2 { "2" } else { "1" },
+        "LoggingDriver": "json-file",
+        "SecurityOptions": security,
+        "Runtimes": {"podbag": {"path": "podbag"}},
+        "DefaultRuntime": "podbag",
+        "Swarm": crate::swarm::http::info(dirs),
+        // Docker Hub; local registries are reached over plain HTTP.
+        "IndexServerAddress": crate::image::auth::DOCKER_HUB_KEY,
+        "RegistryConfig": {
+            "InsecureRegistryCIDRs": ["127.0.0.0/8", "::1/128"],
+            "IndexConfigs": {"docker.io": {"Name": "docker.io", "Mirrors": [], "Secure": true, "Official": true}},
+            "Mirrors": [],
+        },
+        "Plugins": {"Volume": ["local"], "Network": ["bridge", "host", "null", "overlay"], "Log": ["json-file", "syslog", "journald"]},
+        "Warnings": [],
+    }))
 }
 
 /// Bytes in the files below `dir` (as `du` counts them), without following links or

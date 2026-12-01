@@ -34,6 +34,7 @@ The [README](../README.md) shows how to install podbag. This page shows what it 
   - [Managed BuildKit](#managed-buildkit)
   - [Classic builder limits](#classic-builder-limits)
 - [Checks](#checks)
+  - [podbag info](#podbag-info)
   - [podbag check](#podbag-check)
   - [podbag check-image](#podbag-check-image)
   - [Clear errors](#clear-errors)
@@ -145,6 +146,7 @@ podbag system compression idle               # turn on image compression (see Co
 podbag system compress                       # compress images idle for 7 days (default; see Compression)
 podbag system decompress myapp:1             # decompress an image now
 podbag run --rootfs ./rootfs sh              # a plain folder instead of an image
+podbag info                                  # engine, container and image summary
 podbag check                                 # is this system ready? (exit code 1 if not)
 podbag check-image myapp:1                   # programs that cannot run in the image
 podbag system service &                      # the Docker API, for the docker CLI
@@ -607,6 +609,15 @@ podbag build --buildkit --output type=local,dest=build-result \
 - Changes that a `RUN` makes in a `VOLUME` path stay in the image (Docker drops them).
 
 ## Checks
+
+### podbag info
+
+`podbag info` shows the engine version, container counts by state, image count,
+storage driver, data directory, and system resources. On macOS it reports on the
+Linux VM. On Windows it reports on the WSL2 distribution.
+
+Use `podbag info --json` to get the same JSON fields as the Docker-compatible
+`GET /info` endpoint. Both forms work without starting the API service.
 
 ### podbag check
 

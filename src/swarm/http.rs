@@ -92,8 +92,8 @@ fn engine(ctx: &Ctx) -> Result<(Engine, super::store::Cluster), Reply> {
 }
 
 /// The Swarm part of `/info`.
-pub fn info(ctx: &Ctx) -> Value {
-    let engine = Engine::new(&ctx.dirs);
+pub fn info(dirs: &crate::paths::Dirs) -> Value {
+    let engine = Engine::new(dirs);
     let cluster = engine.cluster().ok().flatten();
     let mut output = shapes::info_swarm(cluster.as_ref());
     if cluster.is_some() {
