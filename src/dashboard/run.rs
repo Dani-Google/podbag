@@ -1,8 +1,60 @@
 //! Run a container from the form: create and start it, and pull the image first when the
 //! engine does not have it. Tested against fake engines.
 
-use crate::images;
-use podbag::client::{ApiError, Client, RunSpec, Target, split_tag};
+use crate::client::{ApiError, Client, RunSpec, Target, split_tag};
+
+/// Pull `reference`, with the login for its registry when there is one and the engine is
+/// local (`auth` gives it; it is a secret and goes nowhere else).
+pub fn pull(
+    client: &Client,
+    target: &Target,
+    reference: &str,
+    auth: impl Fn(&str) -> Option<String>,
+    progress: impl FnMut(&str),
+) -> Result<(), String> {
+    let login = if target.allows_registry_auth() {
+        auth(reference)
+    } else {
+        None
+    };
+    client
+        .pull_auth(reference, login.as_deref(), progress)
+        .map_err(|e| e.message)
+}
+
+/// A command line as words: spaces split words; quotes and a backslash keep them. None
+/// when a quote is not closed.
+pub fn split_command(text: &str) -> Option<Vec<String>> {
+    let mut words = Vec::new();
+    let mut word: Option<String> = None;
+    let mut quote: Option<char> = None;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else if c == '\\' && q == '"' && matches!(chars.peek(), Some('"' | '\\')) {
+                word.get_or_insert_default().extend(chars.next());
+            } else {
+                word.get_or_insert_default().push(c);
+            }
+        } else if c == '\'' || c == '"' {
+            quote = Some(c);
+            word.get_or_insert_default();
+        } else if c == '\\' && chars.peek().is_some() {
+            word.get_or_insert_default().extend(chars.next());
+        } else if c.is_whitespace() {
+            words.extend(word.take());
+        } else {
+            word.get_or_insert_default().push(c);
+        }
+    }
+    if quote.is_some() {
+        return None;
+    }
+    words.extend(word);
+    Some(words)
+}
 
 /// The engine does not have the image: `404 No such image` (Docker, podbag) or `image
 /// not known` (Podman).
@@ -33,7 +85,7 @@ pub fn run(
     spec.check()?;
     match client.run_container(spec) {
         Err(e) if missing_image(&e) => {
-            images::pull(client, target, &pull_reference(&spec.image), auth, progress)?;
+            pull(client, target, &pull_reference(&spec.image), auth, progress)?;
             client.run_container(spec).map_err(|e| e.message)
         }
         result => result.map_err(|e| e.message),
@@ -43,8 +95,8 @@ pub fn run(
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use podbag::client::fake::{FakeEngine, json};
-    use podbag::client::{Choice, PublishedPort};
+    use crate::client::fake::{FakeEngine, json};
+    use crate::client::{Choice, PublishedPort};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
 

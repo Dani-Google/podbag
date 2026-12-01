@@ -1,6 +1,6 @@
 //! Scan the selected engine's image with an explicitly invoked local Trivy.
 
-use podbag::client::{Client, Closer, Kind, choice::find_tool};
+use crate::client::{Client, Closer, Kind, choice::find_tool};
 use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{Read, Write};
@@ -104,7 +104,7 @@ impl Severity {
 }
 
 /// The same cache location as the earlier app's Trivy command.
-pub(crate) fn cache_dir() -> Option<PathBuf> {
+pub fn cache_dir() -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     let base = std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library/Caches"));
     #[cfg(windows)]
@@ -463,7 +463,7 @@ mod tests {
     #[cfg(unix)]
     mod local {
         use super::*;
-        use podbag::client::fake::{FakeEngine, json};
+        use crate::client::fake::{FakeEngine, json};
         use serde_json::json;
         use std::os::unix::fs::PermissionsExt;
         use std::path::PathBuf;
@@ -490,7 +490,7 @@ mod tests {
                     }
                     return json(200, json!({"Id":ID}));
                 }
-                if path == format!("/images/get?names={}", podbag::client::encode(ID)) {
+                if path == format!("/images/get?names={}", crate::client::encode(ID)) {
                     return (200, "application/x-tar", b"selected image data\n".to_vec());
                 }
                 json(404, json!({"message":"No such request"}))
@@ -535,7 +535,7 @@ printf '%s\n' '{INPUT_REPORT}' > "$cat_path"
                 engine.requests(),
                 [
                     format!("GET /images/{ID}/json"),
-                    format!("GET /images/get?names={}", podbag::client::encode(ID)),
+                    format!("GET /images/get?names={}", crate::client::encode(ID)),
                     format!("GET /images/{ID}/json"),
                 ]
             );
@@ -581,7 +581,7 @@ printf '%s\n' '{INPUT_REPORT}' > "$cat_path"
                 .unwrap();
                 let _ = request.read_to_end(&mut Vec::new());
             });
-            let client = Client::new(podbag::client::Endpoint::Socket { path, own: false });
+            let client = Client::new(crate::client::Endpoint::Socket { path, own: false });
             let mut stream = client.export_images(&[ID]).unwrap();
             let closer = stream.closer();
             let mut output = Vec::new();

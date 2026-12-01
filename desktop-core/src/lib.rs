@@ -8,14 +8,14 @@
 
 pub mod autostart;
 pub mod backend;
-pub mod builders;
+pub use podbag::dashboard::{builders, folders};
 pub mod compression;
 pub mod desktop;
 pub mod dockercmd;
 pub mod engine;
 pub mod events;
-pub mod extensions;
-pub mod image_analysis;
+pub use podbag::dashboard::extensions;
+pub use podbag::dashboard::image_analysis;
 pub mod images;
 pub mod kubernetes;
 pub mod migration;
@@ -23,9 +23,9 @@ pub mod migration;
 pub mod mock;
 #[cfg(feature = "mock")]
 mod mock_training;
-pub mod model_runner;
+pub use podbag::dashboard::model_runner;
 pub mod network_settings;
-pub mod run;
+pub use podbag::dashboard::run;
 pub mod session;
 pub mod settings;
 pub mod shell;

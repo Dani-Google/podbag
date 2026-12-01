@@ -63,6 +63,21 @@ impl Screen<'_> {
     pub fn t(&self, key: &str) -> String {
         self.look.text(key)
     }
+    pub fn field(&mut self, key: &str, initial: &str) -> Result<String> {
+        self.input(&self.t(key), initial, false, false)
+    }
+    pub fn yes_no(&mut self, key: &str, current: bool) -> Result<bool> {
+        let keys = if current {
+            ["terminal.yes", "terminal.no"]
+        } else {
+            ["terminal.no", "terminal.yes"]
+        };
+        Ok(keys[self.menu(key, &keys)?] == "terminal.yes")
+    }
+    pub fn json(&mut self, key: &str, value: &impl serde::Serialize) -> Result<()> {
+        let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+        self.message(&self.t(key), &text)
+    }
     pub fn menu(&mut self, title: &str, keys: &[&str]) -> Result<usize> {
         let rows = keys.iter().map(|k| self.t(k)).collect::<Vec<_>>();
         self.pick(&self.t(title), &rows)
@@ -349,6 +364,20 @@ impl Screen<'_> {
         title: &str,
         task: impl FnOnce(&dyn Fn(&str)) -> std::result::Result<T, String> + Send,
     ) -> Result<T> {
+        self.work_until(title, None, task)
+    }
+
+    pub fn work_until<T: Send>(
+        &mut self,
+        title: &str,
+        cancel: Option<&dyn Fn()>,
+        task: impl FnOnce(&dyn Fn(&str)) -> std::result::Result<T, String> + Send,
+    ) -> Result<T> {
+        let title = if cancel.is_some() {
+            format!("{title}   Esc · {}", self.t("models.stop"))
+        } else {
+            title.to_owned()
+        };
         std::thread::scope(|scope| {
             let (tx, rx) = mpsc::channel();
             let job = scope.spawn(move || {
@@ -357,20 +386,40 @@ impl Screen<'_> {
                 })
             });
             let mut phase = String::new();
+            let mut cancelled = false;
             loop {
                 self.terminal.draw(|f| {
                     f.render_widget(
                         Paragraph::new(phase.as_str())
                             .wrap(Wrap { trim: false })
-                            .block(Block::bordered().title(title).style(self.look.style())),
+                            .block(
+                                Block::bordered()
+                                    .title(title.as_str())
+                                    .style(self.look.style()),
+                            ),
                         f.area(),
                     )
                 })?;
+                if let Some(stop) = cancel
+                    && !cancelled
+                    && event::poll(Duration::ZERO)?
+                    && let Event::Key(key) = event::read()?
+                    && key.kind != KeyEventKind::Release
+                    && (key.code == KeyCode::Esc
+                        || (key.code == KeyCode::Char('c')
+                            && key.modifiers.contains(KeyModifiers::CONTROL)))
+                {
+                    stop();
+                    cancelled = true;
+                }
                 match rx.recv_timeout(Duration::from_millis(100)) {
                     Ok(s) => phase = self.t(&s),
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
+            }
+            if cancelled {
+                return Err(Error::Back);
             }
             job.join()
                 .map_err(|_| Error::Failed("Dashboard operation failed".into()))?

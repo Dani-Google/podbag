@@ -1,8 +1,8 @@
 //! Scope Buildx operations to the Desktop session's local Docker endpoint.
 
-use podbag::client::choice::docker_config_dir;
-use podbag::client::{Choice, DockerTarget, Endpoint, PODBAG_CONTEXT, Target};
-use podbag::image::registry::sha256_hex;
+use crate::client::choice::docker_config_dir;
+use crate::client::{Choice, DockerTarget, Endpoint, PODBAG_CONTEXT, Target};
+use crate::image::registry::sha256_hex;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io;
@@ -95,7 +95,7 @@ struct Current {
 }
 
 pub fn list(target: &Target) -> Result<Catalog, String> {
-    let Some(docker) = podbag::client::find_docker_cli() else {
+    let Some(docker) = crate::client::find_docker_cli() else {
         return Ok(unavailable(Availability::MissingDocker));
     };
     let Some(scope) = Scope::current(target, docker)? else {
@@ -140,7 +140,7 @@ pub fn act(target: &Target, token: &str, name: &str, action: Action) -> Result<(
     confirmed_scope(target, token)?.act(name, action)
 }
 
-pub(crate) fn unavailable(availability: Availability) -> Catalog {
+pub fn unavailable(availability: Availability) -> Catalog {
     Catalog {
         availability,
         scope: None,
@@ -151,7 +151,7 @@ pub(crate) fn unavailable(availability: Availability) -> Catalog {
 }
 
 fn confirmed_scope(target: &Target, token: &str) -> Result<Scope, String> {
-    let docker = podbag::client::find_docker_cli().ok_or("Docker CLI is unavailable.")?;
+    let docker = crate::client::find_docker_cli().ok_or("Docker CLI is unavailable.")?;
     let scope = Scope::current(target, docker)?
         .ok_or("Select a local Docker context to manage builders.")?;
     if scope.token() != token {

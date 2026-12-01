@@ -1,10 +1,16 @@
 //! Operations shared by the terminal and desktop dashboards.
 pub mod app_update;
+pub mod builders;
 pub mod cli;
 pub mod cluster_migration;
+pub mod extensions;
+pub mod folders;
+pub mod image_analysis;
 pub mod kubernetes;
 pub mod lab;
 pub mod local_kubernetes;
+pub mod model_runner;
+pub mod run;
 pub mod tutorial;
 
 use crate::client::{Choice, Target};

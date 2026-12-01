@@ -151,39 +151,7 @@ struct Started {
     misses: u8,
 }
 
-/// A command line as words: spaces split words; quotes and a backslash keep them. None
-/// when a quote is not closed.
-pub fn split_command(text: &str) -> Option<Vec<String>> {
-    let mut words = Vec::new();
-    let mut word: Option<String> = None;
-    let mut quote: Option<char> = None;
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if let Some(q) = quote {
-            if c == q {
-                quote = None;
-            } else if c == '\\' && q == '"' && matches!(chars.peek(), Some('"' | '\\')) {
-                word.get_or_insert_default().extend(chars.next());
-            } else {
-                word.get_or_insert_default().push(c);
-            }
-        } else if c == '\'' || c == '"' {
-            quote = Some(c);
-            word.get_or_insert_default();
-        } else if c == '\\' && chars.peek().is_some() {
-            word.get_or_insert_default().extend(chars.next());
-        } else if c.is_whitespace() {
-            words.extend(word.take());
-        } else {
-            word.get_or_insert_default().push(c);
-        }
-    }
-    if quote.is_some() {
-        return None;
-    }
-    words.extend(word);
-    Some(words)
-}
+pub use podbag_desktop_core::run::split_command;
 
 /// A port: a number from 1 to 65535.
 pub fn port_number(text: &str) -> Option<u16> {

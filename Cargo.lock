@@ -2982,7 +2982,6 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "tempfile",
- "ureq",
  "windows-registry",
  "windows-result",
 ]
