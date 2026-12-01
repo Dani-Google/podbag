@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.4.2 (2026-12-01)
+## Unreleased
 
 ### Kubernetes
 
@@ -40,29 +40,9 @@
 
 ### Runtime
 
-- Swarm managers roll out services across assigned SSH workers. The CLI can also
-  create isolated sandboxes for coding tasks. Draining one Swarm worker keeps
-  healthy workers in reconciliation.
-- Images referenced by digest can be pulled even when they target another platform.
-- Linux accepts the device metadata in NVIDIA-generated CDI specifications when
-  running CUDA containers on a physical GPU.
-- Read-only container roots retain their existing mount restrictions.
-- Podbag flushes API streams over stdio and releases composefs mounts when a
-  Training session ends.
 - Root containers on the host's network or on a pod's network mount a `/sys` of their
   own, as runc does, instead of the host's `/sys` with all its mounts. This applies to
   the Docker API too.
-
-### Desktop and platform fixes
-
-- Desktop uses a purple title bar in both themes, scrolls the pull location list, and focuses
-  Settings and Training search from the keyboard. Desktop and the TUI now support
-  Russian. TUI input fields support editing shortcuts.
-- Windows release binaries link the runtime statically. Podbag mounts Windows
-  drives inside WSL and disables mouse capture while the TUI is suspended.
-  Training accepts the Docker commands shown in lessons in shellless WSL distributions.
-- On macOS, default VM resources scale to the host. Intel Macs allow more time
-  for a local Kind cluster to start.
 
 ## v0.4.1 (2026-11-30)
 
