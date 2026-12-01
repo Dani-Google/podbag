@@ -1,0 +1,147 @@
+name: Published package QA
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published Podbag release tag
+        required: true
+        default: v0.4.1
+  pull_request:
+    paths: ['.github/workflows/published-qa.yml', 'dev/qa/**']
+permissions:
+  contents: read
+env:
+  QA_TAG: ${{ inputs.tag || 'v0.4.1' }}
+jobs:
+  integration:
+    name: Published CLI with ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [routes, kubelet, registry, nfs]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install and verify the published CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir evidence
+          python3 dev/qa/release_asset.py podbag-x86_64-linux | tee evidence/digests.txt
+          sudo install -m 0755 packaged/downloads/podbag-x86_64-linux /usr/local/bin/podbag
+          podbag --version | tee evidence/version.txt
+          grep -Fx "podbag ${QA_TAG#v}" evidence/version.txt
+      - uses: actions/checkout@v7
+        if: matrix.service == 'kubelet'
+        with:
+          ref: ${{ env.QA_RELEASE_SHA }}
+          path: qa-release-source
+          persist-credentials: false
+      - name: Exercise the service and compare outputs
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: bash "dev/qa/services/$SERVICE.sh" 2>&1 | tee evidence/checks.log
+        shell: bash
+      - name: Collect kubelet diagnostics
+        if: always() && matrix.service == 'kubelet'
+        run: |
+          sudo journalctl -k --no-pager -n 90 > evidence/kernel.log
+          for name in k3s-podbag podbag-cri; do
+            if sudo test -f "/var/log/$name.log"; then sudo tail -300 "/var/log/$name.log" > "evidence/$name.log"; fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ env.QA_TAG }}-linux-${{ matrix.service }}
+          path: evidence/
+  packaged:
+    name: ${{ matrix.arch }} packaged GUI TUI CLI
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {arch: aarch64, runner: macos-26, vm: '0'}
+          - {arch: x86_64, runner: macos-26-intel, vm: '1'}
+    env:
+      QA_ARTIFACTS: ${{ github.workspace }}/macos-qa-evidence
+      QA_ARCH: ${{ matrix.arch }}
+      QA_VM: ${{ matrix.vm }}
+      PODBAG_MAC_HOME: ${{ github.workspace }}/macos-qa-machine
+      PODBAG_UI_DIR: ${{ github.workspace }}/macos-qa-ui
+      DOCKER_CONFIG: ${{ github.workspace }}/macos-qa-docker
+      PODBAG_VM_CPUS: '2'
+      PODBAG_VM_IDLE: '0'
+      PODBAG_NO_UPDATE_CHECK: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify published macOS packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p packaged/cli packaged/desktop "$QA_ARTIFACTS"
+          cli="podbag-$QA_ARCH-macos"
+          desktop="podbag-desktop-$QA_ARCH-macos.zip"
+          python3 dev/qa/release_asset.py "$cli" "$desktop" | tee "$QA_ARTIFACTS/digests.txt"
+          mv "packaged/downloads/$cli" packaged/cli/
+          mv "packaged/downloads/$desktop" packaged/desktop/
+      - name: Check the runner's native virtualization capability
+        run: |
+          supported=$(swift -e 'import Virtualization; print(VZVirtualMachine.isSupported ? 1 : 0)')
+          echo "VZVirtualMachine.isSupported=$supported" | tee "$QA_ARTIFACTS/virtualization.txt"
+          if [ "$supported" = 0 ] && [ "$QA_ARCH" = x86_64 ]; then exit 1; fi
+          echo "QA_VM=$supported" >> "$GITHUB_ENV"
+      - name: Stage the release binaries
+        id: stage
+        run: |
+          mkdir -p "$QA_ARTIFACTS" "$PODBAG_UI_DIR" "$DOCKER_CONFIG" packaged/app
+          chmod +x "packaged/cli/podbag-$QA_ARCH-macos"
+          ditto -x -k "packaged/desktop/podbag-desktop-$QA_ARCH-macos.zip" packaged/app
+          codesign --verify --strict "packaged/cli/podbag-$QA_ARCH-macos"
+          codesign --verify --strict --deep packaged/app/podbag.app
+          file "packaged/cli/podbag-$QA_ARCH-macos" packaged/app/podbag.app/Contents/MacOS/podbag-desktop
+          sw_vers
+          stat -f '%Su' /dev/console
+          command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          xcrun swiftc dev/qa/macos/window.swift -o packaged/window
+      - name: Compare native inputs and outputs
+        run: python3 -u dev/qa/macos/live.py
+      - name: Actual CLI and TUI Training steps
+        if: ${{ always() && env.QA_VM == '1' && steps.stage.outcome == 'success' }}
+        timeout-minutes: 20
+        run: python3 -u dev/qa/macos/training.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-qa-${{ matrix.arch }}
+          path: macos-qa-evidence
+          if-no-files-found: warn
+          retention-days: 14
+  windows:
+    name: Windows x64 packaged CLI and Desktop
+    runs-on: windows-2025
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify published Windows packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir evidence
+          python dev/qa/release_asset.py podbag-x86_64-windows.exe podbag-desktop-x86_64-windows.msi | tee evidence/digests.txt
+      - name: Drive the installed CLI and open the native Desktop window
+        run: ./dev/qa/windows.ps1 | Tee-Object evidence/checks.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ env.QA_TAG }}-windows-x64
+          path: evidence/
