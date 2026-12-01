@@ -3,7 +3,7 @@
 
 use podbag_desktop_core::ThemePreference;
 use podbag_ui::ui::Theme;
-use podbag_ui::{Color, rgb};
+use podbag_ui::{Color, rgb, rgba};
 
 pub fn theme(pref: ThemePreference, system_dark: bool) -> Theme {
     let dark = match pref {
@@ -12,6 +12,26 @@ pub fn theme(pref: ThemePreference, system_dark: bool) -> Theme {
         ThemePreference::System => system_dark,
     };
     if dark { Theme::dark() } else { Theme::light() }
+}
+
+pub const TITLEBAR_LEFT: Color = rgb(0x1048bd);
+pub const TITLEBAR_RIGHT: Color = rgb(0x2161ec);
+
+/// Toolbar buttons share the same colors in both app themes.
+pub fn titlebar(base: Theme) -> Theme {
+    let white = rgb(0xffffff);
+    Theme {
+        ink: white,
+        ink2: white,
+        hover: rgba(0x082a78, 0.42),
+        line: rgba(0xffffff, 0.30),
+        accent: white,
+        accent_soft: white,
+        accent_text: rgb(0x123d98),
+        red: white,
+        red_soft: rgb(0xb42732),
+        ..base
+    }
 }
 
 /// The icon square of a setting.
