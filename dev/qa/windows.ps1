@@ -14,11 +14,14 @@ Write-Output $version
 $modulePath = (Resolve-Path 'dev/qa/macos/training/volume-persistence.podbag').Path
 $installed = Invoke-CLI @('lab', 'install', $modulePath)
 if ($installed -notmatch 'Installed') { throw $installed }
+$moduleFile = Join-Path $env:PODBAG_UI_DIR "tutorials/volume-persistence.json"
+if (-not (Test-Path $moduleFile -PathType Leaf)) { throw "Installed module file is missing" }
 Write-Output $installed
 $list = Invoke-CLI @('lab', 'list')
 if ($list -notmatch 'volume-persistence') { throw 'The installed module is missing' }
 $removed = Invoke-CLI @('lab', 'remove', 'volume-persistence')
 if ($removed -notmatch 'Module removed') { throw $removed }
+if (Test-Path $moduleFile) { throw "Removing the module left its file behind" }
 Write-Output $removed
 $install = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
 if ($install.ExitCode -notin @(0,3010)) { throw "MSI exit $($install.ExitCode)" }
