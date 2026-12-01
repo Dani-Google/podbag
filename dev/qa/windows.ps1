@@ -3,6 +3,11 @@ $cli = (Resolve-Path 'packaged/downloads/podbag-x86_64-windows.exe').Path
 $msi = (Resolve-Path 'packaged/downloads/podbag-desktop-x86_64-windows.msi').Path
 $env:PODBAG_UI_DIR = Join-Path $env:RUNNER_TEMP 'podbag-qa-ui'
 $env:PODBAG_NO_UPDATE_CHECK = '1'
+# The runner starts with no WSL distributions. Its first-run tutorial covers the
+# application's window when Podbag registers its WSL2 distribution.
+$wslSettings = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
+if (-not (Test-Path $wslSettings)) { New-Item -Path $wslSettings | Out-Null }
+New-ItemProperty -Path $wslSettings -Name OOBEComplete -PropertyType DWord -Value 1 -Force | Out-Null
 function Invoke-CLI([string[]]$Arguments) {
     $output = (& $cli @Arguments | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw "podbag $Arguments failed with $LASTEXITCODE" }
