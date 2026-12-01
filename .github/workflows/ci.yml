@@ -174,6 +174,54 @@ jobs:
               "$6" --test-threads=1 --nocapture
           ' sh "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$PODBAG_TEST_ROOTFS" "$test_binary"
 
+  # podbag as a Kubernetes runtime: the crictl tests, the CRI validation suite (critest), and
+  # a k3s node whose pods podbag runs. With them, the tests that kill the keeper: a node's
+  # pods must end with it.
+  cri:
+    name: CRI ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'aarch64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+    env:
+      PODBAG_TEST_ROOT: '1'
+      PODBAG_TEST_ROOTFS: ${{ github.workspace }}/../alpine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Packages
+        run: |
+          dev/ci/setup.sh
+          dev/ci/setup-cri.sh
+      - name: Test root filesystem
+        run: dev/fetch-rootfs.sh "$PODBAG_TEST_ROOTFS"
+      - name: crictl tests
+        timeout-minutes: 30
+        run: cargo test --locked --test cri
+      # Each part runs even when an earlier one failed: one run shows every failure.
+      - name: Keeper tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: cargo test --locked --test keeper
+      - name: CRI validation suite (critest)
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: sudo dev/cri/critest.sh "$PWD/target/debug/podbag" /usr/local/bin/critest /opt/cni/bin
+      - name: k3s node with podbag
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          sudo dev/cri/k3s.sh start "$PWD/target/debug/podbag" /usr/local/bin/k3s
+          sudo dev/cri/k3s-e2e.sh /usr/local/bin/k3s
+          sudo dev/cri/k3s-security-e2e.sh /usr/local/bin/k3s
+      - name: Logs
+        if: failure()
+        run: |
+          sudo tail -n 150 /var/log/podbag-cri.log /var/log/k3s-podbag.log 2>/dev/null || true
+          sudo /usr/local/bin/k3s kubectl get pods -A -o wide 2>/dev/null || true
+
   # Real images and programs, compared with Docker: Python's .pyc files, cron, a damaged
   # file in the store, compressed images (containers, save, build, verify, decompress).
   e2e:
