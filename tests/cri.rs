@@ -1105,6 +1105,126 @@ fn crictl_picks_a_runtime_handler_per_pod() {
     drop(setup);
 }
 
+/// End `podbag cri serve` at once, as a crash does: its pods and containers stay as they
+/// are. Then, after `between`, start it again on the same socket.
+fn serve_again(setup: &mut Setup, extra: &[&str], between: impl FnOnce()) {
+    let socket = setup.serve.socket.clone();
+    let _ = Command::new("sudo")
+        .args(["-n", "pkill", "-KILL", "-f"])
+        .arg(format!("cri serve --socket {socket}"))
+        .status();
+    let _ = setup.serve.child.wait();
+    between();
+    setup.serve.child = setup
+        .sb
+        .podbag()
+        .args(["cri", "serve", "--socket", &socket, "--cni-conf-dir"])
+        .arg(setup.dir.join("net.d"))
+        .args(extra)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(wait_for(&|| crictl(&socket, &["version"]).status.success()));
+}
+
+#[test]
+fn crictl_reports_a_pod_lost_in_a_reboot_as_not_ready() {
+    if !ready() {
+        return;
+    }
+    let mut setup = start_userns(Sandbox::new(), &[]);
+    let socket = setup.serve.socket.clone();
+    // A network plugin that writes down each call and the namespace it names.
+    let calls = setup.dir.join("cni.log");
+    std::fs::write(
+        setup.dir.join("bin/fake"),
+        format!(
+            "#!/bin/sh\ncat >/dev/null\necho \"$CNI_COMMAND [$CNI_NETNS]\" >>{}\n[ \"$CNI_COMMAND\" = ADD ] && echo '{{\"cniVersion\":\"1.0.0\",\"ips\":[{{\"address\":\"10.88.7.2/24\"}}]}}'\nexit 0\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    let own = |c: &mut serde_json::Value, attempt: u32| {
+        c["metadata"]["name"] = "lost".into();
+        c["metadata"]["attempt"] = attempt.into();
+        c["linux"]["security_context"]["namespace_options"] =
+            serde_json::json!({"network": 0, "pid": 1, "ipc": 0});
+    };
+    let image = setup.image.clone();
+    let sleeper = |name: &str, attempt: u32| {
+        serde_json::json!({
+            "metadata": {"name": name, "attempt": attempt},
+            "image": {"image": image},
+            "command": ["sleep", "300"],
+            "log_path": format!("lost/{name}-{attempt}.log")
+        })
+    };
+    let (pod, pod_json) = pod_with(&setup, "lost-1", |c| own(c, 0));
+    let ctr = ok(&create(&setup, &pod, &pod_json, sleeper("c", 0)));
+    ok(&crictl(&socket, &["start", &ctr]));
+    let info: serde_json::Value =
+        serde_json::from_str(&ok(&crictl(&socket, &["inspect", "-o", "json", &ctr]))).unwrap();
+    let pid = info["info"]["pid"].as_u64().unwrap();
+    let state = |pod: &str| {
+        let status: serde_json::Value =
+            serde_json::from_str(&ok(&crictl(&socket, &["inspectp", pod]))).unwrap();
+        status["status"]["state"].as_str().unwrap_or("").to_string()
+    };
+    assert_eq!(state(&pod), "SANDBOX_READY");
+
+    // A crash of the server alone takes nothing from the pod.
+    let bin = setup.dir.join("bin").display().to_string();
+    let extra = ["--cni-bin-dir", bin.as_str()];
+    serve_again(&mut setup, &extra, || {});
+    assert_eq!(state(&pod), "SANDBOX_READY");
+    assert!(ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_RUNNING"));
+
+    // What a reboot takes: every process, and the runtime folder with the namespaces the
+    // pod held. The records of the pod and its container stay on the disk.
+    let run = setup.sb.runtime().display().to_string();
+    serve_again(&mut setup, &extra, || {
+        let reboot = format!(
+            "pkill -KILL -f '[_]_keeper {run}'; kill -KILL {pid}; \
+             for held in {run}/cri/ns/{pod}/*; do umount -l \"$held\"; done; \
+             rm -rf {run}/cri/ns"
+        );
+        let done = Command::new("sudo")
+            .args(["-n", "sh", "-c", &reboot])
+            .status()
+            .unwrap();
+        assert!(done.success());
+    });
+    assert_eq!(state(&pod), "SANDBOX_NOTREADY");
+    assert!(wait_for(
+        &|| ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_EXITED")
+    ));
+    let listed = ok(&crictl(&socket, &["pods", "-q", "--state", "ready"]));
+    assert!(!listed.contains(&pod), "{listed}");
+    // No container starts in it.
+    let refused = create(&setup, &pod, &pod_json, sleeper("d", 0));
+    assert!(!refused.status.success());
+    assert!(
+        stderr(&refused).contains("is not ready"),
+        "{}",
+        stderr(&refused)
+    );
+
+    // The kubelet stops it, runs the pod and its container again (the next attempt of
+    // each), and removes the old one. The network plugins are told that the namespace is
+    // gone ("").
+    ok(&crictl(&socket, &["stopp", &pod]));
+    let seen = std::fs::read_to_string(&calls).unwrap();
+    assert!(seen.ends_with("DEL []\n"), "{seen}");
+    let (again, again_json) = pod_with(&setup, "lost-1", |c| own(c, 1));
+    let ctr = ok(&create(&setup, &again, &again_json, sleeper("c", 1)));
+    ok(&crictl(&socket, &["start", &ctr]));
+    assert!(ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_RUNNING"));
+    ok(&crictl(&socket, &["rmp", &pod]));
+    assert_eq!(state(&again), "SANDBOX_READY");
+    drop(setup);
+}
+
 /// The packaged runc (Ubuntu's is in /usr/sbin); another one in PATH only as a fallback.
 fn runc() -> Option<String> {
     if let Ok(path) = std::env::var("PODBAG_TEST_RUNC") {

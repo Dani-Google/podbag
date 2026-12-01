@@ -48,7 +48,7 @@ impl Runtime {
         let dirs = crate::paths::dirs()?;
         let records = Records::new(dirs.data.join("cri"));
         let ns_root = dirs.runtime.join("cri/ns");
-        Ok(Runtime {
+        let runtime = Runtime {
             options,
             records,
             ns_root,
@@ -56,7 +56,24 @@ impl Runtime {
             locks: Mutex::new(HashMap::new()),
             events: super::events::Events::default(),
             stdin: Mutex::new(HashMap::new()),
-        })
+        };
+        runtime.settle_lost_pods();
+        Ok(runtime)
+    }
+
+    /// At the start: the pods that a reboot took are not ready (see `lost`). The kubelet
+    /// then stops each one, runs it again, and removes the old one.
+    fn settle_lost_pods(&self) {
+        for id in self.records.sandbox_ids() {
+            let Ok((mut sandbox, _)) = self.records.sandbox(&id) else {
+                continue;
+            };
+            if lost(&mut sandbox, &self.ns_root)
+                && let Err(e) = self.records.save_sandbox(&sandbox, None)
+            {
+                eprintln!("podbag cri: cannot mark pod {id} as not ready: {e}");
+            }
+        }
     }
 
     fn lock(&self, id: &str) -> Arc<Mutex<()>> {
@@ -341,6 +358,13 @@ impl Runtime {
             self.stop_container_now(&c, Duration::ZERO)?;
         }
         if let (Some(netns), Some(file)) = (sandbox.net.clone(), sandbox.cni_file.clone()) {
+            // A namespace that is gone (a reboot took it) is named "", as the CNI
+            // specification says: the plugins then release what is left, the address.
+            let netns = if Path::new(&netns).exists() {
+                netns
+            } else {
+                String::new()
+            };
             self.network_del(&id, &config, &netns, &file, sandbox.cni_result.as_ref())
                 .map_err(err)?;
             sandbox.cni_file = None;
@@ -1486,6 +1510,29 @@ fn check_sub_path(m: &crate::volume::Mount) -> crate::Result<()> {
         })
 }
 
+/// Whether a reboot took the pod: its record on the disk says "ready", and what it held is
+/// gone. A reboot empties the runtime folder, and with it the pod's folder; where the
+/// folder outlives a reboot, the files in it hold no namespace any more. Such a pod is not
+/// ready, and nothing holds its PID namespace: the PID in the record may be another
+/// process's by now.
+fn lost(sandbox: &mut records::Sandbox, ns_root: &Path) -> bool {
+    let held = [&sandbox.net, &sandbox.ipc, &sandbox.uts, &sandbox.user];
+    let whole = ns_root.join(&sandbox.id).is_dir()
+        && held.into_iter().flatten().all(|file| holds_namespace(file));
+    if !sandbox.ready || whole {
+        return false;
+    }
+    sandbox.ready = false;
+    sandbox.pid_holder = None;
+    sandbox.pid = None;
+    true
+}
+
+/// Whether the file at `path` is a namespace's (a bind mount of one holds it there).
+fn holds_namespace(path: &str) -> bool {
+    rustix::fs::statfs(path).is_ok_and(|s| s.f_type as i64 == libc::NSFS_MAGIC as i64)
+}
+
 fn sandbox_state(s: &records::Sandbox) -> i32 {
     if s.ready {
         pb::PodSandboxState::SandboxReady as i32
@@ -1557,6 +1604,45 @@ mod tests {
         assert!(err.why.contains("hostUsers: false"), "{err:?}");
         assert_eq!(label(&volume), before);
         assert!(spec.restore.is_none());
+    }
+
+    #[test]
+    fn a_ready_pod_that_holds_its_namespaces_no_more_is_lost() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pod = |id: &str, net: &str, ready: bool| records::Sandbox {
+            id: id.into(),
+            ready,
+            net: Some(net.into()),
+            pid: Some(tmp.path().join(id).join("pid").display().to_string()),
+            pid_holder: Some(4242),
+            ..Default::default()
+        };
+        // A namespace's file, as a pod's bind mount is one.
+        let ns = "/proc/self/ns/net";
+        // Its folder and what it holds are there (the server alone started again): the
+        // pod is as it was.
+        std::fs::create_dir(tmp.path().join("held")).unwrap();
+        let mut held = pod("held", ns, true);
+        assert!(!lost(&mut held, tmp.path()));
+        assert_eq!(held, pod("held", ns, true));
+        // The folder is gone: not ready, and nothing to end at the old PID. The network's
+        // name stays, for the plugins' DEL.
+        let mut gone = pod("gone", ns, true);
+        assert!(lost(&mut gone, tmp.path()));
+        assert!(!gone.ready);
+        assert_eq!((gone.pid_holder, gone.pid.as_deref()), (None, None));
+        assert_eq!(gone.net.as_deref(), Some(ns));
+        // The folder outlived the reboot, the mounts in it did not: plain files.
+        let plain = tmp.path().join("unbound/net");
+        std::fs::create_dir(tmp.path().join("unbound")).unwrap();
+        std::fs::write(&plain, "").unwrap();
+        let mut unbound = pod("unbound", plain.to_str().unwrap(), true);
+        assert!(lost(&mut unbound, tmp.path()));
+        assert!(!unbound.ready);
+        // A stopped pod changes no more.
+        let mut stopped = pod("stopped", ns, false);
+        assert!(!lost(&mut stopped, tmp.path()));
+        assert_eq!(stopped, pod("stopped", ns, false));
     }
 
     #[test]

@@ -2133,6 +2133,9 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
   in `/run/podbag/cri/ns/<pod>`.
 - A pod that shares one PID namespace (`shareProcessNamespace`) gets a tiny init process
   (`podbag __pause`) for it.
+- A reboot empties `/run`, and the pods' namespaces go with it. When it starts,
+  `podbag cri serve` reports each pod from before the reboot as not ready. The kubelet
+  then stops that pod, makes it again and removes the old one, as with containerd.
 - The network comes from the CNI plugins: the first configuration file in
   `--cni-conf-dir`, with its whole plugin list (port mappings included).
 - Each container is a podbag container: `podbag ps` lists them, with names like
