@@ -57,8 +57,9 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
     let banner = banner_shown(d).then(|| r.cut_bottom(36.));
     let side = r.cut_left(d.sidebar_width());
     // In the Tab order: the top bar, then the sidebar, then the page.
-    ui.p.horizontal_gradient(top, theme::TITLEBAR_LEFT, theme::TITLEBAR_RIGHT);
-    ui.theme = theme::titlebar(t);
+    let bar = theme::titlebar(t, theme::is_dark(d.settings.theme, ui.p.system_dark()));
+    ui.p.horizontal_gradient(top, bar.left, bar.right);
+    ui.theme = bar.controls;
     topbar(d, ui, top, left);
     ui.theme = t;
     sidebar(d, ui, side);

@@ -5,32 +5,63 @@ use podbag_desktop_core::ThemePreference;
 use podbag_ui::ui::Theme;
 use podbag_ui::{Color, rgb, rgba};
 
-pub fn theme(pref: ThemePreference, system_dark: bool) -> Theme {
-    let dark = match pref {
+pub fn is_dark(pref: ThemePreference, system_dark: bool) -> bool {
+    match pref {
         ThemePreference::Dark => true,
         ThemePreference::Light => false,
         ThemePreference::System => system_dark,
-    };
-    if dark { Theme::dark() } else { Theme::light() }
+    }
 }
 
-pub const TITLEBAR_LEFT: Color = rgb(0x1048bd);
-pub const TITLEBAR_RIGHT: Color = rgb(0x2161ec);
+pub fn theme(pref: ThemePreference, system_dark: bool) -> Theme {
+    if is_dark(pref, system_dark) {
+        Theme::dark()
+    } else {
+        Theme::light()
+    }
+}
 
-/// Toolbar buttons share the same colors in both app themes.
-pub fn titlebar(base: Theme) -> Theme {
+pub struct Titlebar {
+    pub left: Color,
+    pub right: Color,
+    pub controls: Theme,
+}
+
+pub fn titlebar(base: Theme, dark: bool) -> Titlebar {
     let white = rgb(0xffffff);
-    Theme {
+    let controls = Theme {
         ink: white,
         ink2: white,
-        hover: rgba(0x082a78, 0.42),
+        hover: rgba(0x37145e, 0.42),
         line: rgba(0xffffff, 0.30),
         accent: white,
         accent_soft: white,
-        accent_text: rgb(0x123d98),
+        accent_text: rgb(0x55218f),
         red: white,
         red_soft: rgb(0xb42732),
         ..base
+    };
+    if dark {
+        Titlebar {
+            left: rgb(0x281c32),
+            right: rgb(0x503269),
+            controls: Theme {
+                ink: rgb(0xf6edff),
+                ink2: rgb(0xe6daef),
+                hover: rgba(0xe1c5f8, 0.14),
+                line: rgba(0xe1c5f8, 0.24),
+                accent: rgb(0xefdbff),
+                accent_soft: rgb(0xcdb4e4),
+                accent_text: rgb(0x392149),
+                ..controls
+            },
+        }
+    } else {
+        Titlebar {
+            left: rgb(0x552695),
+            right: rgb(0x8343cc),
+            controls,
+        }
     }
 }
 
