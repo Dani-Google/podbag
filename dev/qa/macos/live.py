@@ -109,14 +109,14 @@ class Desktop:
     def wait(self, text, timeout=22):
         return until(lambda: (view if text.casefold() in (view := self.words()).casefold() else None), timeout)
 
-    def click(self, text, *, left=None, exact=True):
+    def click(self, text, *, left=False, exact=True):
         def target():
             candidates = []
             for block in self.blocks(text):
                 seen = block['text'].strip().casefold()
                 word = text.casefold()
                 match = bool(re.search(r'(?<![\w-])' + re.escape(word) + r'(?![\w-])',seen)) if exact else word in seen
-                if match and (left is None or (block['x'] < 0.21) == left):
+                if match and (not left or block['x'] < 0.21):
                     candidates.append(block)
             if candidates:
                 return min(candidates,key=lambda block:block['x'])
@@ -200,8 +200,8 @@ def gui_cases(desktop):
             except AssertionError:
                 if attempt == 1:
                     raise
-        desktop.click('qa-live', left=False)
-        desktop.click('Logs', left=False)
+        desktop.click('qa-live')
+        desktop.click('Logs')
         return desktop.evidence('desktop-container-logs', 'MAC-GUI-LOG')
 
     if VM:
