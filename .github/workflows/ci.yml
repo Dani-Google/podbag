@@ -403,6 +403,7 @@ jobs:
           cpu=$(target/release/podbag run --rm mirror.gcr.io/library/alpine:3.22 uname -m)
           echo "The container runs on $cpu"
           test "$cpu" = x86_64
+          target/release/podbag tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
           target/release/podbag vm stop
       # The core of the macOS VM tests, one VM at a time. (The whole suite boots about 60
       # VMs, which is too much for this runner.)
@@ -410,6 +411,8 @@ jobs:
         timeout-minutes: 25
         env:
           PODBAG_TEST_MACOS_VM: 1
+          # These tests only use Alpine. Each VM clones the stopped smoke-test disk.
+          PODBAG_TEST_SEED_DISK: ${{ env.PODBAG_MAC_HOME }}/disk.img
         run: >-
           cargo test --test macos_vm -- --test-threads=1 --exact
           commands_run_in_the_vm

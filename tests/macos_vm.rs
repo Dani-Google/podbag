@@ -65,11 +65,14 @@ const IMAGES: &[(&str, Option<(&str, &str)>)] = &[
     ("mirror.gcr.io/moby/buildkit:buildx-stable-1", None),
 ];
 
-/// A data disk with [`IMAGES`], made once per run (in `target/macos-test-seed`) and
-/// cloned into each test's home: APFS clones share blocks, so this costs no space.
+/// A stopped disk for each test to clone on APFS. CI can supply a disk with the images
+/// its tests use. Other runs prepare a disk with [`IMAGES`] once per process.
 fn seed_disk() -> PathBuf {
     static SEED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     SEED.get_or_init(|| {
+        if let Some(disk) = std::env::var_os("PODBAG_TEST_SEED_DISK") {
+            return PathBuf::from(disk);
+        }
         let seed = Mac::named(60, "seed");
         for (from, name) in IMAGES {
             seed.ok(&["pull", from]);
@@ -1099,7 +1102,7 @@ fn synchronized_share_moves_edits_across_the_vm_restart() {
         return;
     }
     use std::os::unix::fs::PermissionsExt;
-    let mac = Mac::bare(60);
+    let mac = Mac::new(60);
     let project = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let source = project.path().join("original");
     std::fs::write(&source, "from host\n").unwrap();
@@ -1120,7 +1123,6 @@ fn synchronized_share_moves_edits_across_the_vm_restart() {
     let share = status(&["vm", "sync", "add", "project", name]);
     assert_eq!(share["volume"], "podbag-sync-project");
     let alpine = IMAGES[0].0;
-    mac.ok(&["pull", alpine]);
     let empty = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let empty_path = empty.path().canonicalize().unwrap();
     status(&["vm", "sync", "add", "empty", empty_path.to_str().unwrap()]);
@@ -1204,7 +1206,7 @@ fn configured_mac_folder_reaches_cli_and_docker_after_restart() {
     if !enabled() {
         return;
     }
-    let mac = Mac::bare(60);
+    let mac = Mac::new(60);
     let image = IMAGES[0].0;
     let folder = tempfile::Builder::new()
         .prefix("podbag shared folder ")
@@ -1217,7 +1219,7 @@ fn configured_mac_folder_reaches_cli_and_docker_after_restart() {
     std::fs::write(folder.path().join("note"), "from the Mac\n").unwrap();
 
     assert_eq!(mac.run(&read).status.code(), Some(125));
-    mac.ok(&["pull", image]);
+    mac.ok(&["vm", "start"]);
     mac.ok(&["vm", "set", "--share", "/Users", "--share", path]);
     assert_eq!(status_json(&mac)["pending"], true);
     assert_eq!(mac.run(&read).status.code(), Some(125));
