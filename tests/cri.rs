@@ -1171,22 +1171,34 @@ fn crictl_reports_a_pod_lost_in_a_reboot_as_not_ready() {
             serde_json::from_str(&ok(&crictl(&socket, &["inspectp", pod]))).unwrap();
         status["status"]["state"].as_str().unwrap_or("").to_string()
     };
+    // Two more kinds of pod: one on the host's network, and, where the kernel has them
+    // for pods, one in a user namespace of its own.
+    let on_host = pod_with(&setup, "host-1", |c| c["metadata"]["name"] = "host".into()).0;
+    let (in_userns, _) = runp_userns(&setup, "", "userns", 1);
+    let in_userns = in_userns.status.success().then(|| stdout(&in_userns));
+    let others: Vec<&String> = [Some(&on_host), in_userns.as_ref()]
+        .into_iter()
+        .flatten()
+        .collect();
     assert_eq!(state(&pod), "SANDBOX_READY");
 
-    // A crash of the server alone takes nothing from the pod.
+    // A crash of the server alone takes nothing from the pods.
     let bin = setup.dir.join("bin").display().to_string();
     let extra = ["--cni-bin-dir", bin.as_str()];
     serve_again(&mut setup, &extra, || {});
     assert_eq!(state(&pod), "SANDBOX_READY");
     assert!(ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_RUNNING"));
+    for other in &others {
+        assert_eq!(state(other), "SANDBOX_READY");
+    }
 
     // What a reboot takes: every process, and the runtime folder with the namespaces the
-    // pod held. The records of the pod and its container stay on the disk.
+    // pods held. The records of the pods and the container stay on the disk.
     let run = setup.sb.runtime().display().to_string();
     serve_again(&mut setup, &extra, || {
         let reboot = format!(
             "pkill -KILL -f '[_]_keeper {run}'; kill -KILL {pid}; \
-             for held in {run}/cri/ns/{pod}/*; do umount -l \"$held\"; done; \
+             for held in {run}/cri/ns/*/*; do umount -l \"$held\"; done; \
              rm -rf {run}/cri/ns"
         );
         let done = Command::new("sudo")
@@ -1199,8 +1211,15 @@ fn crictl_reports_a_pod_lost_in_a_reboot_as_not_ready() {
     assert!(wait_for(
         &|| ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_EXITED")
     ));
-    let listed = ok(&crictl(&socket, &["pods", "-q", "--state", "ready"]));
-    assert!(!listed.contains(&pod), "{listed}");
+    assert_eq!(
+        ok(&crictl(&socket, &["pods", "-q", "--state", "ready"])),
+        ""
+    );
+    for other in &others {
+        assert_eq!(state(other), "SANDBOX_NOTREADY");
+        ok(&crictl(&socket, &["stopp", other]));
+        ok(&crictl(&socket, &["rmp", other]));
+    }
     // No container starts in it.
     let refused = create(&setup, &pod, &pod_json, sleeper("d", 0));
     assert!(!refused.status.success());
