@@ -32,18 +32,23 @@ jobs:
       PODBAG_NO_UPDATE_CHECK: '1'
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: podbag-${{ matrix.arch }}-macos
-          run-id: 46382277864
-          github-token: ${{ github.token }}
-          path: packaged/cli
-      - uses: actions/download-artifact@v8
-        with:
-          name: podbag-desktop-${{ matrix.arch }}-macos
-          run-id: 46382277864
-          github-token: ${{ github.token }}
-          path: packaged/desktop
+      - name: Verify published v0.4.1 downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p packaged/downloads packaged/cli packaged/desktop "$QA_ARTIFACTS"
+          cd packaged/downloads
+          cli="podbag-$QA_ARCH-macos"
+          desktop="podbag-desktop-$QA_ARCH-macos.zip"
+          gh release download v0.4.1 --repo "$GITHUB_REPOSITORY" -p "$cli" -p "$desktop" -p SHA256SUMS
+          printf '%s  SHA256SUMS\n' b62b3fc7866db7ad65f1ed3855a0e996a14956367ec06b7cd822897c54dfc566 | shasum -a 256 -c -
+          for asset in "$cli" "$desktop"; do
+            awk -v name="$asset" '$2 == name || $2 == ("*" name) {print; found++} END {if (found != 1) exit 1}' SHA256SUMS > selected.sha256
+            shasum -a 256 -c selected.sha256 | tee -a "$QA_ARTIFACTS/asset-checks.txt"
+          done
+          mv "$cli" ../cli/
+          mv "$desktop" ../desktop/
       - name: Stage the release binaries
         id: stage
         run: |
