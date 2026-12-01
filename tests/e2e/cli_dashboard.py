@@ -11,6 +11,7 @@ import threading
 import urllib.request
 
 from tui_dashboard import Engine, Handler
+from tui_tools import IMAGE
 
 
 class CLIHandler(Handler):
@@ -83,7 +84,7 @@ def exercise(binary, root, source, destination):
     assert read("engine", "top", "abcd")["Processes"] == [["sleep"]]
     assert read("engine", "events")["Action"] == "start"
     assert run("engine", "logs", "abcd").stdout == "hello from abcd\n"
-    assert read("engine", "--target", "docker", "inspect", "image", "demo:stable")["Id"] == "sha256:1234"
+    assert read("engine", "--target", "docker", "inspect", "image", "demo:stable")["Id"] == IMAGE
     assert read("engine", "search", "demo", "--limit", "1")[0]["name"] == "demo"
     assert read("engine", "create-volume", "cli-data")["name"] == "cli-data"
     assert read("engine", "list", "volume")[0]["Name"] == "cli-data"
