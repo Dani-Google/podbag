@@ -150,6 +150,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify published Windows packages
+        id: packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,6 +160,10 @@ jobs:
       - name: Drive the installed CLI and inspect the native Settings view
         shell: powershell
         run: ./dev/qa/windows.ps1 | Tee-Object evidence/checks.log
+      - name: Round-trip stdin through the published Windows CLI and WSL2
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
+        shell: bash
+        run: python dev/qa/windows_io.py 2>&1 | tee evidence/wsl-io.log
       - uses: actions/upload-artifact@v7
         if: always()
         with:

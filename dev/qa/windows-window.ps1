@@ -16,6 +16,8 @@ Add-Type @'
 using System;
 using System.Runtime.InteropServices;
 public static class QaWindow {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int mode);
     [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -63,6 +65,14 @@ function Test-NativeWindow($Process) {
     for ($i=0; $i -lt 45; $i++) {
         Start-Sleep -Seconds 2
         $frame = Get-Frame 'windows-desktop'
+        if ($frame.Text -match 'Welcome to (Windows Subsystem for Linux|WSL)') {
+            $welcome = [QaWindow]::FindWindow($null, 'Welcome to Windows Subsystem for Linux')
+            if ($welcome -ne [IntPtr]::Zero) {
+                [QaWindow]::PostMessage($welcome, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+            }
+            $ws.AppActivate($Process.Id) | Out-Null
+            continue
+        }
         if ($frame.Text -match 'Star podbag') { Click-Word $frame 'Skip'; continue }
         if ($frame.Text -match 'Save disk space') { Click-Word $frame 'now'; continue }
         if ($frame.Text -match 'Migrate|Training' -and $frame.Text -match 'Settings|Containers') { break }
