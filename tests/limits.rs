@@ -386,10 +386,11 @@ fn exec_child_does_not_leave_the_cgroup_behind() {
     ok(&podbag(&sb, &["rm", "y"]));
 }
 
-// A cgroup that was still busy when the shim died is removed by a later command
-// (The next state check retries the cleanup.)
+// What a killed shim leaves in the container's cgroup ends at the next state check, and
+// the group goes with it. Such a process is not the kernel's to end (see
+// `state::end_leftovers`): here, a host process moved into the group.
 #[test]
-fn busy_cgroup_is_removed_by_a_later_command() {
+fn a_killed_shim_leaves_no_process_in_its_cgroup() {
     if !root_mode() {
         return;
     }
@@ -408,7 +409,6 @@ fn busy_cgroup_is_removed_by_a_later_command() {
                 .success()
         )
     };
-    // A host process keeps the group busy.
     let mut holder = std::process::Command::new("sleep")
         .arg("300")
         .spawn()
@@ -416,12 +416,13 @@ fn busy_cgroup_is_removed_by_a_later_command() {
     let procs = format!("{path}/cgroup.procs");
     sudo(&["sh", "-c", &format!("echo {} > {procs}", holder.id())]);
     sudo(&["kill", "-KILL", &shim]);
+    // Nothing looked at the container yet: the process is still there.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(holder.try_wait().unwrap().is_none());
+    assert!(Path::new(&path).exists());
     wait_exited(&sb, "busy", 10);
-    std::thread::sleep(Duration::from_millis(1500));
-    assert!(Path::new(&path).exists(), "the group should still be busy");
-    holder.kill().unwrap();
-    holder.wait().unwrap();
-    ok(&podbag(&sb, &["ps", "-a"]));
+    use std::os::unix::process::ExitStatusExt;
+    assert_eq!(holder.wait().unwrap().signal(), Some(libc::SIGKILL));
     assert!(!Path::new(&path).exists(), "{path} was left behind");
     ok(&podbag(&sb, &["rm", "busy"]));
 }

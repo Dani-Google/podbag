@@ -37,6 +37,63 @@ pub(crate) fn make_undumpable() -> std::io::Result<()> {
     Ok(())
 }
 
+/// When process `pid` started, in clock ticks since boot (from `/proc/<pid>/stat`): with
+/// the PID, the identity of a process, since a PID alone names another process later.
+/// None for a process that is gone, or that ended and waits to be collected.
+pub(crate) fn start_ticks(pid: u32) -> Option<u64> {
+    stat_start(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+}
+
+/// The start time in the text of `/proc/<pid>/stat`: field 22, where the state is field 3.
+/// The fields count from the end of the name, which may hold spaces and parentheses.
+fn stat_start(stat: &str) -> Option<u64> {
+    let mut fields = stat.rsplit_once(')')?.1.split_ascii_whitespace();
+    if fields.next()? == "Z" {
+        return None;
+    }
+    fields.nth(18)?.parse().ok()
+}
+
+/// End process `pid` with SIGKILL while it is the process that started at `start` (see
+/// `start_ticks`), and wait up to `limit` until it is gone. True when it is gone, or was
+/// another process all along. The signal goes through a descriptor of the process that
+/// was checked: a process that takes the PID after the check does not get it.
+pub(crate) fn kill_started_at(pid: u32, start: u64, limit: std::time::Duration) -> bool {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    // SAFETY: pidfd_open has no memory arguments; the result is a new descriptor or -1.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+    // SAFETY: a fresh descriptor that nothing else owns.
+    let fd = (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) });
+    if start_ticks(pid) != Some(start) {
+        return true;
+    }
+    match &fd {
+        // SAFETY: a signal without data, through a descriptor we hold.
+        Some(fd) => unsafe {
+            libc::syscall(
+                libc::SYS_pidfd_send_signal,
+                fd.as_raw_fd(),
+                libc::SIGKILL,
+                std::ptr::null::<libc::siginfo_t>(),
+                0,
+            );
+        },
+        // Before Linux 5.3: by PID.
+        // SAFETY: kill has no memory arguments.
+        None => unsafe {
+            libc::kill(pid as libc::pid_t, libc::SIGKILL);
+        },
+    }
+    let deadline = std::time::Instant::now() + limit;
+    while start_ticks(pid) == Some(start) {
+        if std::time::Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
+}
+
 /// Explain a rootless setup failure that AppArmor causes.
 ///
 /// On Ubuntu 24.04+, a program without an AppArmor profile that creates a user namespace
@@ -125,6 +182,40 @@ mod tests {
     use super::*;
 
     const DENIED: &str = "unprivileged_userns (enforce)";
+
+    #[test]
+    fn the_start_time_is_read_after_the_process_name() {
+        // A name with spaces and parentheses, as a process may give itself.
+        let stat = "4242 (a b) c)) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 1 0 \
+                    987654 1000000 200 18446744073709551615 1 1 0 0 0 0 0 0 0 0 0 0 17 0 0 0";
+        assert_eq!(stat_start(stat), Some(987654));
+        // One that ended and waits to be collected is gone.
+        assert_eq!(stat_start(&stat.replace(")) S 1", ")) Z 1")), None);
+        assert_eq!(stat_start("4242 (short) S 1 2"), None);
+        assert_eq!(stat_start(""), None);
+    }
+
+    #[test]
+    fn the_start_time_tells_processes_apart() {
+        let me = std::process::id();
+        let mine = start_ticks(me).expect("this process runs");
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let limit = std::time::Duration::from_secs(5);
+        // Another start time than the child's: it is left alone.
+        let other = start_ticks(child.id()).unwrap() + 1;
+        assert!(kill_started_at(child.id(), other, limit));
+        assert!(child.try_wait().unwrap().is_none(), "it still runs");
+        // Its own: ended. Uncollected, it counts as gone.
+        let own = start_ticks(child.id()).unwrap();
+        assert!(kill_started_at(child.id(), own, limit));
+        assert_eq!(start_ticks(child.id()), None);
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
+        assert_eq!(start_ticks(me), Some(mine));
+    }
 
     #[test]
     fn denial_needs_the_unprivileged_userns_label() {

@@ -65,14 +65,20 @@ const IMAGES: &[(&str, Option<(&str, &str)>)] = &[
     ("mirror.gcr.io/moby/buildkit:buildx-stable-1", None),
 ];
 
-/// A stopped disk for each test to clone on APFS. CI can supply a disk with the images
-/// its tests use. Other runs prepare a disk with [`IMAGES`] once per process.
+/// The stopped data disk cloned into each test's home. A full run seeds it with [`IMAGES`].
 fn seed_disk() -> PathBuf {
+    // CI's selected VM cases use the Alpine image already pulled by the preceding check.
+    if let Some(path) = std::env::var_os("PODBAG_TEST_SEED_DISK") {
+        let disk = PathBuf::from(path);
+        assert!(
+            disk.is_file(),
+            "missing VM test seed disk: {}",
+            disk.display()
+        );
+        return disk;
+    }
     static SEED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     SEED.get_or_init(|| {
-        if let Some(disk) = std::env::var_os("PODBAG_TEST_SEED_DISK") {
-            return PathBuf::from(disk);
-        }
         let seed = Mac::named(60, "seed");
         for (from, name) in IMAGES {
             seed.ok(&["pull", from]);

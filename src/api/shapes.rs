@@ -484,6 +484,7 @@ mod tests {
         let state = State {
             status: Status::Running,
             pid: Some(42),
+            pid_start: None,
             shim_pid: Some(41),
             exit_code: None,
             created: 1000,
@@ -619,6 +620,7 @@ mod tests {
         let state = State {
             status: Status::Exited,
             pid: None,
+            pid_start: None,
             shim_pid: None,
             exit_code: Some(3),
             created: 1000,

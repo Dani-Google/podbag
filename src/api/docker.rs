@@ -90,6 +90,7 @@ mod tests {
         State {
             status,
             pid: None,
+            pid_start: None,
             shim_pid: None,
             exit_code: code,
             created: 0,

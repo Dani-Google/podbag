@@ -710,6 +710,50 @@ fn a_killed_keeper_ends_its_containers_and_the_next_start_recovers() {
     op(&sb, &["rm", "-f", "k", "k2"]);
 }
 
+/// A process that changes its user (as `su` and `gosu` do), or that starts under an
+/// AppArmor profile, loses the kernel's "end with the parent" setting: a killed keeper
+/// does not take it along. The next look at the container ends what is left of it.
+fn a_killed_keeper_ends_a_changed_user(sb: &Sandbox) {
+    detached(sb, "u", "exec su -s /bin/sh nobody -c 'exec sleep 300'");
+    let container_pid = inspect(sb, "u")["state"]["pid"].as_i64().unwrap();
+    let comm = || std::fs::read_to_string(format!("/proc/{container_pid}/comm"));
+    assert!(
+        wait_for(Duration::from_secs(5), || comm()
+            .is_ok_and(|c| c.trim() == "sleep")),
+        "the container did not change its user: {:?}",
+        logs(sb, "u")
+    );
+    signal(keeper_pid(sb).unwrap(), "KILL");
+    assert!(wait_for(Duration::from_secs(5), || keeper_pid(sb).is_none()));
+    assert!(comm().is_ok(), "the kernel ended it: nothing is tested");
+    assert_eq!(status_of(sb, "u"), "exited");
+    assert!(
+        wait_for(Duration::from_secs(5), || comm().is_err()),
+        "the container outlived its keeper"
+    );
+    // It starts again: nothing of the last run is in its way.
+    op(sb, &["start", "u"]);
+    assert_eq!(status_of(sb, "u"), "running");
+    op(sb, &["rm", "-f", "u"]);
+}
+
+#[test]
+fn a_killed_keeper_ends_a_container_that_changed_its_user() {
+    a_killed_keeper_ends_a_changed_user(&kept(300));
+}
+
+#[test]
+fn a_killed_keeper_ends_a_container_without_a_cgroup_that_changed_its_user() {
+    if root_mode() {
+        eprintln!("skipped: root mode always has cgroups");
+        return;
+    }
+    let mut sb = kept(300);
+    sb.env
+        .push(("PODBAG_SYSTEMD_RUN".into(), "/nonexistent".into()));
+    a_killed_keeper_ends_a_changed_user(&sb);
+}
+
 #[test]
 fn the_keeper_stops_its_containers_on_sigterm() {
     let sb = kept(300);

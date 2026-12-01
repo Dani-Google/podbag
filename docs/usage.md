@@ -247,6 +247,10 @@ beside the container's local log. The counter includes dropped lines across rest
 ### The keeper
 
 - The keeper is the parent of its containers. If it is killed, they stop too.
+  - A container that changed its user (`su`, `gosu`), or that runs under an AppArmor
+    profile, does not stop by itself: the kernel no longer ends it with its parent.
+    podbag ends it the next time it reads the container's state (`ps`, `start`, the
+    kubelet's checks), before it reports the container as exited.
 - It serves only the user who started it.
 - After an upgrade, new containers get their own helper until the old keeper stops.
 - Turn it off with `keeper = false` in `config.toml`, or `PODBAG_KEEPER=0`. Then each
@@ -2155,6 +2159,9 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
   in `/run/podbag/cri/ns/<pod>`.
 - A pod that shares one PID namespace (`shareProcessNamespace`) gets a tiny init process
   (`podbag __pause`) for it.
+- A reboot empties `/run`, and the pods' namespaces go with it. When it starts,
+  `podbag cri serve` reports each pod from before the reboot as not ready. The kubelet
+  then stops that pod, makes it again and removes the old one, as with containerd.
 - The network comes from the CNI plugins: the first configuration file in
   `--cni-conf-dir`, with its whole plugin list (port mappings included).
 - Each container is a podbag container: `podbag ps` lists them, with names like
@@ -2228,7 +2235,8 @@ spec:
 ### What works
 
 - Pods and containers: create, start, stop, remove, status and lists, with filters.
-- `kubectl logs`, `exec`, `attach` and `port-forward` (over SPDY, as the kubelet sends them).
+- `kubectl logs`, `exec`, `attach` and `port-forward`. Exec and attach are served over SPDY
+  and WebSocket, port forwarding over SPDY.
 - `kubectl attach -it` and `kubectl run -it` reach a container's terminal (`tty: true`):
   the input, size changes, and the output as it comes.
 - Leaving an attach keeps the container running. A new attach reaches the same terminal.
@@ -2243,6 +2251,8 @@ spec:
   `allowPrivilegeEscalation: false`, seccomp and AppArmor profiles and SELinux labels
   (see below), masked and read-only paths, kernel settings (sysctls), devices.
 - Mounts, with host-to-container and bidirectional propagation.
+- A `hostPath` that is not on the node becomes a folder (root's, mode 0755) when the
+  container is created, as with containerd.
 - A `Bidirectional` mount needs a host path on a shared mount (`findmnt -o PROPAGATION`).
   The kubelet's folder is shared. podbag does not change the host's mounts.
 - A mount that a container makes below a `Bidirectional` mount stays on the host after the
