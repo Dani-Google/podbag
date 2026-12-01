@@ -528,6 +528,7 @@ pub(super) fn run(
         None
     };
     let userns = match (rootless, session) {
+        (false, _) if spec.namespaces.user.is_some() => linux::UserNs::Pod,
         (false, _) => linux::UserNs::Host,
         (true, Some(_)) => linux::UserNs::Joined,
         (true, None) => linux::UserNs::New,
@@ -620,17 +621,24 @@ pub(super) fn run(
     };
     // Where an OCI runtime put the container's cgroup.
     let mut oci_cgroup = None;
-    let spawned = match &spec.oci {
-        Some(rt) => {
-            crate::oci::run::start(dirs, &run_spec, rt, io.stdio.fds, parent).and_then(|started| {
+    let spawned = match (&spec.oci, &run_spec.restore) {
+        (Some(rt), None) => crate::oci::run::start(dirs, &run_spec, rt, io.stdio.fds, parent)
+            .and_then(|started| {
                 oci_cgroup = started.cgroup;
                 if let Some((master, slave)) = started.terminal {
                     io.serve_terminal(master, slave, !spec.detach, spec.interactive)?;
                 }
-                Ok(linux::Spawned { pid: started.pid })
-            })
+                Ok((linux::Spawned { pid: started.pid }, None))
+            }),
+        // A container made from a checkpoint: CRIU restores its processes in place of the
+        // command (CRI containers have no bridge to attach). The restore checks its target
+        // again (an OCI runtime, a user namespace, propagation), as a spec written by hand
+        // skips the CRI server's checks.
+        (_, Some(from)) => {
+            crate::checkpoint::restore::start(&run_spec, from, io.stdio.fds, group.as_ref(), parent)
+                .map(|r| (linux::Spawned { pid: r.pid }, r.terminal))
         }
-        None => linux::spawn_with_gpu(
+        (None, None) => linux::spawn_with_gpu(
             &run_spec,
             io.stdio,
             group.as_ref().map(|g| g.fd()),
@@ -638,9 +646,10 @@ pub(super) fn run(
             parent,
             &mut attach,
             gpus.nvidia.as_ref(),
-        ),
+        )
+        .map(|c| (c, None)),
     };
-    let child = match spawned {
+    let (child, restored_terminal) = match spawned {
         Ok(c) => c,
         Err(e) => {
             drop(resolver);
@@ -650,7 +659,15 @@ pub(super) fn run(
         }
     };
     io.child_ends.clear();
-    if let Err(e) = io.receive_terminal() {
+    let terminal = match restored_terminal {
+        Some((master, slave)) => {
+            // The terminal came from CRIU, not on the socket the container would use.
+            let interactive = io.terminal_from.take().is_some_and(|(_, _, i)| i);
+            io.serve_terminal(master, slave, !spec.detach, interactive)
+        }
+        None => io.receive_terminal(),
+    };
+    if let Err(e) = terminal {
         // SAFETY: killing our own child, which runs but has no terminal to talk on.
         unsafe { libc::kill(child.pid as libc::pid_t, libc::SIGKILL) };
         let _ = linux::wait(child.pid);

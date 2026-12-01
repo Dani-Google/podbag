@@ -2048,6 +2048,8 @@ docker service scale jobs=6
 - A disconnected worker may still be running its tasks. The manager reserves its slots
   until it reconnects and confirms removal. Use `docker service ps` or `docker service ls`
   to resume a pending drain. A manager restart preserves the pending drain and its slots.
+  While one drain waits, the manager still replaces missing tasks on reachable workers
+  and reassigns slots that other draining workers have confirmed stopped.
   The task list shows tasks from reachable nodes.
 - Use `docker node update --availability active WORKER` to accept new assignments after
   a drain completes. Existing replicas keep their current placement. Remove pinned
@@ -2056,9 +2058,9 @@ docker service scale jobs=6
   assigned workers must be reachable to complete service removal. If a worker is
   disconnected, retry the removal when it reconnects. The manager stops starting tasks
   for the service while removal is pending.
-- Rolling updates for services spread across workers remain unsupported. Worker
-  rollouts also require stop-first order and pause on failure. Automatic rollback
-  remains available for local services.
+- A rolling update or manual rollback keeps the replica count and assignments and
+  updates one worker at a time. Worker rollouts require stop-first order and pause
+  on failure. Automatic rollback remains available for local services.
 
 ### How it runs without a daemon
 
@@ -2145,6 +2147,7 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
 ```
 
 - `crictl` works too: `crictl --runtime-endpoint unix:///run/podbag/cri.sock ps`.
+- Checkpoints need CRIU 4 (`criu`) on the node.
 
 ### How pods run
 
@@ -2158,6 +2161,19 @@ sudo k3s server --container-runtime-endpoint unix:///run/podbag/cri.sock
   `k8s_<container>_<pod>_<namespace>_<uid>_<attempt>`.
 - Images are podbag's images: `podbag images` lists what the node pulled.
 - Logs go where the kubelet says, in its format, so `kubectl logs` works.
+- A pod with `hostUsers: false` gets a user namespace of its own, with the IDs the kubelet
+  chose. Its root is an unprivileged user on the host.
+- That user namespace is kept by a bind mount in `/run/podbag/cri/ns/<pod>`, with the
+  others. The pod's network, IPC and UTS namespaces belong to it.
+- Its containers see the image's files and their volumes with the pod's IDs, through
+  idmapped mounts. A file that the container's root writes to a volume belongs to root
+  (ID 0) on the host too.
+- Image volumes show the image's files with the pod's IDs too. They stay read-only and
+  noexec.
+- seccomp, AppArmor and SELinux settings apply in such a pod as in others, to execs too.
+- A mount with `mountPropagation` (`HostToContainer`, `Bidirectional`) is refused in such
+  a pod. Kubernetes refuses privileged containers in it.
+- `oci` handlers do not support user namespaces: such a pod on one is refused.
 
 ### Runtime handlers
 
@@ -2224,8 +2240,8 @@ spec:
 - The reason `OOMKilled` when a container ran out of memory.
 - Statistics of containers and pods, from their cgroups (`crictl stats`, `crictl statsp`).
 - Security: users and groups, a read-only root, privileged containers, capabilities,
-  `allowPrivilegeEscalation: false`, seccomp profiles (see below), masked and read-only
-  paths, kernel settings (sysctls), devices.
+  `allowPrivilegeEscalation: false`, seccomp and AppArmor profiles and SELinux labels
+  (see below), masked and read-only paths, kernel settings (sysctls), devices.
 - Mounts, with host-to-container and bidirectional propagation.
 - A `Bidirectional` mount needs a host path on a shared mount (`findmnt -o PROPAGATION`).
   The kubelet's folder is shared. podbag does not change the host's mounts.
@@ -2236,6 +2252,8 @@ spec:
 - An image that an image volume uses stays until its container is removed.
 - Container events (GetContainerEvents).
 - RuntimeClasses: podbag under other names, and OCI runtimes such as runc and crun.
+- User namespaces for pods (`hostUsers: false`), on Linux 6.15 or later.
+- Checkpoints of running containers, and restores from them (see below).
 
 ### Security profiles
 
@@ -2245,6 +2263,8 @@ spec:
   format. podbag reads it when it creates the container.
 - The rules apply to the node's CPU type. Calls of other CPU types (32-bit calls on
   x86_64) fail with `ENOSYS`.
+- With an `oci` handler, runc or crun makes the filter with libseccomp. Calls of CPU
+  types that the profile does not list then get libseccomp's bad-architecture action.
 - Unknown system call names are skipped, as with runc.
 - A rule without argument conditions wins over the rules with conditions for the same
   call, as with runc and crun.
@@ -2283,12 +2303,46 @@ spec:
   mount is refused.
 - Where SELinux is off, the labels are ignored, as with containerd.
 
+### Checkpoints
+
+- Checkpoints of running containers (`crictl checkpoint`, and the kubelet's checkpoint
+  API), with CRIU. The container keeps running.
+- The archive has CRI-O's layout: `checkpointctl show` reads it and names the engine
+  CRI-O.
+- A new container restores a checkpoint when its image is the archive's path
+  (`crictl create`). Its log starts with the old container's log.
+- A restore closes established TCP connections: the new pod has a new address.
+- A restore trusts the archive. The restored processes keep the checkpointed
+  credentials, capabilities and security settings, not the new container's
+  `securityContext`. Restore only archives from a source you trust.
+- The archive must be a file of root's that only root may write. A path that ends in a
+  symbolic link is refused.
+- The restored processes keep their AppArmor profile and their seccomp filter
+  (`podbag-default`, podbag's default filter, or a `Localhost` profile). podbag loads
+  `podbag-default` before a restore. Another AppArmor profile must be loaded on the node.
+- Commands that `kubectl exec` starts get the new container's settings.
+- Where SELinux is on, a restored process gets the new pod's SELinux label, with its
+  categories, as with CRI-O. So it can use its new root filesystem, `/dev/shm` and image
+  volumes.
+- Image volumes are not in the archive. A restore mounts the new container's image
+  volumes at the same paths.
+- `kubectl attach -it` and `crictl attach -it` reach the terminal of a restored container.
+- The containers of an `oci` handler cannot be checkpointed, and a pod of an `oci` handler
+  takes no restore. The error names the handler.
+- In a pod with `hostUsers: false`, containers cannot be checkpointed, and the pod takes
+  no restore: CRIU would not keep the pod's user namespace and idmapped mounts.
+- A restored container's mounts have no propagation: a restore that asks for
+  `mountPropagation` is refused.
+
 ### What does not work
 
-- User namespaces for pods (`hostUsers: false`).
+- Mount propagation (`mountPropagation`) in a pod with `hostUsers: false`.
 - seccomp profiles that need a seccomp agent (`SCMP_ACT_NOTIFY`), and the `OCI` seccomp
   profile type.
-- Checkpoints.
+- Checkpoints of containers that read input (`stdin: true`), share a PID namespace
+  (`shareProcessNamespace`, `hostPID`), or have mounts with propagation.
+- Checkpoints and restores of `oci` handler containers and of pods with `hostUsers: false`.
+- Restores from OCI checkpoint images, and pod checkpoints (`CheckpointPod`, `RestorePod`).
 - Recursive read-only mounts and user namespaces with an OCI runtime.
 
 ## macOS

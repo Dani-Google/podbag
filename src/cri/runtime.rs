@@ -81,7 +81,7 @@ impl Runtime {
         if meta.name.is_empty() {
             return Err(Status::new(Code::InvalidArgument, "the pod has no name"));
         }
-        self.options.handlers.find(handler).map_err(err)?;
+        let runtime_handler = self.options.handlers.find(handler).map_err(err)?;
         // One sandbox per pod and attempt.
         for other in self.records.sandbox_ids() {
             if let Ok((_, c)) = self.records.sandbox(&other)
@@ -119,7 +119,26 @@ impl Runtime {
         } else {
             config.hostname.clone()
         };
-        let sysctls = mapping::pod_sysctls(&linux.sysctls, wanted.net);
+        let userns = mapping::user_namespace(&ns).map_err(err)?;
+        if userns.is_some() && !pod::userns_supported(&crate::store::method::kernel_release()) {
+            return Err(err(Error::new(
+                ErrorKind::Unsupported,
+                "cannot give the pod a user namespace",
+                "user namespaces for pods need Linux 6.15 or later",
+                "update the kernel, or leave hostUsers out",
+            )));
+        }
+        // An OCI runtime's containers cannot join it: podbag passes no user namespace to the
+        // runtime (its handler reports `user_namespaces: false`).
+        if userns.is_some() && !runtime_handler.features(true).user_namespaces {
+            return Err(err(Error::new(
+                ErrorKind::InvalidInput,
+                "cannot give the pod a user namespace",
+                format!("the runtime handler {handler:?} does not support user namespaces"),
+                "use podbag's own handler for pods with hostUsers: false",
+            )));
+        }
+        let sysctls = mapping::pod_sysctls(&linux.sysctls, wanted.net, userns.as_ref());
         // Where SELinux is on: the pod's level, and the file label of its own files.
         let selinux = if crate::linux::lsm::selinux_enabled() {
             let opts = linux
@@ -132,7 +151,15 @@ impl Runtime {
         };
         let file_label = selinux.as_ref().map(|(_, file)| file.as_str());
         let ns_dir = self.ns_root.join(&id);
-        let held = pod::hold(&ns_dir, wanted, &hostname, &sysctls, file_label).map_err(err)?;
+        let held = pod::hold(
+            &ns_dir,
+            wanted,
+            &hostname,
+            &sysctls,
+            file_label,
+            userns.as_ref(),
+        )
+        .map_err(err)?;
         let mut sandbox = records::Sandbox {
             id: id.clone(),
             created: now_ns(),
@@ -143,6 +170,8 @@ impl Runtime {
             shm: held.shm.as_ref().map(|p| p.display().to_string()),
             selinux_level: selinux.as_ref().map(|(level, _)| level.clone()),
             runtime_handler: handler.to_string(),
+            user: held.user.as_ref().map(|p| p.display().to_string()),
+            user_maps: held.user.as_ref().and(userns.clone()),
             ..Default::default()
         };
         let undo = |s: &records::Sandbox| {
@@ -153,7 +182,7 @@ impl Runtime {
             let _ = self.records.remove_sandbox(&id);
         };
         if ns.pid == pb::NamespaceMode::Pod as i32 {
-            match pod::hold_pid(&ns_dir) {
+            match pod::hold_pid(&ns_dir, held.user.as_deref()) {
                 Ok(pid) => {
                     sandbox.pid_holder = Some(pid);
                     sandbox.pid = Some(ns_dir.join("pid").display().to_string());
@@ -376,6 +405,7 @@ impl Runtime {
                     "ipc": s.ipc,
                     "uts": s.uts,
                     "pidHolder": s.pid_holder,
+                    "user": s.user,
                     "cniFile": s.cni_file,
                     "cniResult": s.cni_result,
                 })
@@ -403,6 +433,7 @@ impl Runtime {
                             network: ns.network,
                             pid: ns.pid,
                             ipc: ns.ipc,
+                            userns_options: ns.userns_options.clone(),
                             ..Default::default()
                         }),
                     }),
@@ -479,7 +510,33 @@ impl Runtime {
             .as_ref()
             .map(|i| i.image.clone())
             .unwrap_or_default();
-        let image = super::service::find_image(&wanted)?;
+        // An archive's path as the image: a restore, on the image the archive was made on.
+        let archive = crate::checkpoint::restore::archive_path(&wanted);
+        let checkpoint = match &archive {
+            Some(path) => {
+                // Opened once and checked as opened: what is read is what was checked.
+                let file = crate::checkpoint::restore::open_trusted(path).map_err(err)?;
+                let meta = crate::checkpoint::archive::read_meta(&file, path).map_err(err)?;
+                crate::checkpoint::restore::stdio_inherits(&meta.podbag.descriptors, [-1; 3])
+                    .map_err(err)?;
+                Some((file, meta))
+            }
+            None => None,
+        };
+        let image = match &checkpoint {
+            Some((_, m)) => super::service::find_image(&m.config.rootfs_image_ref)
+                .or_else(|_| super::service::find_image(&m.config.rootfs_image_name))
+                .map_err(|_| {
+                    Status::new(
+                        Code::NotFound,
+                        format!(
+                            "image {:?} of the checkpoint not found: pull {} first",
+                            m.config.rootfs_image_name, m.config.rootfs_image_name
+                        ),
+                    )
+                })?,
+            None => super::service::find_image(&wanted)?,
+        };
         // The images of its image volumes, in the order of their mounts.
         let volumes = config
             .mounts
@@ -529,6 +586,7 @@ impl Runtime {
         found.apparmor = crate::linux::lsm::apparmor_enabled();
         found.selinux = crate::linux::lsm::selinux_enabled();
         let linux = pod_config.linux.clone().unwrap_or_default();
+        let userns = sandbox.user_namespace().map_err(err)?;
         let view = PodView {
             hostname: std::fs::read_to_string(
                 self.records.sandbox_dir(&sandbox_id).join("hostname"),
@@ -545,6 +603,7 @@ impl Runtime {
             shm: sandbox.shm.clone(),
             labels: Default::default(),
             selinux_level: sandbox.selinux_level.clone(),
+            userns,
         };
         let id = crate::id::new_id().map_err(err)?;
         let driver = self.options.cgroup_driver;
@@ -570,8 +629,9 @@ impl Runtime {
                 let own = self.dirs.container_dir(&id).join("console.log");
                 own.display().to_string()
             });
-        // Input without a terminal comes through a named pipe (attach writes to it).
-        let fifo = (config.stdin && !config.tty).then(|| {
+        // Input without a terminal comes through a named pipe (attach writes to it). A
+        // restored container reads none.
+        let fifo = (config.stdin && !config.tty && checkpoint.is_none()).then(|| {
             self.dirs
                 .container_dir(&id)
                 .join("stdin")
@@ -587,38 +647,19 @@ impl Runtime {
                 let mut spec = mapping::container_spec(
                     &id, &name, &config, &view, &image, rootfs, digest, &views, driver, &found,
                 )?;
-                // The image and its EROFS metadata are mounted: a missing sub path fails
-                // now, with the kubelet's CreateContainerError, not at start.
-                for m in &spec.mounts {
-                    check_sub_path(m)?;
-                }
                 spec.stdin_fifo = fifo.clone();
                 spec.cri_log = Some(log.clone());
                 spec.oci = oci.clone();
-                // Compile the profile now, so that a bad one fails here, not at the start.
-                if spec.security.seccomp_profile.is_some() {
-                    let keep =
-                        crate::caps::effective(&spec.security.cap_add, &spec.security.cap_drop)?;
-                    crate::linux::seccomp_filter(&spec.security, keep)?;
-                }
-                if let Some(profile) = &spec.security.apparmor_profile {
-                    crate::linux::lsm::ensure_apparmor(profile)?;
-                }
-                for label in [&spec.security.selinux_label, &spec.security.mount_label]
-                    .into_iter()
-                    .flatten()
-                {
-                    crate::linux::lsm::check_selinux_context(label)?;
-                }
-                // Volumes the kubelet asks to relabel get the container's file label.
-                if let Some(label) = &spec.security.mount_label {
-                    for path in relabelled(&config.mounts) {
-                        crate::linux::lsm::relabel(Path::new(path), label)?;
-                    }
-                }
+                let dir = self.dirs.container_dir(&id);
+                let restore = checkpoint.as_ref().map(|(_, m)| (&m.podbag, dir.as_path()));
+                prepare_spec(&mut spec, &config.mounts, restore, found.apparmor)?;
                 Ok(spec)
             },
         )
+        .and_then(|()| match (&archive, &checkpoint) {
+            (Some(path), Some((file, _))) => self.unpack_checkpoint(file, path, &id, &log),
+            _ => Ok(()),
+        })
         .and_then(|()| match &fifo {
             Some(path) => rustix::fs::mkfifoat(
                 rustix::fs::CWD,
@@ -639,7 +680,12 @@ impl Runtime {
             id: id.clone(),
             sandbox: sandbox_id,
             created: now_ns(),
-            image: wanted,
+            // A restored container's image is the archive's base image.
+            image: if checkpoint.is_some() {
+                image.name.clone()
+            } else {
+                wanted
+            },
             image_ref: image.digest.clone(),
             log_path: mapping::log_file(&pod_config.log_directory, &config.log_path),
             resources: config.linux.as_ref().and_then(|l| l.resources.clone()),
@@ -660,6 +706,36 @@ impl Runtime {
         self.events
             .send(&id, pb::ContainerEventType::ContainerCreatedEvent);
         Ok(id)
+    }
+
+    /// Unpack a checkpoint archive into the new container's `restore` folder, and start
+    /// its log with the old container's (as CRI-O does). The archive is only read.
+    fn unpack_checkpoint(
+        &self,
+        file: &std::fs::File,
+        archive: &Path,
+        id: &str,
+        log: &str,
+    ) -> crate::Result<()> {
+        use crate::checkpoint::archive;
+        let dir = self.dirs.container_dir(id).join("restore");
+        archive::unpack(file, archive, &dir)?;
+        let old_log = dir.join(archive::LOG_FILE);
+        let log = Path::new(log);
+        if old_log.is_file() && !log.exists() {
+            let copied = log
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::copy(&old_log, log).map(drop));
+            copied.map_err(|e| {
+                Error::io(
+                    format!("cannot write {}", log.display()),
+                    &e,
+                    "check that the pod's log folder is writable",
+                )
+            })?;
+        }
+        Ok(())
     }
 
     pub fn start_container(&self, given: &str) -> Answer<()> {
@@ -753,6 +829,58 @@ impl Runtime {
         self.events
             .send(id, pb::ContainerEventType::ContainerStoppedEvent);
         Ok(())
+    }
+
+    /// Checkpoint a running container to `location` (an archive in CRI-O's layout); the
+    /// container keeps running. No event: the CRI has none for it.
+    pub fn checkpoint_container(&self, given: &str, location: &str, timeout: i64) -> Answer<()> {
+        let id = self.container_id(given)?;
+        let lock = self.lock(&id);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let st = state::reconcile(&self.dirs, &id).map_err(err)?;
+        if st.status != RunStatus::Running {
+            return Err(Status::new(
+                Code::FailedPrecondition,
+                format!("container {id} is not running"),
+            ));
+        }
+        if !Path::new(location).is_absolute() {
+            return Err(Status::new(
+                Code::InvalidArgument,
+                "the checkpoint location must be an absolute path",
+            ));
+        }
+        let (record, config) = self.records.container(&id).map_err(err)?;
+        let (sandbox, pod_config) = self.records.sandbox(&record.sandbox).map_err(err)?;
+        #[cfg(target_os = "linux")]
+        {
+            let request = crate::checkpoint::dump::DumpRequest {
+                location: location.to_string(),
+                timeout: u32::try_from(timeout.max(0)).unwrap_or(u32::MAX),
+                created_ns: record.created,
+                rootfs_image: record.image.clone(),
+                rootfs_image_ref: record.image_ref.clone(),
+                annotations: mapping::checkpoint_annotations(
+                    &record,
+                    &config,
+                    &sandbox,
+                    &pod_config,
+                ),
+            };
+            ContainerHandle::from_id(id)
+                .checkpoint(&request)
+                .map_err(|e| match e.what.as_str() {
+                    crate::checkpoint::criu::TOO_SLOW => {
+                        Status::new(Code::DeadlineExceeded, e.to_string())
+                    }
+                    _ => err(e),
+                })
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = (timeout, config, sandbox, pod_config);
+            Err(err(Error::unsupported_os()))
+        }
     }
 
     pub fn remove_container(&self, given: &str) -> Answer<()> {
@@ -1273,6 +1401,63 @@ fn relabelled(mounts: &[pb::Mount]) -> impl Iterator<Item = &str> {
         .map(|m| m.host_path.as_str())
 }
 
+/// Check a new container's mapped spec, and do on the host what it needs: load its
+/// AppArmor profile, relabel its volumes. `restore` is the archive's `podbag.json` and the
+/// container's folder when it is restored from a checkpoint; a restore is checked first,
+/// so a refused one changes nothing on the host.
+fn prepare_spec(
+    spec: &mut crate::spec::ContainerSpec,
+    mounts: &[pb::Mount],
+    restore: Option<(&crate::checkpoint::archive::PodbagDump, &Path)>,
+    apparmor: bool,
+) -> crate::Result<()> {
+    use crate::checkpoint::restore as rst;
+    if let Some((dump, dir)) = restore {
+        rst::check_target(spec)?;
+        rst::check_namespaces(dump, spec)?;
+        let given = rst::with_image_binds(spec, dir);
+        rst::plan_mounts(dump, &rst::with_start_files(&given, dir))?;
+    }
+    // The image and its EROFS metadata are mounted: a missing sub path fails now, with the
+    // kubelet's CreateContainerError, not at start.
+    for m in &spec.mounts {
+        check_sub_path(m)?;
+    }
+    // Compile the profile now, so that a bad one fails here, not at the start.
+    if spec.security.seccomp_profile.is_some() {
+        let keep = crate::caps::effective(&spec.security.cap_add, &spec.security.cap_drop)?;
+        crate::linux::seccomp_filter(&spec.security, keep)?;
+    }
+    if let Some(profile) = &spec.security.apparmor_profile {
+        crate::linux::lsm::ensure_apparmor(profile)?;
+    }
+    for label in [&spec.security.selinux_label, &spec.security.mount_label]
+        .into_iter()
+        .flatten()
+    {
+        crate::linux::lsm::check_selinux_context(label)?;
+    }
+    // Volumes the kubelet asks to relabel get the container's file label.
+    if let Some(label) = &spec.security.mount_label {
+        for path in relabelled(mounts) {
+            crate::linux::lsm::relabel(Path::new(path), label)?;
+        }
+    }
+    if let Some((dump, dir)) = restore {
+        // The restored processes keep the AppArmor profile they had, most often podbag's
+        // default, whatever this container asks for.
+        if apparmor {
+            crate::linux::lsm::ensure_apparmor(crate::lsm::APPARMOR_DEFAULT)?;
+        }
+        spec.tty = dump.tty;
+        spec.interactive = false;
+        spec.restore = Some(crate::spec::RestoreFrom {
+            dir: dir.join("restore").display().to_string(),
+        });
+    }
+    Ok(())
+}
+
 /// An image mount's sub path must exist in its image (the CRI asks runtimes to fail).
 /// The image's lower layer (its tree, or its mounted EROFS metadata) holds every folder
 /// and file name, so no overlay is needed to look.
@@ -1331,6 +1516,48 @@ pub fn stop_signal(signal: i32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_restore_changes_nothing_on_the_host() {
+        use crate::checkpoint::archive::{Kind, Namespaces, PodbagDump};
+        let tmp = tempfile::tempdir().unwrap();
+        let volume = tmp.path().join("volume");
+        std::fs::create_dir(&volume).unwrap();
+        let label = |p: &Path| {
+            let mut buf = [0u8; 256];
+            rustix::fs::lgetxattr(p, c"security.selinux", &mut buf)
+                .map(|n| buf[..n].to_vec())
+                .ok()
+        };
+        let before = label(&volume);
+        let mut spec = crate::spec::spec_fixture();
+        spec.namespaces.user = Some("/run/podbag/cri/ns/p/user".into());
+        spec.security.selinux_label = Some("system_u:system_r:container_t:s0:c1,c2".into());
+        spec.security.mount_label = Some("system_u:object_r:container_file_t:s0:c1,c2".into());
+        let mounts = [pb::Mount {
+            container_path: "/data".into(),
+            host_path: volume.display().to_string(),
+            selinux_relabel: true,
+            ..Default::default()
+        }];
+        let dump = PodbagDump {
+            version: 1,
+            tty: false,
+            descriptors: Vec::new(),
+            namespaces: Namespaces {
+                net: Kind::Pod,
+                ipc: Kind::Pod,
+                uts: Kind::Pod,
+            },
+            mounts: Vec::new(),
+        };
+        // The restore's refusal comes first: no SELinux check, no relabel.
+        let err = prepare_spec(&mut spec, &mounts, Some((&dump, tmp.path())), false).unwrap_err();
+        assert_eq!(err.kind, ErrorKind::Unsupported, "{err:?}");
+        assert!(err.why.contains("hostUsers: false"), "{err:?}");
+        assert_eq!(label(&volume), before);
+        assert!(spec.restore.is_none());
+    }
 
     #[test]
     fn only_mounts_asking_for_it_are_relabelled() {

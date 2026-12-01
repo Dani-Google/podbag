@@ -635,6 +635,7 @@ fn dispatch(cmd: Cmd) -> i32 {
         Cmd::Update(a) => manage::update(&a),
         Cmd::ExecHelper { id, request } => exec_helper(&id, &request),
         Cmd::ArchiveHelper { id, request } => archive_helper(&id, &request),
+        Cmd::CheckpointHelper { id, request } => checkpoint_helper(&id, &request),
         #[cfg(target_os = "linux")]
         Cmd::VmAgent => podbag::vm::agent::vm_agent_main(),
         #[cfg(not(target_os = "linux"))]
@@ -669,9 +670,13 @@ fn dispatch(cmd: Cmd) -> i32 {
         #[cfg(not(target_os = "linux"))]
         Cmd::NetworkAttachment { .. } => unsupported(),
         #[cfg(target_os = "linux")]
-        Cmd::PodInit => podbag::cri::pod::pause_main(),
+        Cmd::PodInit { userns } => podbag::cri::pod::pause_main(userns.as_deref()),
         #[cfg(not(target_os = "linux"))]
-        Cmd::PodInit => unsupported(),
+        Cmd::PodInit { .. } => unsupported(),
+        #[cfg(target_os = "linux")]
+        Cmd::PodNamespaces { request } => podbag::cri::pod::podns_main(&request),
+        #[cfg(not(target_os = "linux"))]
+        Cmd::PodNamespaces { .. } => unsupported(),
         Cmd::Restarter { id } => podbag::restart::restart_main(&id),
         Cmd::Probe { id, start_period } => podbag::health::probe_main(&id, start_period),
         Cmd::InstallSelf { dest } => install_self(&dest),
@@ -787,6 +792,16 @@ fn archive_helper(id: &str, request: &str) -> i32 {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 fn archive_helper(_id: &str, _request: &str) -> i32 {
+    unsupported()
+}
+
+#[cfg(target_os = "linux")]
+fn checkpoint_helper(id: &str, request: &str) -> i32 {
+    podbag::checkpoint::dump::dump_main(id, request)
+}
+
+#[cfg(all(unix, not(target_os = "linux")))]
+fn checkpoint_helper(_id: &str, _request: &str) -> i32 {
     unsupported()
 }
 

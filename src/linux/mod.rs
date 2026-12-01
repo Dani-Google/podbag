@@ -17,13 +17,25 @@ pub mod userns;
 
 pub(crate) use init::{reset_signals, with_groups};
 pub(crate) use mounts::{image_on_host, open_in_image, require_shared};
-pub(crate) use rootfs::{kernel_paths, overlay_options};
+pub(crate) use rootfs::{kernel_paths, mount_restore_root, overlay_options};
 pub(crate) use security::filter as seccomp_filter;
 pub(crate) use security::kernel as kernel_version;
-pub(crate) use spawn::spawn_with_gpu;
 pub use spawn::{ContainerStdio, Parent, Spawned, UserNs, spawn, wait};
+pub(crate) use spawn::{fork_as, spawn_with_gpu};
 
 use crate::{Error, ErrorKind};
+
+/// Make this process non-dumpable before it joins a less privileged user namespace: the
+/// root of that namespace may then not attach to it with ptrace, nor open its /proc files,
+/// while it still holds the host's credentials, namespaces and files. Executing the
+/// container's command makes it dumpable again.
+pub(crate) fn make_undumpable() -> std::io::Result<()> {
+    // SAFETY: prctl with integer arguments.
+    if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
 
 /// Explain a rootless setup failure that AppArmor causes.
 ///

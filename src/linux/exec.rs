@@ -1,7 +1,7 @@
 //! `podbag __exec <id> '<json>'`: run another command inside a running container.
 //!
 //! The helper opens the container's namespaces through /proc, joins them (the user
-//! namespace first when rootless), and forks so the child lands in the container's PID
+//! namespace first when it has one of its own), and forks so the child lands in the container's PID
 //! namespace and, with clone3, directly in its cgroup. The child joins the container's
 //! cgroup namespace, enters its root, applies its security settings, and executes the
 //! command.
@@ -9,7 +9,7 @@
 use super::init::{
     connect_stdio, die_with_parent, exec, os_error, reset_signals, resolve, switch_user,
 };
-use super::spawn::{ContainerStdio, fork_into, wait};
+use super::spawn::{ContainerStdio, Parent, fork_as, wait};
 use crate::containers::ExecOptions;
 use crate::helper::{StatusChannel, StatusMessage};
 use crate::state::{self, Status};
@@ -94,13 +94,13 @@ fn start(id: &str, json: &str) -> Result<Started> {
     }
 
     // Open everything first: after joining the mount namespace, /proc paths change meaning.
-    // SAFETY: geteuid has no preconditions.
-    let rootless = unsafe { libc::geteuid() } != 0;
     let open_ns = |name: &str| {
         File::open(format!("/proc/{pid}/ns/{name}")).map_err(|e| enter_error(&spec.name, e))
     };
     let mut namespaces = Vec::new();
-    if rootless {
+    // A rootless container's, or a Kubernetes pod's (`hostUsers: false`).
+    let join_user = !same_namespace(pid, "user");
+    if join_user {
         namespaces.push((open_ns("user")?, libc::CLONE_NEWUSER));
     }
     for (name, flag) in [
@@ -141,6 +141,14 @@ fn start(id: &str, json: &str) -> Result<Started> {
                 .map_err(|e| enter_error(&spec.name, e))
         })
         .transpose()?;
+    if join_user {
+        // Inside, lowering it is no longer allowed: set it while still outside.
+        super::security::set_oom_score(spec.security.oom_score_adj);
+        // The child reads the container's files as this process's user until it becomes
+        // the container user: out of reach of the container's root only when not
+        // dumpable (see make_undumpable). Executing the command undoes it.
+        super::init::undumpable()?;
+    }
     for (file, flag) in &namespaces {
         // SAFETY: setns on a namespace descriptor we opened; this process is single-threaded.
         if unsafe { libc::setns(file.as_raw_fd(), *flag) } != 0 {
@@ -189,12 +197,12 @@ fn start(id: &str, json: &str) -> Result<Started> {
     })?;
 
     use std::os::fd::AsFd;
-    let forked = match fork_into(cgroup.as_ref().map(|c| c.as_fd())) {
+    let forked = match fork_as(cgroup.as_ref().map(|c| c.as_fd()), Parent::Caller) {
         // The container's processes moved into a group below its own and turned on a
         // controller for the groups below (BuildKit, docker-in-docker): no process may join
         // the top any more. Join its main process's group instead, as runc does.
         Err(e) if e.raw_os_error() == Some(libc::EBUSY) => match &main_group {
-            Some(below) => fork_into(Some(below.as_fd())),
+            Some(below) => fork_as(Some(below.as_fd()), Parent::Caller),
             None => Err(e),
         },
         forked => forked,
@@ -297,6 +305,8 @@ fn child_setup(
     let late = super::security::apply(&spec.security)?;
     switch_user(&super::init::with_groups(creds.clone(), &spec.security))
         .map_err(|e| super::security::after_seccomp(&spec.security, e))?;
+    // A change of user may make it dumpable again (fs.suid_dumpable).
+    super::init::undumpable()?;
     die_with_parent(status_fd);
     let workdir = opts
         .workdir

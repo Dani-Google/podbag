@@ -133,6 +133,17 @@ pub struct ContainerSpec {
     /// handler).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oci: Option<OciRuntime>,
+    /// Restore the processes of the checkpoint unpacked in `dir` on the first start,
+    /// instead of running the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restore: Option<RestoreFrom>,
+}
+
+/// A checkpoint to restore a container from (`podbag cri`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreFrom {
+    /// The folder the checkpoint archive is unpacked in.
+    pub dir: String,
 }
 
 /// An external OCI runtime (runc, crun) that creates the container's process.
@@ -173,6 +184,10 @@ pub struct Namespaces {
     pub ipc: Namespace,
     pub uts: Namespace,
     pub pid: Namespace,
+    /// The pod user namespace held at this path, which the container joins (Kubernetes
+    /// `hostUsers: false`); None: the engine's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
 }
 
 impl Namespaces {
@@ -576,6 +591,10 @@ impl ContainerSpec {
         if !self.gpu_requests.is_empty() {
             return refuse("GPU requests");
         }
+        // podbag passes no user namespace to the runtime (its handler says so in Status).
+        if self.namespaces.user.is_some() {
+            return refuse("the pod's user namespace");
+        }
         use crate::volume::MountSource;
         if let Some(m) = self.mounts.iter().find(|m| {
             !matches!(
@@ -706,6 +725,7 @@ pub(crate) fn spec_fixture() -> ContainerSpec {
         cri_log: None,
         stdin_fifo: None,
         oci: None,
+        restore: None,
     }
 }
 
@@ -1071,6 +1091,10 @@ mod tests {
         );
         assert_eq!(
             refused(&|s| s.gpu_requests = vec!["all".parse().unwrap()]),
+            invalid
+        );
+        assert_eq!(
+            refused(&|s| s.namespaces.user = Some("/run/podbag/cri/ns/p/user".into())),
             invalid
         );
         // podbag's own runtime takes them.
