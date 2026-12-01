@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import socket
 import subprocess
 import time
 
@@ -27,6 +28,18 @@ try:
     results=[observe('first-pull',[cli,'pull',image])]
     observe('podbag-check',[cli,'check'])
     assert observe('offline-import',[cli,'image','import',Path(os.environ['RUNNER_TEMP'])/'alpine.tar','qa/netdiag:041'])==0
+    # Compare host and guest connections to the same public registry addresses.
+    # Test port 443 directly so a DNS failure cannot mask an IPv4 transport failure.
+    for registry in [host, 'registry-1.docker.io']:
+        address=socket.getaddrinfo(registry,443,socket.AF_INET,socket.SOCK_STREAM)[0][4][0]
+        observe('mac-registry-route-'+registry,['route','-n','get',address])
+        observe('mac-ipv4-connect-'+registry,['nc','-4','-zw5',address,'443'])
+        observe('guest-ipv4-connect-'+registry,[cli,'run','--rm','--network','host','qa/netdiag:041',
+                'sh','-c','ip -4 route get "$1"; timeout 8 nc -w 6 "$1" 443 </dev/null', 'sh',address])
+        observe('mac-https-'+registry,['curl','--noproxy','*','-4sS','--max-time','8',
+                '-o','/dev/null','-w','%{http_code}\\n','https://'+registry+'/v2/'])
+        observe('guest-https-'+registry,[cli,'run','--rm','--network','host','qa/netdiag:041',
+                'sh','-c','timeout 10 wget -S -O /dev/null "https://$1/v2/"','sh',registry])
     for attempt in range(1,4):
         observe('guest-dns-'+str(attempt),[cli,'run','--rm','--network','host','qa/netdiag:041','sh','-c',
                 'cat /etc/resolv.conf; cat /proc/net/pnp; ip -4 route; command -v getent && timeout 4 getent hosts mirror.gcr.io; timeout 5 nslookup mirror.gcr.io; timeout 5 nslookup registry-1.docker.io'])
