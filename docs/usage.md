@@ -2206,7 +2206,8 @@ spec:
 ### What works
 
 - Pods and containers: create, start, stop, remove, status and lists, with filters.
-- `kubectl logs`, `exec`, `attach` and `port-forward` (over SPDY, as the kubelet sends them).
+- `kubectl logs`, `exec`, `attach` and `port-forward`. Exec and attach are served over SPDY
+  and WebSocket, port forwarding over SPDY.
 - `kubectl attach -it` and `kubectl run -it` reach a container's terminal (`tty: true`):
   the input, size changes, and the output as it comes.
 - Leaving an attach keeps the container running. A new attach reaches the same terminal.

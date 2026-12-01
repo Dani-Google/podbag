@@ -573,6 +573,322 @@ fn crictl_attaches_to_a_terminal() {
 
 /// A Bidirectional mount sends the container's mounts to the host and to a HostToContainer
 /// reader of the same path; a source that is not shared is refused at start.
+/// A unary CRI call on `socket` (gRPC over HTTP/2): the reply message. The socket is made
+/// reachable for the test user first.
+fn cri_call(socket: &str, method: &str, request: &impl prost::Message) -> Vec<u8> {
+    let opened = Command::new("sudo")
+        .args(["-n", "chmod", "0666", socket])
+        .status()
+        .unwrap();
+    assert!(opened.success());
+    let message = request.encode_to_vec();
+    let mut body = vec![0u8];
+    body.extend_from_slice(&(message.len() as u32).to_be_bytes());
+    body.extend_from_slice(&message);
+    let path = format!("http://localhost/runtime.v1.{method}");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let reply = runtime.block_on(async move {
+        let io = tokio::net::UnixStream::connect(socket).await.unwrap();
+        let (client, connection) = h2::client::handshake(io).await.unwrap();
+        tokio::spawn(connection);
+        let mut client = client.ready().await.unwrap();
+        let call = http::Request::post(path)
+            .header("content-type", "application/grpc")
+            .header("te", "trailers")
+            .body(())
+            .unwrap();
+        let (response, mut send) = client.send_request(call, false).unwrap();
+        send.send_data(bytes::Bytes::from(body), true).unwrap();
+        let mut body = response.await.unwrap().into_body();
+        let mut reply = Vec::new();
+        while let Some(chunk) = body.data().await {
+            let chunk = chunk.unwrap();
+            let _ = body.flow_control().release_capacity(chunk.len());
+            reply.extend_from_slice(&chunk);
+        }
+        reply
+    });
+    assert!(reply.len() >= 5, "no reply to {method}");
+    reply[5..].to_vec()
+}
+
+/// The streaming URL for an exec in `ctr`: crictl dials its URLs at once, so the WebSocket
+/// tests ask the CRI for one themselves.
+fn exec_url(socket: &str, ctr: &str, cmd: &[&str], stdin: bool, tty: bool) -> String {
+    use prost::Message;
+    let request = podbag::cri::pb::ExecRequest {
+        container_id: ctr.to_string(),
+        cmd: cmd.iter().map(|c| c.to_string()).collect(),
+        tty,
+        stdin,
+        stdout: true,
+        stderr: !tty,
+    };
+    let reply = cri_call(socket, "RuntimeService/Exec", &request);
+    podbag::cri::pb::ExecResponse::decode(&reply[..])
+        .unwrap()
+        .url
+}
+
+/// A WebSocket client of the streaming server: the upgrade, masked frames out, the
+/// server's frames in. Binary protocols only: a message is its channel, then its data.
+struct Ws(std::net::TcpStream);
+
+impl Ws {
+    /// Upgrade at `url`, offering `protocols`; the response head must be a 101.
+    fn dial(url: &str, protocols: &[&str]) -> (Ws, String) {
+        use std::io::Read;
+        let (host, path) = url
+            .strip_prefix("http://")
+            .and_then(|u| u.split_once('/'))
+            .unwrap();
+        let mut conn = std::net::TcpStream::connect(host).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(30)))
+            .unwrap();
+        let mut request = format!(
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\n"
+        );
+        for p in protocols {
+            request.push_str(&format!("Sec-WebSocket-Protocol: {p}\r\n"));
+        }
+        request.push_str("\r\n");
+        conn.write_all(request.as_bytes()).unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && conn.read(&mut byte).unwrap() == 1 {
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8(head).unwrap();
+        assert!(head.starts_with("HTTP/1.1 101 "), "{head}");
+        assert!(
+            head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"),
+            "{head}"
+        );
+        (Ws(conn), head)
+    }
+
+    fn send(&mut self, opcode: u8, payload: &[u8]) {
+        let mask = [0x12, 0x34, 0x56, 0x78];
+        let mut frame = vec![0x80 | opcode];
+        match payload.len() {
+            n @ 0..=125 => frame.push(0x80 | n as u8),
+            n => {
+                frame.push(0x80 | 126);
+                frame.extend_from_slice(&(n as u16).to_be_bytes());
+            }
+        }
+        frame.extend_from_slice(&mask);
+        frame.extend(payload.iter().zip(mask.iter().cycle()).map(|(b, m)| b ^ m));
+        self.0.write_all(&frame).unwrap();
+    }
+
+    /// Data on a channel.
+    fn put(&mut self, channel: u8, data: &[u8]) {
+        let mut message = vec![channel];
+        message.extend_from_slice(data);
+        self.send(0x2, &message);
+    }
+
+    /// The server's next frame: its opcode and payload.
+    fn frame(&mut self) -> (u8, Vec<u8>) {
+        use std::io::Read;
+        let mut head = [0u8; 2];
+        self.0.read_exact(&mut head).unwrap();
+        assert_eq!(head[1] & 0x80, 0, "server frames are not masked");
+        let len = match head[1] {
+            126 => {
+                let mut b = [0u8; 2];
+                self.0.read_exact(&mut b).unwrap();
+                usize::from(u16::from_be_bytes(b))
+            }
+            127 => {
+                let mut b = [0u8; 8];
+                self.0.read_exact(&mut b).unwrap();
+                usize::try_from(u64::from_be_bytes(b)).unwrap()
+            }
+            n => usize::from(n),
+        };
+        let mut payload = vec![0u8; len];
+        self.0.read_exact(&mut payload).unwrap();
+        (head[0] & 0x0f, payload)
+    }
+
+    /// The messages (channel and data) until the server's close frame.
+    fn until_close(&mut self) -> Vec<(u8, Vec<u8>)> {
+        let mut got = Vec::new();
+        loop {
+            match self.frame() {
+                (0x8, _) => return got,
+                (0x2, message) => got.push((message[0], message[1..].to_vec())),
+                (opcode, _) => panic!("unexpected opcode {opcode}"),
+            }
+        }
+    }
+
+    /// Read until the data on `channel` holds `text`; that data.
+    fn read_until(&mut self, channel: u8, text: &str) -> String {
+        let mut seen = String::new();
+        while !seen.contains(text) {
+            let (opcode, message) = self.frame();
+            assert_eq!(opcode, 0x2, "closed before {text:?}; saw {seen:?}");
+            if message[0] == channel {
+                seen.push_str(&String::from_utf8_lossy(&message[1..]));
+            }
+        }
+        seen
+    }
+}
+
+/// The data the messages carry on `channel`.
+fn on_channel(messages: &[(u8, Vec<u8>)], channel: u8) -> String {
+    let data: Vec<u8> = messages
+        .iter()
+        .filter(|(c, _)| *c == channel)
+        .flat_map(|(_, d)| d.clone())
+        .collect();
+    String::from_utf8(data).unwrap()
+}
+
+/// Exec and attach over WebSocket: the API server passes on an upgrade it does not
+/// translate to SPDY (the conformance test "should support remote command execution over
+/// websockets" sends one), and the kubelet hands it to the streaming server as it is.
+#[test]
+fn crictl_execs_and_attaches_over_websocket() {
+    if !ready() {
+        return;
+    }
+    let setup = start();
+    let socket = setup.serve.socket.clone();
+    let (_pod, ctr) = run_container(
+        &setup,
+        "ws",
+        serde_json::json!({}),
+        &["sh", "-c", "exec sleep 300"],
+    )
+    .unwrap();
+    let url = |cmd: &[&str], stdin: bool, tty: bool| exec_url(&socket, &ctr, cmd, stdin, tty);
+
+    // The conformance test's flow: `channel.k8s.io`, binary frames; empty messages are
+    // skipped, and any other message must be stdout's.
+    let (mut ws, head) = Ws::dial(
+        &url(&["echo", "remote execution test"], false, false),
+        &["channel.k8s.io"],
+    );
+    assert!(
+        head.contains("Sec-WebSocket-Protocol: channel.k8s.io\r\n"),
+        "{head}"
+    );
+    let got = ws.until_close();
+    assert_eq!(on_channel(&got, 1), "remote execution test\n");
+    assert!(got.iter().all(|(c, d)| *c == 1 || d.is_empty()), "{got:?}");
+
+    // v4: stdout, stderr, and the status with the exit code.
+    let failing = ["sh", "-c", "echo out; echo err >&2; exit 3"];
+    let (mut ws, _) = Ws::dial(&url(&failing, false, false), &["v4.channel.k8s.io"]);
+    let got = ws.until_close();
+    assert_eq!(on_channel(&got, 1), "out\n");
+    assert_eq!(on_channel(&got, 2), "err\n");
+    let status: serde_json::Value = serde_json::from_str(&on_channel(&got, 3)).unwrap();
+    assert_eq!(status["status"], "Failure", "{status}");
+    assert_eq!(status["reason"], "NonZeroExitCode", "{status}");
+    assert_eq!(status["details"]["causes"][0]["message"], "3", "{status}");
+    // `channel.k8s.io`: the error as text.
+    let (mut ws, _) = Ws::dial(&url(&failing, false, false), &["channel.k8s.io"]);
+    let got = ws.until_close();
+    assert_eq!(on_channel(&got, 1), "out\n");
+    let error = on_channel(&got, 3);
+    assert!(
+        error.contains("exit code 3") && !error.starts_with('{'),
+        "{error}"
+    );
+
+    // Input: `cat` echoes it. Before v5, input ends with the connection.
+    let (mut ws, _) = Ws::dial(&url(&["cat"], true, false), &["v4.channel.k8s.io"]);
+    ws.put(0, b"echo me\n");
+    ws.read_until(1, "echo me\n");
+    ws.send(0x8, &1000u16.to_be_bytes());
+    assert_eq!(ws.frame().0, 0x8);
+    // v5 ends the input with [255, 0]: `cat` ends, and the status follows.
+    let (mut ws, _) = Ws::dial(&url(&["cat"], true, false), &["v5.channel.k8s.io"]);
+    ws.put(0, b"last\n");
+    ws.put(255, &[0]);
+    let got = ws.until_close();
+    assert_eq!(on_channel(&got, 1), "last\n");
+    assert_eq!(on_channel(&got, 3), r#"{"metadata":{},"status":"Success"}"#);
+
+    // A terminal takes its size from channel 4.
+    let sized = ["sh", "-c", "read line; stty size"];
+    let (mut ws, _) = Ws::dial(&url(&sized, true, true), &["v5.channel.k8s.io"]);
+    ws.put(4, br#"{"Width":100,"Height":40}"#);
+    std::thread::sleep(Duration::from_millis(500));
+    ws.put(0, b"go\r");
+    let got = ws.until_close();
+    assert!(on_channel(&got, 1).contains("40 100"), "{got:?}");
+    assert_eq!(on_channel(&got, 3), r#"{"metadata":{},"status":"Success"}"#);
+
+    // client-go's WebSocket client, through crictl.
+    let streamed = crictl(
+        &socket,
+        &[
+            "exec",
+            "--transport",
+            "websocket",
+            &ctr,
+            "sh",
+            "-c",
+            "echo out; exit 3",
+        ],
+    );
+    assert_eq!(stdout(&streamed), "out");
+    assert!(
+        stderr(&streamed).contains("command terminated with exit code 3"),
+        "{}",
+        stderr(&streamed)
+    );
+
+    // Attach to a terminal: v5's end of input ends the session, and the container runs on.
+    let (pod, pod_json) = pod_with(&setup, "wsa-1", |c| c["metadata"]["name"] = "wsa".into());
+    let term = ok(&create(
+        &setup,
+        &pod,
+        &pod_json,
+        serde_json::json!({
+            "metadata": {"name": "wsterm"},
+            "image": {"image": setup.image},
+            "command": ["sh"],
+            "stdin": true,
+            "tty": true,
+            "log_path": "wsterm/0.log"
+        }),
+    ));
+    ok(&crictl(&socket, &["start", &term]));
+    let request = podbag::cri::pb::AttachRequest {
+        container_id: term.clone(),
+        stdin: true,
+        tty: true,
+        stdout: true,
+        stderr: false,
+    };
+    let reply = cri_call(&socket, "RuntimeService/Attach", &request);
+    let attach = <podbag::cri::pb::AttachResponse as prost::Message>::decode(&reply[..])
+        .unwrap()
+        .url;
+    let (mut ws, _) = Ws::dial(&attach, &["v5.channel.k8s.io"]);
+    ws.put(0, b"echo attached-$((6*7))\r");
+    ws.read_until(1, "attached-42");
+    ws.put(255, &[0]);
+    ws.until_close();
+    std::thread::sleep(Duration::from_secs(1));
+    let inspect = ok(&crictl(&socket, &["inspect", &term]));
+    assert!(inspect.contains("CONTAINER_RUNNING"), "{inspect}");
+    drop(setup);
+}
+
 #[test]
 fn crictl_bidirectional_mounts_reach_the_host() {
     if !ready() {

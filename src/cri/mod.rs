@@ -27,11 +27,13 @@ pub mod runtime;
 pub mod server;
 #[cfg(target_os = "linux")]
 pub mod service;
+mod sha1;
 pub mod spdy;
 mod spdy_dict;
 pub mod stats;
 #[cfg(target_os = "linux")]
 pub mod streaming;
+pub mod websocket;
 
 #[cfg(test)]
 mod hpack_examples;

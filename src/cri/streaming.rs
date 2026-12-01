@@ -2,7 +2,9 @@
 //! this small HTTP server (127.0.0.1, a one-time token in the path, valid for a minute).
 //! The kubelet passes the client's upgraded connection on to it, and the streams run over
 //! SPDY: `v4.channel.k8s.io`/`v5.channel.k8s.io` for commands, `portforward.k8s.io` for
-//! ports.
+//! ports. Commands (exec and attach) are served over WebSocket too, with the
+//! `channel.k8s.io` protocols ([`websocket`]): the API server passes an upgrade it does not
+//! translate to SPDY on as it is.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -11,9 +13,11 @@ use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use super::spdy::{self, Writer};
+use super::websocket;
 use crate::containers::{ContainerHandle, ExecOptions};
 
 /// How long a URL stays valid.
@@ -23,6 +27,8 @@ const STREAMS_WAIT: Duration = Duration::from_secs(30);
 /// The protocols for commands, best first.
 const COMMAND_PROTOCOLS: [&str; 2] = ["v5.channel.k8s.io", "v4.channel.k8s.io"];
 const PORT_FORWARD_PROTOCOL: &str = "portforward.k8s.io";
+/// The WebSocket channels, by number, as the SPDY stream types.
+const CHANNELS: [&str; 5] = ["stdin", "stdout", "stderr", "error", "resize"];
 
 /// What a URL is for.
 #[derive(Debug, Clone)]
@@ -51,6 +57,16 @@ pub enum Request {
         sandbox: String,
         netns: Option<String>,
     },
+}
+
+impl Request {
+    /// The streams of a command; None for port forwarding.
+    fn io(&self) -> Option<Io> {
+        match self {
+            Request::Exec { io, .. } | Request::Attach { io, .. } => Some(*io),
+            Request::PortForward { .. } => None,
+        }
+    }
 }
 
 /// The streams a command uses.
@@ -132,92 +148,249 @@ impl Streaming {
             let _ = conn.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n");
             return;
         };
-        let header = |name: &str| -> Vec<String> {
-            headers
-                .iter()
-                .filter(|(k, _)| k.eq_ignore_ascii_case(name))
-                .flat_map(|(_, v)| v.split(',').map(|p| p.trim().to_string()))
-                .collect()
-        };
-        let spdy = header("upgrade")
+        let upgrade = values(&headers, "upgrade");
+        let upgrade_to = |p: &str| upgrade.iter().any(|u| u.eq_ignore_ascii_case(p));
+        if upgrade_to("websocket") {
+            serve_websocket(conn, request, &headers);
+        } else if upgrade_to("SPDY/3.1") {
+            serve_spdy(conn, request, &headers);
+        } else {
+            refuse(
+                &mut conn,
+                "400 Bad Request",
+                "only SPDY/3.1 and WebSocket upgrades served",
+            );
+        }
+    }
+}
+
+/// A header's values: from every line with its name, split at commas.
+fn values(headers: &[(String, String)], name: &str) -> Vec<String> {
+    headers
+        .iter()
+        .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+        .flat_map(|(_, v)| v.split(',').map(|p| p.trim().to_string()))
+        .collect()
+}
+
+/// Answer with an error status and a line of text.
+fn refuse(conn: &mut TcpStream, status: &str, why: &str) {
+    let reply = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n{why}\n",
+        why.len() + 1
+    );
+    let _ = conn.write_all(reply.as_bytes());
+}
+
+/// Serve a request over SPDY: the client opens a stream for each of its streams.
+fn serve_spdy(mut conn: TcpStream, request: Request, headers: &[(String, String)]) {
+    let offered = values(headers, "x-stream-protocol-version");
+    let protocol = match &request {
+        Request::PortForward { .. } => offered
             .iter()
-            .any(|u| u.eq_ignore_ascii_case("SPDY/3.1"));
-        if !spdy {
-            let _ = conn.write_all(
-                b"HTTP/1.1 400 Bad Request\r\nContent-Length: 30\r\n\r\nonly SPDY/3.1 upgrades served\n",
-            );
-            return;
+            .find(|p| p.as_str() == PORT_FORWARD_PROTOCOL)
+            .cloned(),
+        _ => offered
+            .iter()
+            .find(|p| COMMAND_PROTOCOLS.contains(&p.as_str()))
+            .cloned(),
+    };
+    let Some(protocol) = protocol else {
+        return refuse(&mut conn, "403 Forbidden", "no stream protocol in common");
+    };
+    let reply = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: SPDY/3.1\r\n\
+         X-Stream-Protocol-Version: {protocol}\r\n\r\n"
+    );
+    if conn.write_all(reply.as_bytes()).is_err() {
+        return;
+    }
+    let _ = conn.set_read_timeout(None);
+    let Ok(reader) = conn.try_clone() else {
+        return;
+    };
+    let Ok(out) = conn.try_clone() else {
+        return;
+    };
+    let writer = Arc::new(Writer::new(Box::new(out)));
+    let (tx, streams) = channel();
+    let session = Arc::clone(&writer);
+    let read_side = std::thread::spawn(move || spdy::serve(reader, session, tx));
+    match request {
+        Request::PortForward { sandbox, netns } => {
+            port_forward(&writer, &streams, &sandbox, netns.as_deref());
         }
-        let offered = header("x-stream-protocol-version");
-        let protocol = match &request {
-            Request::PortForward { .. } => offered
-                .iter()
-                .find(|p| p.as_str() == PORT_FORWARD_PROTOCOL)
-                .cloned(),
-            _ => offered
-                .iter()
-                .find(|p| COMMAND_PROTOCOLS.contains(&p.as_str()))
-                .cloned(),
-        };
-        let Some(protocol) = protocol else {
-            let _ = conn.write_all(
-                b"HTTP/1.1 403 Forbidden\r\nContent-Length: 30\r\n\r\nno stream protocol in common\n\n",
-            );
-            return;
-        };
-        let reply = format!(
-            "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: SPDY/3.1\r\n\
-             X-Stream-Protocol-Version: {protocol}\r\n\r\n"
+        request => {
+            let got = request
+                .io()
+                .and_then(|io| wait_for_streams(&streams, &expected(io)));
+            if let Some(got) = got {
+                let out: Arc<dyn Out> = writer.clone();
+                command(&out, got, request);
+            }
+        }
+    }
+    // Done: the client sees the streams end, then the connection.
+    let _ = writer.goaway(0);
+    hang_up(&conn, read_side);
+}
+
+/// Serve exec or attach over WebSocket: one channel for each stream, by number, all in the
+/// connection's messages.
+fn serve_websocket(mut conn: TcpStream, request: Request, headers: &[(String, String)]) {
+    let Some(io) = request.io() else {
+        return refuse(
+            &mut conn,
+            "400 Bad Request",
+            "port forwarding is served over SPDY only",
         );
-        if conn.write_all(reply.as_bytes()).is_err() {
-            return;
+    };
+    let Some(key) = values(headers, "sec-websocket-key").into_iter().next() else {
+        return refuse(&mut conn, "400 Bad Request", "no Sec-WebSocket-Key");
+    };
+    if !values(headers, "sec-websocket-version").contains(&"13".to_string()) {
+        return refuse(
+            &mut conn,
+            "400 Bad Request",
+            "only WebSocket version 13 served",
+        );
+    }
+    let Some(protocol) = websocket::choose(&values(headers, "sec-websocket-protocol")) else {
+        return refuse(&mut conn, "403 Forbidden", "no stream protocol in common");
+    };
+    let mut reply = format!(
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Accept: {}\r\n",
+        websocket::accept_key(&key)
+    );
+    // A client that names no protocol gets none named back.
+    if !protocol.name.is_empty() {
+        reply.push_str(&format!("Sec-WebSocket-Protocol: {}\r\n", protocol.name));
+    }
+    reply.push_str("\r\n");
+    if conn.write_all(reply.as_bytes()).is_err() {
+        return;
+    }
+    let _ = conn.set_read_timeout(None);
+    let Ok(reader) = conn.try_clone() else {
+        return;
+    };
+    let Ok(out) = conn.try_clone() else {
+        return;
+    };
+    let writer = Arc::new(websocket::Writer::new(Box::new(out), protocol));
+    let (inputs, got) = channels(io);
+    let session = Arc::clone(&writer);
+    let read_side = std::thread::spawn(move || websocket::serve(reader, session, inputs));
+    let out: Arc<dyn Out> = writer.clone();
+    // As Kubernetes does: an empty message on the first output channel tells the client
+    // that the streams are open.
+    if let Some(first) = ["stdout", "stderr", "error"]
+        .iter()
+        .find_map(|kind| got.get(*kind))
+    {
+        let _ = out.data(first.id, &[]);
+    }
+    command(&out, got, request);
+    // Done: the close frame, then the connection ends.
+    let _ = writer.close(&websocket::NORMAL_CLOSE);
+    hang_up(&conn, read_side);
+}
+
+/// End the connection, and wait for the thread that reads it.
+fn hang_up(conn: &TcpStream, read_side: JoinHandle<()>) {
+    let _ = conn.shutdown(Shutdown::Write);
+    let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = conn.shutdown(Shutdown::Read);
+    let _ = read_side.join();
+}
+
+/// The WebSocket channels a command uses: a sender for each, by number, for the session
+/// that reads the connection, and the streams, by type, for exec and attach.
+fn channels(io: Io) -> (websocket::Channels, HashMap<String, Channel>) {
+    let wanted = expected(io);
+    let mut got = HashMap::new();
+    let senders = CHANNELS
+        .iter()
+        .zip(0u32..)
+        .map(|(kind, id)| {
+            wanted.contains(kind).then(|| {
+                let (tx, data) = channel();
+                got.insert(kind.to_string(), Channel { id, data });
+                tx
+            })
+        })
+        .collect();
+    (senders, got)
+}
+
+/// Where a command's output and status go: SPDY streams, or WebSocket channels, by number.
+trait Out: Send + Sync {
+    fn data(&self, stream: u32, bytes: &[u8]) -> std::io::Result<()>;
+    /// The status a command ends with (see [`status`]), on the error stream.
+    fn report(&self, stream: u32, status: &str) -> std::io::Result<()>;
+    fn close(&self, stream: u32) -> std::io::Result<()>;
+}
+
+impl Out for Writer {
+    fn data(&self, stream: u32, bytes: &[u8]) -> std::io::Result<()> {
+        Writer::data(self, stream, bytes)
+    }
+
+    fn report(&self, stream: u32, status: &str) -> std::io::Result<()> {
+        Writer::data(self, stream, status.as_bytes())
+    }
+
+    fn close(&self, stream: u32) -> std::io::Result<()> {
+        Writer::close(self, stream)
+    }
+}
+
+impl Out for websocket::Writer {
+    fn data(&self, stream: u32, bytes: &[u8]) -> std::io::Result<()> {
+        websocket::Writer::data(self, channel_number(stream)?, bytes)
+    }
+
+    fn report(&self, stream: u32, status: &str) -> std::io::Result<()> {
+        websocket::Writer::status(self, channel_number(stream)?, status)
+    }
+
+    /// A channel stays open until the connection closes.
+    fn close(&self, _: u32) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+fn channel_number(stream: u32) -> std::io::Result<u8> {
+    u8::try_from(stream).map_err(|_| std::io::Error::other("no such WebSocket channel"))
+}
+
+/// One of the client's streams: where its output goes (`id`), and what the client sends
+/// on it, until it ends it (`None`).
+struct Channel {
+    id: u32,
+    data: Receiver<Option<Vec<u8>>>,
+}
+
+/// Exec or attach, with the client's streams.
+fn command(out: &Arc<dyn Out>, got: HashMap<String, Channel>, request: Request) {
+    match request {
+        Request::Exec { container, cmd, io } => exec(out, got, &container, &cmd, io),
+        Request::Attach {
+            container,
+            log,
+            io,
+            stdin,
+            stdin_once,
+            terminal,
+            stdin_open,
+        } => {
+            let input = stdin.map(|s| (s, stdin_once));
+            let terminal = terminal.then_some(stdin_open);
+            attach(out, got, &container, log.as_deref(), io, input, terminal);
         }
-        let _ = conn.set_read_timeout(None);
-        let Ok(reader) = conn.try_clone() else {
-            return;
-        };
-        let Ok(out) = conn.try_clone() else {
-            return;
-        };
-        let writer = Arc::new(Writer::new(Box::new(out)));
-        let (tx, streams) = channel();
-        let session = Arc::clone(&writer);
-        let read_side = std::thread::spawn(move || spdy::serve(reader, session, tx));
-        match request {
-            Request::Exec { container, cmd, io } => {
-                exec(&writer, &streams, &container, &cmd, io);
-            }
-            Request::Attach {
-                container,
-                log,
-                io,
-                stdin,
-                stdin_once,
-                terminal,
-                stdin_open,
-            } => {
-                let input = stdin.map(|s| (s, stdin_once));
-                let terminal = terminal.then_some(stdin_open);
-                attach(
-                    &writer,
-                    &streams,
-                    &container,
-                    log.as_deref(),
-                    io,
-                    input,
-                    terminal,
-                );
-            }
-            Request::PortForward { sandbox, netns } => {
-                port_forward(&writer, &streams, &sandbox, netns.as_deref());
-            }
-        }
-        // Done: the client sees the streams end, then the connection.
-        let _ = writer.goaway(0);
-        let _ = conn.shutdown(Shutdown::Write);
-        let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
-        let _ = conn.shutdown(Shutdown::Read);
-        let _ = read_side.join();
+        // Served by `port_forward`, over SPDY only.
+        Request::PortForward { .. } => {}
     }
 }
 
@@ -249,18 +422,24 @@ fn read_request(conn: &mut TcpStream) -> Option<(String, Vec<(String, String)>)>
     Some((path, headers))
 }
 
-/// The client's streams, by type, once every expected one is open.
+/// The client's SPDY streams, by type, once every expected one is open.
 fn wait_for_streams(
     streams: &Receiver<spdy::Stream>,
     expected: &[&str],
-) -> Option<HashMap<String, spdy::Stream>> {
+) -> Option<HashMap<String, Channel>> {
     let deadline = Instant::now() + STREAMS_WAIT;
-    let mut got: HashMap<String, spdy::Stream> = HashMap::new();
+    let mut got: HashMap<String, Channel> = HashMap::new();
     while !expected.iter().all(|e| got.contains_key(*e)) {
         let left = deadline.saturating_duration_since(Instant::now());
         let s = streams.recv_timeout(left).ok()?;
         let kind = s.header("streamtype").unwrap_or_default().to_string();
-        got.insert(kind, s);
+        got.insert(
+            kind,
+            Channel {
+                id: s.id,
+                data: s.data,
+            },
+        );
     }
     Some(got)
 }
@@ -342,7 +521,7 @@ fn feed(data: Receiver<Option<Vec<u8>>>, to: OwnedFd) -> std::thread::JoinHandle
 }
 
 /// Copy a pipe onto a stream until it ends.
-fn drain(from: OwnedFd, writer: Arc<Writer>, stream: u32) -> Receiver<()> {
+fn drain(from: OwnedFd, writer: Arc<dyn Out>, stream: u32) -> Receiver<()> {
     let (done, finished) = channel();
     std::thread::spawn(move || {
         let mut from = std::fs::File::from(from);
@@ -363,19 +542,16 @@ fn drain(from: OwnedFd, writer: Arc<Writer>, stream: u32) -> Receiver<()> {
 }
 
 fn exec(
-    writer: &Arc<Writer>,
-    streams: &Receiver<spdy::Stream>,
+    writer: &Arc<dyn Out>,
+    mut got: HashMap<String, Channel>,
     container: &str,
     cmd: &[String],
     io: Io,
 ) {
-    let Some(mut got) = wait_for_streams(streams, &expected(io)) else {
-        return;
-    };
     let error = got.remove("error").map(|s| s.id).unwrap_or(0);
     let ids: Vec<u32> = got.values().map(|s| s.id).collect();
     let code = run(writer, &mut got, container, cmd, io);
-    let _ = writer.data(error, status(code, cmd).as_bytes());
+    let _ = writer.report(error, &status(code, cmd));
     let _ = writer.close(error);
     for id in ids {
         let _ = writer.close(id);
@@ -384,8 +560,8 @@ fn exec(
 
 /// Run the command with the streams; its exit code.
 fn run(
-    writer: &Arc<Writer>,
-    got: &mut HashMap<String, spdy::Stream>,
+    writer: &Arc<dyn Out>,
+    got: &mut HashMap<String, Channel>,
     container: &str,
     cmd: &[String],
     io: Io,
@@ -465,17 +641,14 @@ fn resizer(data: Receiver<Option<Vec<u8>>>, to: OwnedFd) -> std::thread::JoinHan
 /// through it: see [`attach_terminal`]. One without: its output from now on (read from its
 /// log) and its input (through its input pipe).
 fn attach(
-    writer: &Arc<Writer>,
-    streams: &Receiver<spdy::Stream>,
+    writer: &Arc<dyn Out>,
+    mut got: HashMap<String, Channel>,
     container: &str,
     log: Option<&str>,
     io: Io,
     input: Option<(super::runtime::Stdin, bool)>,
     terminal: Option<bool>,
 ) {
-    let Some(mut got) = wait_for_streams(streams, &expected(io)) else {
-        return;
-    };
     if let Some(stdin_open) = terminal {
         return attach_terminal(writer, got, container, stdin_open);
     }
@@ -554,7 +727,7 @@ fn attach(
         }
     }
     if let Some(e) = error {
-        let _ = writer.data(e.id, status(Ok(0), &[]).as_bytes());
+        let _ = writer.report(e.id, &status(Ok(0), &[]));
         let _ = writer.close(e.id);
     }
     for s in got.values() {
@@ -571,16 +744,16 @@ const TERMINAL_QUEUE: usize = 1024;
 /// container's input stays open, even with `stdin_once`, as containerd does: a terminal
 /// has no end of input short of a hangup.
 fn attach_terminal(
-    writer: &Arc<Writer>,
-    mut got: HashMap<String, spdy::Stream>,
+    writer: &Arc<dyn Out>,
+    mut got: HashMap<String, Channel>,
     container: &str,
     stdin_open: bool,
 ) {
     use std::os::fd::{AsFd, AsRawFd};
     let error = got.remove("error");
-    let end = |got: &HashMap<String, spdy::Stream>, code: Result<i32, String>| {
+    let end = |got: &HashMap<String, Channel>, code: Result<i32, String>| {
         if let Some(e) = &error {
-            let _ = writer.data(e.id, status(code, &[]).as_bytes());
+            let _ = writer.report(e.id, &status(code, &[]));
             let _ = writer.close(e.id);
         }
         for s in got.values() {
@@ -907,6 +1080,174 @@ mod tests {
         assert!(write_input(w.as_fd(), b"y", &ended).is_err());
         assert!(started.elapsed() < Duration::from_millis(1500));
         ender.join().unwrap();
+    }
+
+    #[test]
+    fn websocket_channels_follow_the_request() {
+        let io = Io {
+            stdin: true,
+            stdout: true,
+            stderr: true,
+            tty: true,
+        };
+        let (senders, got) = channels(io);
+        let open: Vec<bool> = senders.iter().map(Option::is_some).collect();
+        assert_eq!(open, [true, true, false, true, true]);
+        let ids: Vec<(String, u32)> = CHANNELS
+            .iter()
+            .filter_map(|k| got.get(*k).map(|c| (k.to_string(), c.id)))
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                ("stdin".to_string(), 0),
+                ("stdout".to_string(), 1),
+                ("error".to_string(), 3),
+                ("resize".to_string(), 4)
+            ]
+        );
+    }
+
+    /// Upgrade to WebSocket at `url` offering `protocols`: the response head and the
+    /// connection.
+    fn dial(url: &str, protocols: &[&str]) -> (String, TcpStream) {
+        let rest = url.strip_prefix("http://").unwrap();
+        let (host, path) = rest.split_once('/').unwrap();
+        let mut conn = TcpStream::connect(host).unwrap();
+        conn.set_read_timeout(Some(Duration::from_secs(20)))
+            .unwrap();
+        let mut request = format!(
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\n\
+             Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\
+             Sec-WebSocket-Version: 13\r\n"
+        );
+        if !protocols.is_empty() {
+            request.push_str(&format!(
+                "Sec-WebSocket-Protocol: {}\r\n",
+                protocols.join(", ")
+            ));
+        }
+        request.push_str("\r\n");
+        conn.write_all(request.as_bytes()).unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") && conn.read(&mut byte).unwrap() == 1 {
+            head.push(byte[0]);
+        }
+        (String::from_utf8(head).unwrap(), conn)
+    }
+
+    /// The server's frames until it closes: opcode and payload.
+    fn frames(conn: &mut TcpStream) -> Vec<(u8, Vec<u8>)> {
+        let mut out = Vec::new();
+        loop {
+            let mut head = [0u8; 2];
+            conn.read_exact(&mut head).unwrap();
+            let len = match head[1] {
+                126 => {
+                    let mut b = [0u8; 2];
+                    conn.read_exact(&mut b).unwrap();
+                    usize::from(u16::from_be_bytes(b))
+                }
+                n => usize::from(n),
+            };
+            let mut payload = vec![0u8; len];
+            conn.read_exact(&mut payload).unwrap();
+            let opcode = head[0] & 0x0f;
+            out.push((opcode, payload));
+            if opcode == 0x8 {
+                return out;
+            }
+        }
+    }
+
+    fn server() -> Arc<Streaming> {
+        Streaming::start().unwrap()
+    }
+
+    fn exec_url(s: &Streaming) -> String {
+        s.url(Request::Exec {
+            container: "no-such-container-for-the-streaming-test".into(),
+            cmd: vec!["true".into()],
+            io: Io {
+                stdout: true,
+                stderr: true,
+                ..Default::default()
+            },
+        })
+        .unwrap()
+    }
+
+    /// An exec whose container is gone, over v4: the upgrade, the empty message that opens
+    /// the streams, the status on the error channel, the close.
+    #[test]
+    fn websocket_exec_ends_with_its_status() {
+        let s = server();
+        let (head, mut conn) = dial(&exec_url(&s), &["unknown", "v4.channel.k8s.io"]);
+        assert!(head.starts_with("HTTP/1.1 101 "), "{head}");
+        assert!(
+            head.contains("Sec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n"),
+            "{head}"
+        );
+        assert!(
+            head.contains("Sec-WebSocket-Protocol: v4.channel.k8s.io\r\n"),
+            "{head}"
+        );
+        let got = frames(&mut conn);
+        assert_eq!(got[0], (0x2, vec![1]));
+        assert_eq!(got[1].1[0], 3);
+        let status: serde_json::Value = serde_json::from_slice(&got[1].1[1..]).unwrap();
+        assert_eq!(status["status"], "Failure");
+        assert_eq!(status["reason"], "InternalError");
+        assert_eq!(got[2], (0x8, websocket::NORMAL_CLOSE.to_vec()));
+        assert_eq!(got.len(), 3);
+    }
+
+    /// The same over the first protocol (`channel.k8s.io`, or none named): the error as
+    /// text; over base64, text messages.
+    #[test]
+    fn older_websocket_protocols_send_the_error_as_text() {
+        let s = server();
+        for offered in [&["channel.k8s.io"][..], &[]] {
+            let (head, mut conn) = dial(&exec_url(&s), offered);
+            assert!(head.starts_with("HTTP/1.1 101 "), "{head}");
+            assert_eq!(
+                head.contains("Sec-WebSocket-Protocol"),
+                !offered.is_empty(),
+                "{head}"
+            );
+            let got = frames(&mut conn);
+            assert_eq!(got[0], (0x2, vec![1]));
+            assert_eq!(got[1].1[0], 3);
+            let text = String::from_utf8(got[1].1[1..].to_vec()).unwrap();
+            assert!(text.contains("no-such-container"), "{text}");
+            assert!(!text.starts_with('{'), "{text}");
+        }
+        let (_, mut conn) = dial(&exec_url(&s), &["v4.base64.channel.k8s.io"]);
+        let got = frames(&mut conn);
+        assert_eq!(got[0], (0x1, b"1".to_vec()));
+        assert_eq!(got[1].1[0], b'3');
+        let json = crate::base64::decode(std::str::from_utf8(&got[1].1[1..]).unwrap()).unwrap();
+        let status: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(status["reason"], "InternalError");
+    }
+
+    #[test]
+    fn websocket_upgrades_that_cannot_be_served_are_refused() {
+        let s = server();
+        let forward = s
+            .url(Request::PortForward {
+                sandbox: "p".into(),
+                netns: None,
+            })
+            .unwrap();
+        let (head, mut conn) = dial(&forward, &["v4.channel.k8s.io"]);
+        assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+        let mut body = String::new();
+        conn.read_to_string(&mut body).unwrap();
+        assert_eq!(body, "port forwarding is served over SPDY only\n");
+        let (head, _) = dial(&exec_url(&s), &["v9.channel.k8s.io"]);
+        assert!(head.starts_with("HTTP/1.1 403 "), "{head}");
     }
 
     #[test]
