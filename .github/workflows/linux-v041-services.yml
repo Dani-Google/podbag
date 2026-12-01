@@ -1,0 +1,45 @@
+name: Linux v0.4.1 live services
+on:
+  push:
+    branches: [qa/linux-v041-services]
+    paths: ['.github/workflows/linux-v041-services.yml', 'dev/qa/services/**']
+permissions:
+  contents: read
+jobs:
+  integration:
+    name: Published CLI with ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [routes, kubelet, registry, nfs]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install the published CLI
+        run: |
+          mkdir evidence
+          curl -fsSL --retry 3 https://github.com/SteelCrab/podbag/releases/download/v0.4.1/podbag-x86_64-linux -o "$RUNNER_TEMP/podbag"
+          echo "1d7c94f76fed5d4968ed6579f69ae2d4fc66fab132ad5974e8eb14c2bff92c1c  $RUNNER_TEMP/podbag" | sha256sum --check
+          sudo install -m 0755 "$RUNNER_TEMP/podbag" /usr/local/bin/podbag
+          podbag --version | tee evidence/version.txt
+          grep -Fx 'podbag 0.4.1' evidence/version.txt
+      - name: Exercise the service and compare outputs
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: bash "dev/qa/services/$SERVICE.sh" 2>&1 | tee evidence/checks.log
+        shell: bash
+      - name: Collect kubelet diagnostics
+        if: always() && matrix.service == 'kubelet'
+        run: |
+          sudo journalctl -k --no-pager -n 90 > evidence/kernel.log
+          for name in k3s-podbag podbag-cri; do
+            if sudo test -f "/var/log/$name.log"; then sudo tail -300 "/var/log/$name.log" > "evidence/$name.log"; fi
+          done
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: v041-linux-${{ matrix.service }}
+          path: evidence/
