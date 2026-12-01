@@ -410,6 +410,7 @@
   "detail.status": "상태",
   "detail.command": "명령",
   "detail.none": "없음",
+  "images.listCounts": "이미지 {images}개 · 참조 {refs}개",
   "detail.tags": "태그",
   "detail.compression": "압축",
   "detail.path": "경로",

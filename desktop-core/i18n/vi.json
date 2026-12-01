@@ -410,6 +410,7 @@
   "detail.status": "Trạng thái",
   "detail.command": "Lệnh",
   "detail.none": "Không có",
+  "images.listCounts": "Hình ảnh {images} · Tham chiếu {refs}",
   "detail.tags": "Thẻ",
   "detail.compression": "Nén",
   "detail.path": "Đường dẫn",

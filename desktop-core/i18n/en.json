@@ -410,6 +410,7 @@
   "detail.status": "Status",
   "detail.command": "Command",
   "detail.none": "None",
+  "images.listCounts": "Images {images} · References {refs}",
   "detail.tags": "Tags",
   "detail.compression": "Compression",
   "detail.path": "Path",

@@ -212,6 +212,29 @@ fn rename_keeps_tab_in_the_dialog_and_escape_closes_it() {
 }
 
 #[test]
+fn an_image_alias_opens_its_shared_image_from_the_filtered_list() {
+    let mut h = window_with(MockOptions {
+        scenario: Scenario::ImageTags,
+        ..Default::default()
+    });
+    h.click_id(shell::nav_id(Page::Images));
+    assert!(h.shows("kindest/node"));
+    assert!(h.shows("stable"));
+    let image = app(&h)
+        .lists
+        .images
+        .iter()
+        .find(|i| i.repo_tags.iter().any(|s| s == "nginx-site:stable"))
+        .unwrap();
+    let id = image.id.clone();
+    h.click_id(resources::search_id(Kind::Images));
+    type_text(&mut h, "nginx-site:stable");
+    assert_eq!(app(&h).tables[1].count(), 1);
+    h.click_id(row(Kind::Images, 0));
+    assert_eq!(app(&h).detail.as_ref().unwrap().id, id);
+}
+
+#[test]
 fn a_pull_runs_to_done() {
     let mut h = window();
     h.click_id(shell::nav_id(Page::Images));

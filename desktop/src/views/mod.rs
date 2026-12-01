@@ -8,6 +8,7 @@ pub mod detail;
 pub mod engine_config;
 pub mod extensions;
 pub mod image_analysis;
+pub(crate) mod image_tags;
 pub mod import;
 pub mod kubernetes;
 pub mod local_kubernetes;

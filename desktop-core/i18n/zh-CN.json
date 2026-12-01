@@ -410,6 +410,7 @@
   "detail.status": "状态",
   "detail.command": "命令",
   "detail.none": "无",
+  "images.listCounts": "镜像 {images} 个 · 引用 {refs} 个",
   "detail.tags": "标签",
   "detail.compression": "压缩",
   "detail.path": "路径",

@@ -50,7 +50,7 @@ pub use network_settings::NetworkSettings;
 /// The engine's types, as the API gives them.
 pub use podbag::client::{
     CompressionSizes, ContainerSummary, Features, ImageSummary, Kind, NetworkSummary, Port, Pruned,
-    PublishedPort, RESTART_POLICIES, RunSpec, SearchResult, VolumeMount, VolumeSummary,
+    PublishedPort, RESTART_POLICIES, RunSpec, SearchResult, VolumeMount, VolumeSummary, split_tag,
 };
 pub use podbag::config::{DnsFilter, Document as ConfigDocument, Edit as ConfigEdit};
 pub use podbag::dashboard::cli::{EngineConfigRequest, VmStorageEdit};

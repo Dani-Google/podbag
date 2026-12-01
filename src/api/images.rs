@@ -521,7 +521,10 @@ fn repo_names(names: &[String], digest: &str) -> (Vec<String>, Vec<String>) {
         .collect();
     let mut digests: Vec<String> = names
         .iter()
-        .map(|n| format!("{}@{digest}", docker_repo(n)))
+        .map(|n| {
+            let pinned = n.split_once('@').map_or(digest, |(_, pinned)| pinned);
+            format!("{}@{pinned}", docker_repo(n))
+        })
         .collect();
     digests.sort();
     digests.dedup();
@@ -925,6 +928,10 @@ mod tests {
         let (tags, digests) = repo_names(&names, DIGEST);
         assert_eq!(tags, vec!["alpine:3.22", "alpine:latest"]);
         assert_eq!(digests, vec![format!("alpine@{DIGEST}")]);
+        let pinned = format!("docker.io/kindest/node@{DIGEST}");
+        let (tags, digests) = repo_names(&[pinned], "sha256:local-image-id");
+        assert!(tags.is_empty());
+        assert_eq!(digests, [format!("kindest/node@{DIGEST}")]);
     }
 
     #[test]

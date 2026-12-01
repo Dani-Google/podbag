@@ -106,6 +106,7 @@ impl Lists {
                 lower(
                     i.repo_tags
                         .iter()
+                        .chain(&i.repo_digests)
                         .map(String::as_str)
                         .chain([i.id.as_str()])
                         .collect(),

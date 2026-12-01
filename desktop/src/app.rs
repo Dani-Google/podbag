@@ -292,6 +292,7 @@ pub struct Desktop {
     pub busy: HashSet<String>,
     pub search: [TextInput; 4],
     pub tables: [VirtualList; 4],
+    pub(crate) image_rows: views::image_tags::ImageRows,
     pub logs: LogView,
     pub logs_generation: u64,
     pub logs_error: Option<String>,
@@ -405,7 +406,13 @@ impl Desktop {
             features_asked: false,
             busy: HashSet::new(),
             search: std::array::from_fn(|i| input(Id::of(("search", i)), &placeholder)),
-            tables: std::array::from_fn(|i| VirtualList::new(if i == 0 { 58. } else { 44. }, 40.)),
+            tables: [
+                VirtualList::new(58., 40.),
+                VirtualList::variable(44., 40.),
+                VirtualList::new(44., 40.),
+                VirtualList::new(44., 40.),
+            ],
+            image_rows: Default::default(),
             logs: LogView::default(),
             logs_generation: 0,
             logs_error: None,
@@ -646,6 +653,7 @@ impl Desktop {
         take!(volumes, volumes, 2);
         take!(networks, networks, 3);
         l.index();
+        self.image_rows = Default::default();
         self.loaded = ok;
         if !ok && let Some(e) = &mut self.engine {
             e.reachable = false;

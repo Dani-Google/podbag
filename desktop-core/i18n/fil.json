@@ -410,6 +410,7 @@
   "detail.status": "Status",
   "detail.command": "Utos",
   "detail.none": "Wala",
+  "images.listCounts": "Mga image {images} · Mga reference {refs}",
   "detail.tags": "Mga tag",
   "detail.compression": "Compression",
   "detail.path": "Path",

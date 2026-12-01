@@ -410,6 +410,7 @@
   "detail.status": "状態",
   "detail.command": "コマンド",
   "detail.none": "なし",
+  "images.listCounts": "イメージ {images} 件 · 参照 {refs} 件",
   "detail.tags": "タグ",
   "detail.compression": "圧縮",
   "detail.path": "パス",

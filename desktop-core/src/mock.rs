@@ -83,6 +83,8 @@ pub enum Scenario {
     /// podbag on macOS, the VM running, sample data.
     #[default]
     Default,
+    /// Repository aliases, version tags and a digest-only image.
+    ImageTags,
     /// No containers and no volumes.
     Empty,
     /// The VM is stopped.
@@ -97,6 +99,7 @@ impl Scenario {
     pub fn parse(s: &str) -> Option<Scenario> {
         Some(match s {
             "default" | "" => Scenario::Default,
+            "image-tags" => Scenario::ImageTags,
             "empty" => Scenario::Empty,
             "vm" => Scenario::VmStopped,
             "offline" => Scenario::Offline,
@@ -480,6 +483,7 @@ fn sample_images(now: i64) -> Vec<ImageSummary> {
     let i = |id: &str, tag: &str, days: i64, size: i64, containers: i64| ImageSummary {
         id: id.into(),
         repo_tags: vec![tag.into()],
+        repo_digests: Vec::new(),
         created: now - 86400 * days,
         size,
         containers,
@@ -838,9 +842,20 @@ impl Mock {
             volumes.clear();
         }
         let engine = engine_info(scenario, opts.platform, "");
+        let mut images = sample_images(now);
+        if scenario == Scenario::ImageTags {
+            images[0]
+                .repo_tags
+                .extend(["nginx-site:1".into(), "nginx-site:stable".into()]);
+            images.push(ImageSummary {
+                id: "sha256:6a3345f517a7".into(),
+                repo_digests: vec!["kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5".into()],
+                created: now - 43200, size: 926_500_000, ..ImageSummary::default()
+            });
+        }
         let state = State {
             containers,
-            images: sample_images(now),
+            images,
             volumes,
             networks: sample_networks(),
             kube: sample_kube(),
@@ -1350,6 +1365,7 @@ impl Api for Mock {
             s.images.push(ImageSummary {
                 id: format!("sha256:4e3d2c1b{n:08x}"),
                 repo_tags: vec![tag.clone()],
+                repo_digests: Vec::new(),
                 created: self.now,
                 size: 9_000_000,
                 containers: 0,
@@ -1508,6 +1524,7 @@ impl Api for Mock {
                 s.images.push(ImageSummary {
                     id: format!("sha256:{:016x}", 0x4c0f_fee0_0000_0000u64 + n),
                     repo_tags: vec![tag],
+                    repo_digests: Vec::new(),
                     created: self.now - 86400,
                     size: 31_400_000,
                     containers: 0,

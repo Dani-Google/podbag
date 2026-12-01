@@ -410,6 +410,7 @@
   "detail.status": "Состояние",
   "detail.command": "Команда",
   "detail.none": "Нет",
+  "images.listCounts": "Образы {images} · Ссылки {refs}",
   "detail.tags": "Теги",
   "detail.compression": "Сжатие",
   "detail.path": "Путь",

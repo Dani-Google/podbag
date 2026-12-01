@@ -292,7 +292,7 @@ const SHOTS: &[Shot] = &[
     },
     Shot {
         name: "images",
-        scenario: Scenario::Default,
+        scenario: Scenario::ImageTags,
         commands: &["nav images"],
     },
     Shot {
