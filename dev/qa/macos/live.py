@@ -112,6 +112,8 @@ class Desktop:
             for block in self.blocks():
                 seen = block['text'].strip().casefold()
                 match = seen == text.casefold() if exact else text.casefold() in seen
+                if left and exact:
+                    match = match or seen.endswith(' ' + text.casefold())
                 if match and (left is None or (block['x'] < 0.21) == left):
                     return block
         block = until(target, 18)
@@ -156,12 +158,22 @@ def gui_cases(desktop):
         record('gui-native-input', 'native CoreGraphics mouse and key input', 'Accessibility permission to post input', inaccessible)
         return
 
-    if 'Star podbag on GitHub?' in desktop.words():
-        def skip():
-            desktop.click('Skip')
-            view = until(lambda: output if 'Star podbag on GitHub?' not in (output := desktop.words()) else None)
-            return dict(text=view, screenshot=desktop.snapshot('desktop-first-launch-dismissed').name)
-        record('gui-first-launch-skip','click Skip in the first launch dialog','the dialog closes',skip)
+    def dismiss(title, button):
+        desktop.click(button)
+        view = until(lambda: output if title not in (output := desktop.words()) else None)
+        return dict(text=view, screenshot=desktop.snapshot('dismissed-' + button.replace(' ', '-')).name)
+
+    for _ in range(3):
+        visible = desktop.words()
+        prompt = next(((title, button) for title, button in
+                       [('Star podbag on GitHub?', 'Skip'), ('Save disk space', 'Not now')]
+                       if title in visible), None)
+        if not prompt:
+            break
+        title, button = prompt
+        if not record('gui-dismiss-' + button.replace(' ', '-'), 'click ' + button,
+                      title + ' closes', lambda: dismiss(title, button)):
+            return
 
     def settings():
         desktop.key(43, 1 << 20)  # Command+comma
@@ -342,7 +354,32 @@ def registry_proxy():
 
 def cli_vm():
     record('cli-vm-status-before','vm status --json','stopped, no VM wake',lambda: json.loads(cli('vm','status','--json')))
-    if not record('cli-vm-start','vm start; run --rm image uname -m','x86_64 from a real container',lambda: (cli('vm','start',timeout=200),eq(cli('run','--rm',IMAGE,'uname','-m',timeout=180),'x86_64'))):
+    def start_vm():
+        cli('vm','start',timeout=200)
+        return eq(json.loads(cli('vm','status','--json'))['state'],'running')
+
+    if not record('cli-vm-start','vm start; vm status --json','running',start_vm):
+        return
+    def seed(image):
+        digest = run('crane','digest','--platform','linux/amd64' if ARCH=='x86_64' else 'linux/arm64',image,timeout=100).stdout.strip()
+        assert digest.startswith('sha256:'),digest
+        rootfs = ROOT / 'packaged' / (image.split('/')[-1].split(':')[0] + '-rootfs.tar')
+        run('crane','export',image.rsplit(':',1)[0]+'@'+digest,rootfs,timeout=160)
+        output = cli('image','import',rootfs,image,timeout=130)
+        return dict(source=image,digest=digest,cli=output)
+
+    for image in [IMAGE,WEB_IMAGE]:
+        if not record('cli-registry-pull-'+image.split('/')[-1].split(':')[0],
+                      'podbag pull '+image,'VM downloads the image from the registry',
+                      lambda image=image: cli('pull',image,timeout=160)):
+            record('cli-import-fixture-'+image.split('/')[-1].split(':')[0],
+                   'download the verified image from the macOS host and import its rootfs',
+                   'independent container checks can use the imported filesystem',
+                   lambda image=image: seed(image))
+    run(BIN,'run','--rm','--network','host',IMAGE,'sh','-c',
+        'cat /etc/resolv.conf; ip -4 route; timeout 5 nslookup mirror.gcr.io',code=None,timeout=30)
+    if not record('cli-vm-architecture','run --rm image uname -m',ARCH,
+                  lambda: eq(cli('run','--rm',IMAGE,'uname','-m',timeout=120),ARCH)):
         return
     record('cli-input-output','run --rm -i image cat','exact stdin bytes echoed',lambda: eq(cli('run','--rm','-i',IMAGE,'cat',stdin='podbag-mac-stdin\n'),'podbag-mac-stdin'))
     record('cli-environment','run with environment and working directory','mac-value|/tmp',lambda: eq(image_env(),'mac-value|/tmp'))

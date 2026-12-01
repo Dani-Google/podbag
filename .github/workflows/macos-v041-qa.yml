@@ -11,15 +11,16 @@ permissions:
 
 jobs:
   packaged:
-    name: ${{ matrix.arch }} packaged GUI TUI CLI
+    name: ${{ matrix.runner }} packaged GUI TUI CLI
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 42
+    timeout-minutes: 54
     strategy:
       fail-fast: false
       matrix:
         include:
           - {arch: aarch64, runner: macos-26, vm: '0'}
           - {arch: x86_64, runner: macos-26-intel, vm: '1'}
+          - {arch: x86_64, runner: macos-15-intel, vm: '1'}
     env:
       QA_ARTIFACTS: ${{ github.workspace }}/macos-qa-evidence
       QA_ARCH: ${{ matrix.arch }}
@@ -61,6 +62,10 @@ jobs:
           sw_vers
           stat -f '%Su' /dev/console
           command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          if [ "$QA_VM" = 1 ]; then
+            command -v crane >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install crane
+            dscacheutil -q host -a name mirror.gcr.io > "$QA_ARTIFACTS/host-dns.txt"
+          fi
           xcrun swiftc dev/qa/macos/window.swift -o packaged/window
       - name: Compare native inputs and outputs
         run: python3 -u dev/qa/macos/live.py
@@ -71,7 +76,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: macos-qa-${{ matrix.arch }}
+          name: macos-qa-${{ matrix.runner }}
           path: macos-qa-evidence
           if-no-files-found: warn
           retention-days: 14
