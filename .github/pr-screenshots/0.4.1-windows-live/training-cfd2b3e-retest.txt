@@ -1,0 +1,34 @@
+Podbag Training verification at cfd2b3e9c230872ab3130ad558d4fedf209be6ea
+Linux worker output
+sha256:c1a520ceb426a2eca58c842c19d7de6c57bd42b0bc5003bb3cd83ccce2f81221
+TRAINING-WORKSPACE-REAL-OUTPUT
+BEFORE_MOUNTS=1
+WORKER_EXIT=0 WORKSPACE_EXISTS=False
+
+Windows x64 / WSL2 volume-persistence course
+{"id":"tui-fixed-training-cli-volume-persistence-01-pull","input":"podbag pull docker.io/library/busybox:1.37.0","status":"PASS_REAL","index":1}
+{"id":"tui-fixed-training-cli-volume-persistence-02-create","input":"podbag volume create training-data","status":"PASS_REAL","index":2}
+{"id":"tui-fixed-training-cli-volume-persistence-03-write","input":"podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf \"%s\\n\" \"hello from app-a\" > /data/note.txt'","status":"PASS_REAL","index":3}
+{"id":"tui-fixed-training-cli-volume-persistence-04-removeWriter","input":"podbag rm app-a","status":"PASS_REAL","index":4}
+{"id":"tui-fixed-training-cli-volume-persistence-05-read","input":"podbag run --name app-b --network none -v training-data:/data:ro docker.io/library/busybox:1.37.0 cat /data/note.txt","status":"PASS_REAL","index":5}
+{"id":"tui-fixed-training-cli-volume-persistence-06-removeReader","input":"podbag rm app-b","status":"PASS_REAL","index":6}
+{"id":"tui-fixed-training-cli-volume-persistence-07-inspect","input":"podbag volume inspect training-data","status":"PASS_REAL","index":7}
+{"id":"tui-fixed-training-cli-volume-persistence-08-delete","input":"podbag volume rm training-data","status":"PASS_REAL","index":8}
+{"id":"tui-fixed-training-cli-volume-persistence-09-checkVolumes","input":"podbag volume ls","status":"PASS_REAL","index":9}
+{"id":"tui-fixed-training-cli-volume-persistence-10-finish","input":"exit","status":"PASS_REAL","active_pointer_removed":true}
+{"id":"tui-fixed-training-tui-volume-persistence-01-pull","input":{"action":"pull","name":"docker.io/library/busybox:1.37.0"},"status":"PASS_REAL","index":1}
+{"id":"tui-fixed-training-tui-volume-persistence-02-create","input":{"action":"create-volume","name":"training-data"},"status":"PASS_REAL","index":2}
+{"id":"tui-fixed-training-tui-volume-persistence-03-write","input":"podbag run --name app-a --network none -v training-data:/data docker.io/library/busybox:1.37.0 sh -c 'printf \"%s\\n\" \"hello from app-a\" > /data/note.txt'","status":"PASS_REAL","index":3}
+{"id":"tui-fixed-training-tui-volume-persistence-04-removeWriter","input":{"action":"remove","name":"app-a"},"status":"PASS_REAL","index":4}
+{"id":"tui-fixed-training-tui-volume-persistence-05-read","input":"podbag run --name app-b --network none -v training-data:/data:ro docker.io/library/busybox:1.37.0 cat /data/note.txt","status":"PASS_REAL","index":5}
+{"id":"tui-fixed-training-tui-volume-persistence-06-removeReader","input":{"action":"remove","name":"app-b"},"status":"PASS_REAL","index":6}
+{"id":"tui-fixed-training-tui-volume-persistence-07-inspect","input":{"action":"inspect","name":"training-data"},"status":"PASS_REAL","index":7}
+{"id":"tui-fixed-training-tui-volume-persistence-08-delete","input":{"action":"remove-volume","name":"training-data"},"status":"PASS_REAL","index":8}
+{"id":"tui-fixed-training-tui-volume-persistence-09-checkVolumes","input":"podbag volume ls","status":"PASS_REAL","index":9}
+{"id":"tui-fixed-training-tui-volume-persistence-10-finish","input":"exit","status":"PASS_REAL","active_pointer_removed":true}
+
+Windows CLI completion
+Lab complete. Practice resources removed.
+
+Windows TUI completion
+Lab complete. Practice resources removed.
