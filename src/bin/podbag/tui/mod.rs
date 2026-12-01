@@ -6,6 +6,7 @@
 mod app;
 mod dashboard;
 mod dialog;
+mod local_kubernetes;
 mod mouse;
 mod preferences;
 mod pull;

@@ -35,7 +35,7 @@ struct Record {
     ready: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalCluster {
     pub context: String,
@@ -71,6 +71,33 @@ pub(super) fn kubeconfig() -> Option<PathBuf> {
 
 pub fn status() -> Result<Option<LocalCluster>, String> {
     Ok(read(&directory()?)?.map(LocalCluster::from))
+}
+
+pub enum LocalAction {
+    Create {
+        version: Option<String>,
+        nodes: u8,
+        managed_vm: bool,
+    },
+    Reset(String),
+    Remove(String),
+}
+
+pub fn change(action: LocalAction) -> Result<Option<LocalCluster>, String> {
+    match action {
+        LocalAction::Create {
+            version,
+            nodes,
+            managed_vm: true,
+        } => create_on_vm(version, nodes).map(Some),
+        LocalAction::Create {
+            version,
+            nodes,
+            managed_vm: false,
+        } => create(version, nodes).map(Some),
+        LocalAction::Reset(context) => reset_context(&context).map(Some),
+        LocalAction::Remove(context) => remove_context(&context).map(|()| None),
+    }
 }
 
 pub fn create(version: Option<String>, nodes: u8) -> Result<LocalCluster, String> {
@@ -524,7 +551,9 @@ fn docker_command(program: impl AsRef<std::ffi::OsStr>, host: &str) -> Result<Co
 }
 
 fn kind(host: &str) -> Result<Command, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = std::env::current_exe()
+        .and_then(fs::canonicalize)
+        .map_err(|e| e.to_string())?;
     let bundled = exe.with_file_name(format!("podbag-kind{}", std::env::consts::EXE_SUFFIX));
     let program = if bundled.is_file() {
         bundled.as_os_str()
@@ -1159,6 +1188,7 @@ mod tests {
         assert_eq!(
             kind.get_program(),
             std::env::current_exe()
+                .and_then(fs::canonicalize)
                 .unwrap()
                 .with_file_name("podbag-kind")
                 .as_os_str()

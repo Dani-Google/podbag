@@ -54,7 +54,7 @@ pub fn page(
     page: Page,
 ) -> Result<Change> {
     match page {
-        Page::Kubernetes => resources::cluster(ui, false)?,
+        Page::Kubernetes => super::local_kubernetes::open(ui)?,
         Page::Migration => {
             if ui.menu("migration.title", &["settings.engine", "nav.kubernetes"])? == 0 {
                 resources::migrate_engine(ui, exe)?

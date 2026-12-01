@@ -177,3 +177,47 @@ fn closing_the_installer_leaves_setup_available_without_querying_the_current_clu
     assert!(!calls.of("kube_list").is_empty());
     assert!(app(&w).kube.contexts.iter().any(|c| c == "staging"));
 }
+
+#[test]
+fn desktop_observes_terminal_changes_and_releases_a_removed_managed_context() {
+    use podbag_desktop_core::kubernetes::LocalAction;
+    let (backend, events) = Backend::mock(
+        MockOptions {
+            platform: Some("macos"),
+            instant: true,
+            ..Default::default()
+        },
+        || {},
+    );
+    let mut w = Harness::new(
+        UiView::new(Desktop::new(backend.clone(), events, Options::inline())),
+        1200.,
+        1000.,
+    );
+    let cluster = backend
+        .local_kube_change(LocalAction::Create {
+            version: None,
+            nodes: 1,
+            managed_vm: true,
+        })
+        .unwrap()
+        .unwrap();
+    w.view_mut().app.go(Page::Kubernetes);
+    settle(&mut w);
+    assert_eq!(
+        app(&w).kube.context.as_deref(),
+        Some(cluster.context.as_str())
+    );
+    w.view_mut()
+        .app
+        .set_kube_context(Some(cluster.context.clone()));
+    backend
+        .local_kube_change(LocalAction::Remove(cluster.context.clone()))
+        .unwrap();
+    local::open_installer(&mut w.view_mut().app);
+    settle(&mut w);
+    assert!(app(&w).local_kube.cluster().is_none());
+    assert!(app(&w).kube.context.is_none());
+    assert!(!app(&w).kube.contexts.contains(&cluster.context));
+    assert!(w.hitbox(local::CREATE).is_some());
+}

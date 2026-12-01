@@ -1149,6 +1149,7 @@ impl Desktop {
         if page == Page::Kubernetes {
             self.kube_expanded = true;
             if fresh {
+                views::local_kubernetes::refresh(self);
                 self.kube.search.set_content("");
                 self.kube_reload();
             }
@@ -1166,6 +1167,7 @@ impl Desktop {
         self.kube_expanded = true;
         if self.page != Page::Kubernetes {
             self.page = Page::Kubernetes;
+            views::local_kubernetes::refresh(self);
             self.kube.search.set_content("");
             self.kube_reload();
         } else if changed {

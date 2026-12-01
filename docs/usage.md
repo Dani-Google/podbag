@@ -1270,6 +1270,25 @@ podbag migrate --from context:staging --to podbag container web
 
 #### Kubernetes commands
 
+Manage the same local cluster from the CLI, the TUI or Desktop. On macOS, creation
+uses the Podbag VM by default. Use `--engine current` to select the local engine from
+your Docker configuration. Linux and Windows use that engine by default. Desktop
+packages supply Kind beside the executable. A standalone CLI needs `kind` on its PATH.
+See [Local development cluster](#local-development-cluster) for prerequisites.
+
+```sh
+podbag kube status                      # JSON object, or null if no local cluster exists
+podbag kube create --nodes 2            # One control plane and one worker
+podbag kube create --help               # Engine and Kubernetes version options
+```
+
+`podbag kube reset` recreates the managed cluster with its saved settings.
+`podbag kube delete` removes it. Both commands erase its workloads and data.
+Pass `--context <managed-context>` to either command to require the exact context
+reported by `status`. In `podbag tui`, press **F6** and choose **Install local Kubernetes**
+or **Manage local cluster**. The TUI asks for confirmation before resetting or removing it.
+Choose **Kubernetes resources** to browse any configured cluster.
+
 - Install `kubectl` on the host.
 - `--context` selects a kubeconfig context.
 - The context's default namespace applies. `--namespace` selects another one. `-A`

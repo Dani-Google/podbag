@@ -3,6 +3,7 @@ use clap::{Subcommand, ValueEnum};
 use podbag::dashboard::{
     cluster_migration::{self, Scope},
     kubernetes::{self, Resource},
+    local_kubernetes::{self as local, LocalAction},
 };
 
 #[derive(clap::Args)]
@@ -48,8 +49,56 @@ struct Selection {
     namespace: Option<String>,
 }
 
+#[derive(Clone, Copy, Default, ValueEnum)]
+enum Engine {
+    /// The Podbag-managed virtual machine on macOS
+    #[cfg(target_os = "macos")]
+    #[default]
+    PodbagVm,
+    /// The local engine selected by the Docker CLI
+    #[cfg_attr(not(target_os = "macos"), default)]
+    Current,
+}
+
+#[derive(clap::Args)]
+struct Owned {
+    /// Only operate if the managed cluster still has this context
+    #[arg(long)]
+    context: Option<String>,
+}
+
+impl Owned {
+    fn context(self) -> Result<String> {
+        match self.context {
+            Some(context) => Ok(context),
+            None => Ok(local::status()?
+                .ok_or("Podbag has no local cluster to manage")?
+                .context),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Cmd {
+    /// Print the local Podbag cluster as JSON, or null if none exists
+    Status,
+    /// Create a local Kind cluster and print its status as JSON
+    Create {
+        /// Kubernetes release tag, for example v1.35.0. Defaults to Kind's version
+        #[arg(long, visible_alias = "version")]
+        kubernetes_version: Option<String>,
+        /// Total number of nodes, including one control plane
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u8).range(1..))]
+        nodes: u8,
+        /// Engine for this cluster. The default on macOS is podbag-vm
+        #[arg(long, value_enum, default_value_t = Engine::default())]
+        engine: Engine,
+    },
+    /// Recreate the managed cluster with its saved settings, erasing workloads and data
+    Reset(Owned),
+    /// Delete the managed cluster, its workloads, data and private kubeconfig
+    #[command(visible_alias = "remove")]
+    Delete(Owned),
     /// List kubeconfig contexts as JSON
     Contexts,
     /// Count each resource type as JSON. Routes are counted only on OpenShift
@@ -99,6 +148,22 @@ enum Cmd {
 
 pub fn run(args: Args) -> Result {
     match args.cmd {
+        Cmd::Status => json(local::status()?),
+        Cmd::Create {
+            kubernetes_version,
+            nodes,
+            engine,
+        } => json(local::change(LocalAction::Create {
+            version: kubernetes_version,
+            nodes,
+            managed_vm: match engine {
+                #[cfg(target_os = "macos")]
+                Engine::PodbagVm => true,
+                Engine::Current => false,
+            },
+        })?),
+        Cmd::Reset(owned) => json(local::change(LocalAction::Reset(owned.context()?))?),
+        Cmd::Delete(owned) => json(local::change(LocalAction::Remove(owned.context()?))?),
         Cmd::Contexts => json(kubernetes::kube_contexts()?),
         Cmd::Counts {
             context,
@@ -171,6 +236,49 @@ mod tests {
             .unwrap()
             .args
             .cmd
+    }
+
+    #[test]
+    fn create_accepts_only_supported_node_counts_and_preserves_the_default_engine() {
+        let Cmd::Create {
+            kubernetes_version,
+            nodes,
+            engine,
+        } = parse(&["create"])
+        else {
+            panic!()
+        };
+        assert_eq!(nodes, 1);
+        assert_eq!(kubernetes_version, None);
+        assert_eq!(
+            matches!(engine, Engine::Current),
+            !cfg!(target_os = "macos")
+        );
+        for count in ["0", "256", "-1"] {
+            assert!(Cli::try_parse_from(["kube", "create", "--nodes", count]).is_err());
+        }
+        let Cmd::Create {
+            nodes,
+            kubernetes_version,
+            engine: Engine::Current,
+        } = parse(&[
+            "create",
+            "--nodes",
+            "255",
+            "--engine",
+            "current",
+            "--kubernetes-version",
+            "v1.35.0",
+        ])
+        else {
+            panic!()
+        };
+        assert_eq!(nodes, 255);
+        assert_eq!(kubernetes_version.as_deref(), Some("v1.35.0"));
+        let Cmd::Delete(owned) = parse(&["remove", "--context", "kind-example"]) else {
+            panic!()
+        };
+        assert_eq!(owned.context.as_deref(), Some("kind-example"));
     }
 
     #[test]

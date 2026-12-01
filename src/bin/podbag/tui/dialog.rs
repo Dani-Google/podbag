@@ -12,7 +12,7 @@ use std::{
     collections::BTreeSet,
     io::{self, Write},
     sync::mpsc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub enum Error {
@@ -349,6 +349,24 @@ impl Screen<'_> {
         title: &str,
         task: impl FnOnce(&dyn Fn(&str)) -> std::result::Result<T, String> + Send,
     ) -> Result<T> {
+        self.run_work(title, false, task)
+    }
+
+    pub fn timed_work<T: Send>(
+        &mut self,
+        title: &str,
+        task: impl FnOnce() -> std::result::Result<T, String> + Send,
+    ) -> Result<T> {
+        self.run_work(title, true, |_| task())
+    }
+
+    fn run_work<T: Send>(
+        &mut self,
+        title: &str,
+        timed: bool,
+        task: impl FnOnce(&dyn Fn(&str)) -> std::result::Result<T, String> + Send,
+    ) -> Result<T> {
+        let started = Instant::now();
         std::thread::scope(|scope| {
             let (tx, rx) = mpsc::channel();
             let job = scope.spawn(move || {
@@ -358,6 +376,13 @@ impl Screen<'_> {
             });
             let mut phase = String::new();
             loop {
+                if timed {
+                    let elapsed = started.elapsed();
+                    let frame = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+                        [(elapsed.as_millis() / 100 % 10) as usize];
+                    let seconds = elapsed.as_secs();
+                    phase = format!("{frame}  {title}   {}:{:02}", seconds / 60, seconds % 60);
+                }
                 self.terminal.draw(|f| {
                     f.render_widget(
                         Paragraph::new(phase.as_str())

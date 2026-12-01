@@ -230,6 +230,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         IconKind::Plain,
         true,
     ) {
+        super::local_kubernetes::refresh(d);
         d.kube_reload();
     }
     // The resource tabs and the all-namespaces toggle.
@@ -346,6 +347,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
             button::Kind::Primary,
             true,
         ) {
+            super::local_kubernetes::refresh(d);
             d.kube_reload();
         }
         return;

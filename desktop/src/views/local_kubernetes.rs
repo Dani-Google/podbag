@@ -83,11 +83,25 @@ pub fn refresh(d: &mut Desktop) {
         return;
     }
     d.local_kube.busy = Some("engine.checking");
-    d.local_kube.error = None;
     spawn(
         d,
         |api| api.local_kube_status(),
         |d, status| {
+            if d.local_kube.status.as_ref() != Some(&status) {
+                d.local_kube.error = None;
+            }
+            if let Ok(next) = &status
+                && let Some(previous) = d.local_kube.cluster()
+                && !next
+                    .as_ref()
+                    .is_some_and(|c| c.ready && c.context == previous.context)
+            {
+                let previous = previous.context.clone();
+                d.kube.contexts.retain(|name| name != &previous);
+                if d.kube.context.as_ref() == Some(&previous) {
+                    d.kube.browse_existing = false;
+                }
+            }
             d.local_kube.status = Some(status);
             d.local_kube.busy = None;
             if !d.kube.browse_existing {
@@ -135,7 +149,8 @@ pub fn change(d: &mut Desktop, action: LocalAction) {
                         d.kube.context = None;
                         d.kube.browse_existing = false;
                     }
-                    d.local_kube.installer_seen = false;
+                    d.local_kube.installer_seen =
+                        matches!(d.dialog, Some(Dialog::LocalInstaller(_)));
                 } else if creating || !d.kube.browse_existing {
                     d.kube.browse_existing = false;
                     d.kube.context = d.local_kube.cluster().map(|c| c.context.clone());
@@ -266,6 +281,7 @@ fn cluster_actions(d: &mut Desktop, ui: &mut Ui, r: Rect, context: &str, install
 }
 
 pub fn open_installer(d: &mut Desktop) {
+    refresh(d);
     d.local_kube.installer_seen = true;
     d.open_dialog(Dialog::LocalInstaller(ScrollState::default()));
 }
@@ -283,7 +299,10 @@ pub fn landing(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         );
         return;
     }
-    if !d.local_kube.installer_seen && d.dialog.is_none() {
+    if !d.local_kube.installer_seen
+        && d.dialog.is_none()
+        && d.local_kube.busy != Some("engine.checking")
+    {
         open_installer(d);
     }
     let area = r.inset(24., 28., 24., 0.);
