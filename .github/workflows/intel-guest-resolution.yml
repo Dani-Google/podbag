@@ -1,0 +1,44 @@
+name: Intel guest registry resolution
+on:
+  push:
+    branches: [qa/macos-intel-registry-resolution]
+    paths: ['.github/workflows/intel-guest-resolution.yml', 'dev/qa/registry-resolution.py']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: macos-26-intel
+    timeout-minutes: 19
+    env:
+      PODBAG_MAC_HOME: ${{ github.workspace }}/test-vm
+      PODBAG_NO_UPDATE_CHECK: '1'
+      PODBAG_VM_IDLE: '0'
+      PODBAG_VM_CPUS: '2'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Stage the signed v0.4.1 CLI and offline root filesystem
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir evidence
+          gh release download v0.4.1 --repo "$GITHUB_REPOSITORY" -p podbag-x86_64-macos -p SHA256SUMS
+          echo 'b62b3fc7866db7ad65f1ed3855a0e996a14956367ec06b7cd822897c54dfc566  SHA256SUMS' | shasum -a 256 -c -
+          awk '$2=="podbag-x86_64-macos" {print; found++} END{if(found!=1) exit 1}' SHA256SUMS > selected.sha256
+          shasum -a 256 -c selected.sha256
+          chmod +x podbag-x86_64-macos
+          codesign --verify --strict podbag-x86_64-macos
+          command -v crane >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install crane
+          image=mirror.gcr.io/library/alpine
+          digest=$(crane digest --platform linux/amd64 "$image:3.22")
+          echo "$image@$digest" > evidence/fixture.txt
+          crane export "$image@$digest" "$RUNNER_TEMP/alpine.tar"
+      - name: Compare repeated CLI pulls and native guest resolver observations
+        run: python3 -u dev/qa/registry-resolution.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: intel-guest-registry-resolution
+          path: evidence/
