@@ -2221,6 +2221,8 @@ spec:
   `allowPrivilegeEscalation: false`, seccomp and AppArmor profiles and SELinux labels
   (see below), masked and read-only paths, kernel settings (sysctls), devices.
 - Mounts, with host-to-container and bidirectional propagation.
+- A `hostPath` that is not on the node becomes a folder (root's, mode 0755) when the
+  container is created, as with containerd.
 - A `Bidirectional` mount needs a host path on a shared mount (`findmnt -o PROPAGATION`).
   The kubelet's folder is shared. podbag does not change the host's mounts.
 - A mount that a container makes below a `Bidirectional` mount stays on the host after the

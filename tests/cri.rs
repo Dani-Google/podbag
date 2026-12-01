@@ -669,6 +669,55 @@ fn crictl_bidirectional_mounts_reach_the_host() {
     drop(host);
 }
 
+/// A host path that is not there becomes a folder (root's, mode 0755) when the container is
+/// created, as with containerd: the kubelet makes none for a hostPath volume without a
+/// type (kind's kindnet mounts `/var/run/nri` so). A file that is there stays a file.
+#[test]
+fn crictl_makes_a_missing_host_path() {
+    use std::os::unix::fs::MetadataExt;
+    if !ready() {
+        return;
+    }
+    let setup = start();
+    let socket = setup.serve.socket.clone();
+    let (missing, file) = (setup.dir.join("not/there/yet"), setup.dir.join("file"));
+    std::fs::write(&file, "kept\n").unwrap();
+    let (pod, pod_json) = pod_with(&setup, "hostpath-1", |_| {});
+    let ctr = ok(&create(
+        &setup,
+        &pod,
+        &pod_json,
+        serde_json::json!({
+            "metadata": {"name": "c"},
+            "image": {"image": setup.image},
+            "command": ["sh", "-c", "cat /file >/data/out && exec sleep 300"],
+            "mounts": [
+                {"container_path": "/data", "host_path": missing},
+                {"container_path": "/file", "host_path": file, "readonly": true}
+            ],
+            "log_path": "c/0.log"
+        }),
+    ));
+    let made = std::fs::metadata(&missing).unwrap();
+    assert!(made.is_dir());
+    assert_eq!((made.uid(), made.mode() & 0o7777), (0, 0o755));
+    ok(&crictl(&socket, &["start", &ctr]));
+    let out = missing.join("out");
+    let mut seen = String::new();
+    for _ in 0..50 {
+        seen = std::fs::read_to_string(&out).unwrap_or_default();
+        if !seen.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        seen, "kept\n",
+        "the container never wrote to the new folder"
+    );
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept\n");
+}
+
 /// A Kubernetes image volume: an image mounted read-only and noexec, whole or a part
 /// (a folder through a link, a file), and kept while a container uses it. With composefs
 /// and with hard-link trees.

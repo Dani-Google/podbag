@@ -1401,10 +1401,36 @@ fn relabelled(mounts: &[pb::Mount]) -> impl Iterator<Item = &str> {
         .map(|m| m.host_path.as_str())
 }
 
+/// Make a folder (root's, mode 0755) at each host path that is not there, as containerd and
+/// CRI-O do: the kubelet makes none for a `hostPath` volume without a type, and a mount
+/// without a source fails at the start. The mounts are those `mapping::container_spec`
+/// takes: with a host path and a target, not of an image.
+fn create_host_paths(mounts: &[pb::Mount]) -> crate::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    let binds = mounts
+        .iter()
+        .filter(|m| m.image.is_none() && !m.container_path.is_empty() && !m.host_path.is_empty())
+        .map(|m| Path::new(&m.host_path));
+    for path in binds.filter(|path| !path.exists()) {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o755)
+            .create(path)
+            .map_err(|e| {
+                Error::io(
+                    format!("cannot make the folder {} for a mount", path.display()),
+                    &e,
+                    "check that the host path can be made on the node",
+                )
+            })?;
+    }
+    Ok(())
+}
+
 /// Check a new container's mapped spec, and do on the host what it needs: load its
-/// AppArmor profile, relabel its volumes. `restore` is the archive's `podbag.json` and the
-/// container's folder when it is restored from a checkpoint; a restore is checked first,
-/// so a refused one changes nothing on the host.
+/// AppArmor profile, make the host paths that are missing, relabel its volumes. `restore`
+/// is the archive's `podbag.json` and the container's folder when it is restored from a
+/// checkpoint; a restore is checked first, so a refused one changes nothing on the host.
 fn prepare_spec(
     spec: &mut crate::spec::ContainerSpec,
     mounts: &[pb::Mount],
@@ -1437,6 +1463,7 @@ fn prepare_spec(
     {
         crate::linux::lsm::check_selinux_context(label)?;
     }
+    create_host_paths(mounts)?;
     // Volumes the kubelet asks to relabel get the container's file label.
     if let Some(label) = &spec.security.mount_label {
         for path in relabelled(mounts) {
@@ -1587,5 +1614,41 @@ mod tests {
             relabelled(&[bidirectional(true), image]).collect::<Vec<_>>(),
             ["/var/lib/kubelet/shared"]
         );
+    }
+
+    #[test]
+    fn a_missing_host_path_becomes_a_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let bind = |host: &Path, target: &str| pb::Mount {
+            container_path: target.into(),
+            host_path: host.display().to_string(),
+            ..Default::default()
+        };
+        let (missing, file) = (tmp.path().join("not/there"), tmp.path().join("file"));
+        let unused = tmp.path().join("unused");
+        std::fs::write(&file, "kept").unwrap();
+        let image = pb::Mount {
+            container_path: "/img".into(),
+            image: Some(pb::ImageSpec::default()),
+            ..Default::default()
+        };
+        create_host_paths(&[
+            bind(&missing, "/data"),
+            bind(&file, "/file"),
+            // A mount without a target is not mounted: nothing is made for it.
+            bind(&unused, ""),
+            image,
+        ])
+        .unwrap();
+        let made = std::fs::metadata(&missing).unwrap();
+        assert!(made.is_dir());
+        assert_eq!(made.permissions().mode() & 0o7777, 0o755);
+        // What is there stays as it is, a file too.
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "kept");
+        assert!(!unused.exists());
+        // A path below a file cannot be made: the kubelet gets the reason.
+        let err = create_host_paths(&[bind(&file.join("below"), "/data")]).unwrap_err();
+        assert!(err.what.contains("/file/below"), "{err:?}");
     }
 }
