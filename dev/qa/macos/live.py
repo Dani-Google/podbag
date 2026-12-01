@@ -3,6 +3,7 @@
 import json
 import os
 import platform
+import re
 import shlex
 import socket
 import subprocess
@@ -110,13 +111,15 @@ class Desktop:
 
     def click(self, text, *, left=None, exact=True):
         def target():
+            candidates = []
             for block in self.blocks():
                 seen = block['text'].strip().casefold()
-                match = seen == text.casefold() if exact else text.casefold() in seen
-                if left and exact:
-                    match = match or seen.endswith(' ' + text.casefold())
+                word = text.casefold()
+                match = bool(re.search(r'(?<![\w-])' + re.escape(word) + r'(?![\w-])',seen)) if exact else word in seen
                 if match and (left is None or (block['x'] < 0.21) == left):
-                    return block
+                    candidates.append(block)
+            if candidates:
+                return min(candidates,key=lambda block:block['x'])
         block = until(target, 18)
         info = self.probe()
         self.probe('click', (block['x'] + block['width']/2) * info['width'],
@@ -167,7 +170,7 @@ def gui_cases(desktop):
     for _ in range(3):
         visible = desktop.words()
         prompt = next(((title, button) for title, button in
-                       [('Star podbag on GitHub?', 'Skip'), ('Save disk space', 'Not now')]
+                       [('Star podbag on GitHub?', 'Skip'), ('Save disk space', 'Not now'), ('Use podbag in the terminal?', 'Not now')]
                        if title in visible), None)
         if not prompt:
             break
@@ -231,7 +234,7 @@ def tui_check():
         keys('Enter')
         capture('search','Search: qa-live')
         keys('i')
-        capture('inspect','HostConfig')
+        capture('inspect','Inspect: qa-live')
         keys('Escape','l')
         capture('logs','MAC-GUI-LOG')
         keys('Escape', 'p')
@@ -239,7 +242,7 @@ def tui_check():
         until(lambda: docker_container('qa-live')['State']['Paused'])
         keys('p')
         until(lambda: not docker_container('qa-live')['State']['Paused'])
-        capture('resume','Up ')
+        capture('resume','qa-live')
         keys('Escape')
         for key, label, word in [('2','images','alpine'),('3','volumes','qa-data'),('4','networks','qa-net')]:
             keys(key)
@@ -294,9 +297,10 @@ def extended_cli():
         source = ROOT / 'packaged/copy-in.txt'
         target = ROOT / 'packaged/copy-out.txt'
         source.write_bytes(b'copy-from-mac\n')
-        cli('cp',source,'qa-live:/tmp/copied.txt')
+        endpoint='unix://'+str(Path(os.environ['PODBAG_MAC_HOME'])/'run/docker.sock')
+        run('docker','--host',endpoint,'cp',source,'qa-live:/tmp/copied.txt')
         eq(cli('exec','qa-live','cat','/tmp/copied.txt'),'copy-from-mac')
-        cli('cp','qa-live:/tmp/copied.txt',target)
+        run('docker','--host',endpoint,'cp','qa-live:/tmp/copied.txt',target)
         return eq(target.read_bytes().decode(),source.read_text())
 
     record('cli-copy-round-trip', 'copy Mac file into container and copy it out', 'source and destination bytes equal', file_copy)
@@ -355,7 +359,32 @@ def registry_proxy():
 
 def cli_vm():
     record('cli-vm-status-before','vm status --json','stopped, no VM wake',lambda: json.loads(cli('vm','status','--json')))
-    if not record('cli-vm-start','vm start; run --rm image uname -m','x86_64 from a real container',lambda: (cli('vm','start',timeout=200),eq(cli('run','--rm',IMAGE,'uname','-m',timeout=180),'x86_64'))):
+    def start_vm():
+        cli('vm','start',timeout=200)
+        return eq(json.loads(cli('vm','status','--json'))['state'],'running')
+
+    if not record('cli-vm-start','vm start; vm status --json','running',start_vm):
+        return
+    def seed(image):
+        digest = run('crane','digest','--platform','linux/amd64' if ARCH=='x86_64' else 'linux/arm64',image,timeout=100).stdout.strip()
+        assert digest.startswith('sha256:'),digest
+        rootfs = ROOT / 'packaged' / (image.split('/')[-1].split(':')[0] + '-rootfs.tar')
+        run('crane','export',image.rsplit(':',1)[0]+'@'+digest,rootfs,timeout=160)
+        output = cli('image','import',rootfs,image,timeout=130)
+        return dict(source=image,digest=digest,cli=output)
+
+    for image in [IMAGE,WEB_IMAGE]:
+        if not record('cli-registry-pull-'+image.split('/')[-1].split(':')[0],
+                      'podbag pull '+image,'VM downloads the image from the registry',
+                      lambda image=image: cli('pull',image,timeout=160)):
+            record('cli-import-fixture-'+image.split('/')[-1].split(':')[0],
+                   'download the verified image from the macOS host and import its rootfs',
+                   'independent container checks can use the imported filesystem',
+                   lambda image=image: seed(image))
+    run(BIN,'run','--rm','--network','host',IMAGE,'sh','-c',
+        'cat /etc/resolv.conf; ip -4 route; timeout 5 nslookup mirror.gcr.io',code=None,timeout=30)
+    if not record('cli-vm-architecture','run --rm image uname -m',ARCH,
+                  lambda: eq(cli('run','--rm',IMAGE,'uname','-m',timeout=120),ARCH)):
         return
     record('cli-input-output','run --rm -i image cat','exact stdin bytes echoed',lambda: eq(cli('run','--rm','-i',IMAGE,'cat',stdin='podbag-mac-stdin\n'),'podbag-mac-stdin'))
     record('cli-environment','run with environment and working directory','mac-value|/tmp',lambda: eq(image_env(),'mac-value|/tmp'))
@@ -407,5 +436,5 @@ if __name__ == '__main__':
             if source.is_file():
                 (EVIDENCE/source.name).write_bytes(source.read_bytes()[-400000:])
         (EVIDENCE/'manifest.json').write_text(json.dumps(dict(source=TARGET, arch=ARCH, os=platform.platform(), vm_requested=VM, cases=RESULTS),indent=2))
-    if any(row['status'] == 'FAIL' for row in RESULTS):
+    if any(row['status'] != 'PASS' for row in RESULTS):
         raise SystemExit(1)

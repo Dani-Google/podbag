@@ -6,10 +6,19 @@ on:
         description: Published Podbag release tag
         required: true
         default: v0.4.1
+      intel_runner:
+        description: macOS image for Intel guest checks
+        required: true
+        type: choice
+        default: macos-15-intel
+        options: [macos-15-intel, macos-26-intel]
   pull_request:
     paths: ['.github/workflows/published-qa.yml', 'dev/qa/**']
 permissions:
   contents: read
+concurrency:
+  group: published-qa-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 env:
   QA_TAG: ${{ inputs.tag || 'v0.4.1' }}
 jobs:
@@ -26,6 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install and verify the published CLI
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,10 +57,11 @@ jobs:
         shell: bash
       - name: Collect kubelet diagnostics
         if: always() && matrix.service == 'kubelet'
+        shell: bash
         run: |
-          sudo journalctl -k --no-pager -n 90 > evidence/kernel.log
+          sudo journalctl -k --no-pager -n 90 | tee evidence/kernel.log >/dev/null
           for name in k3s-podbag podbag-cri; do
-            if sudo test -f "/var/log/$name.log"; then sudo tail -300 "/var/log/$name.log" > "evidence/$name.log"; fi
+            if sudo test -f "/var/log/$name.log"; then sudo tail -300 "/var/log/$name.log" | tee "evidence/$name.log" >/dev/null; fi
           done
       - uses: actions/upload-artifact@v7
         if: always()
@@ -66,7 +77,9 @@ jobs:
       matrix:
         include:
           - {arch: aarch64, runner: macos-26, vm: '0'}
-          - {arch: x86_64, runner: macos-26-intel, vm: '1'}
+          - arch: x86_64
+            runner: ${{ inputs.intel_runner || 'macos-15-intel' }}
+            vm: '1'
     env:
       QA_ARTIFACTS: ${{ github.workspace }}/macos-qa-evidence
       QA_ARCH: ${{ matrix.arch }}
@@ -82,6 +95,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Verify published macOS packages
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -109,6 +123,10 @@ jobs:
           sw_vers
           stat -f '%Su' /dev/console
           command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install tmux
+          if [ "$QA_VM" = 1 ]; then
+            for tool in crane docker; do command -v "$tool" >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install "$tool"; done
+            dscacheutil -q host -a name mirror.gcr.io > "$QA_ARTIFACTS/host-dns.txt"
+          fi
           xcrun swiftc dev/qa/macos/window.swift -o packaged/window
       - name: Compare native inputs and outputs
         run: python3 -u dev/qa/macos/live.py
@@ -138,7 +156,8 @@ jobs:
         run: |
           mkdir evidence
           python dev/qa/release_asset.py podbag-x86_64-windows.exe podbag-desktop-x86_64-windows.msi | tee evidence/digests.txt
-      - name: Drive the installed CLI and open the native Desktop window
+      - name: Drive the installed CLI and inspect the native Settings view
+        shell: powershell
         run: ./dev/qa/windows.ps1 | Tee-Object evidence/checks.log
       - uses: actions/upload-artifact@v7
         if: always()

@@ -35,16 +35,6 @@ try {
     }
     if ($window.MainWindowHandle -eq 0) { throw 'Desktop did not open a native window' }
     Write-Output "Desktop window title: $($window.MainWindowTitle)"
-    Add-Type -AssemblyName System.Windows.Forms
-    Add-Type -AssemblyName System.Drawing
-    $ws = New-Object -ComObject WScript.Shell
-    if (-not $ws.AppActivate($window.Id)) { throw 'Could not focus the Desktop window' }
-    Start-Sleep -Seconds 2
-    $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-    $bitmap = [System.Drawing.Bitmap]::new($bounds.Width, $bounds.Height)
-    $g = [System.Drawing.Graphics]::FromImage($bitmap)
-    try {
-        $g.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
-        $bitmap.Save((Join-Path $PWD 'evidence/windows-desktop.png'))
-    } finally { $g.Dispose(); $bitmap.Dispose() }
+    . (Join-Path $PSScriptRoot 'windows-window.ps1')
+    Test-NativeWindow $window
 } finally { if (-not $window.HasExited) { $window.CloseMainWindow() | Out-Null } }
