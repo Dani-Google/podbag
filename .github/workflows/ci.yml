@@ -405,6 +405,8 @@ jobs:
           test "$cpu" = x86_64
           target/release/podbag tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
           target/release/podbag vm stop
+      - name: Build the VM tests
+        run: cargo test --jobs 2 --test macos_vm --no-run
       # The core of the macOS VM tests, one VM at a time. (The whole suite boots about 60
       # VMs, which is too much for this runner.)
       - name: VM tests
