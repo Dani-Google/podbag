@@ -30,7 +30,14 @@ if args[1] == "ocr" {
     try handler.perform([request])
     let blocks = (request.results ?? []).compactMap { observation -> TextBlock? in
         guard let text = observation.topCandidates(1).first else { return nil }
-        let rect = observation.boundingBox
+        let rect: CGRect
+        if args.count > 3 {
+            guard let range = text.string.range(of: args[3], options: [.caseInsensitive]),
+                  let match = try? text.boundingBox(for: range) else { return nil }
+            rect = match.boundingBox
+        } else {
+            rect = observation.boundingBox
+        }
         return TextBlock(text: text.string, x: Double(rect.minX), y: 1 - Double(rect.maxY),
                          width: Double(rect.width), height: Double(rect.height))
     }
@@ -66,6 +73,7 @@ if args.count > 2 {
         let point = CGPoint(x: probe.x + Double(args[3])!, y: probe.y + Double(args[4])!)
         for type: CGEventType in [.mouseMoved, .leftMouseDown, .leftMouseUp] {
             CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left)?.post(tap: .cghidEventTap)
+            Thread.sleep(forTimeInterval: 0.06)
         }
     } else if args[2] == "key" {
         let key = CGKeyCode(args[3])!

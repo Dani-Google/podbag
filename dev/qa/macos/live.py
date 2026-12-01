@@ -99,9 +99,9 @@ class Desktop:
         assert path.read_bytes().startswith(b'\x89PNG\r\n\x1a\n')
         return path
 
-    def blocks(self):
+    def blocks(self, *target):
         path = self.snapshot(self.current.stem)
-        return json.loads(run(WINDOW, 'ocr', path).stdout)
+        return json.loads(run(WINDOW, 'ocr', path, *target).stdout)
 
     def words(self):
         return '\n'.join(block['text'] for block in self.blocks())
@@ -112,7 +112,7 @@ class Desktop:
     def click(self, text, *, left=None, exact=True):
         def target():
             candidates = []
-            for block in self.blocks():
+            for block in self.blocks(text):
                 seen = block['text'].strip().casefold()
                 word = text.casefold()
                 match = bool(re.search(r'(?<![\w-])' + re.escape(word) + r'(?![\w-])',seen)) if exact else word in seen
@@ -165,7 +165,7 @@ def gui_cases(desktop):
     def dismiss(title, button):
         desktop.click(button)
         view = until(lambda: output if title not in (output := desktop.words()) else None)
-        return dict(text=view, screenshot=desktop.snapshot('dismissed-' + button.replace(' ', '-')).name)
+        return dict(text=view, screenshot=desktop.snapshot('dismissed-' + title.split()[0].lower()).name)
 
     for _ in range(3):
         visible = desktop.words()
@@ -175,7 +175,7 @@ def gui_cases(desktop):
         if not prompt:
             break
         title, button = prompt
-        if not record('gui-dismiss-' + button.replace(' ', '-'), 'click ' + button,
+        if not record('gui-dismiss-' + title.split()[0].lower(), 'click ' + button,
                       title + ' closes', lambda: dismiss(title, button)):
             return
 
@@ -192,7 +192,14 @@ def gui_cases(desktop):
     record('gui-training-open', 'click Training in the sidebar', 'Training list and Install module control', training)
 
     def container_logs():
-        desktop.click('Containers', left=True)
+        for attempt in range(2):
+            desktop.click('Containers', left=True)
+            try:
+                desktop.wait('qa-live', timeout=5)
+                break
+            except AssertionError:
+                if attempt == 1:
+                    raise
         desktop.click('qa-live', left=False)
         desktop.click('Logs', left=False)
         return desktop.evidence('desktop-container-logs', 'MAC-GUI-LOG')
@@ -238,7 +245,7 @@ def tui_check():
         keys('Escape','l')
         capture('logs','MAC-GUI-LOG')
         keys('Escape', 'p')
-        capture('pause','Paused')
+        capture('pause','(Paused)')
         until(lambda: docker_container('qa-live')['State']['Paused'])
         keys('p')
         until(lambda: not docker_container('qa-live')['State']['Paused'])
@@ -252,6 +259,8 @@ def tui_check():
         return screens
     finally:
         tmux('kill-server',code=None)
+        if docker_container('qa-live')['State']['Paused']:
+            cli('unpause','qa-live')
 
 
 def image_env():
