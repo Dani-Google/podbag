@@ -711,6 +711,7 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         endpoint: "unix:///Users/me/.podbag/run/docker.sock".into(),
         shell: true,
         reachable: !matches!(scenario, Scenario::Offline | Scenario::VmStopped),
+        image_files: false,
         vm: Some(if scenario == Scenario::VmStopped { "stopped" } else { "running" }.into()),
         version: Some("podbag 0.1.0 (API 1.47)".into()),
         error: match scenario {
@@ -749,6 +750,7 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         e.vm = None;
         e.version = Some(selected.into());
     }
+    e.image_files = e.engine == "podbag" && e.reachable;
     e
 }
 
@@ -1101,6 +1103,56 @@ impl Api for Mock {
 
     fn networks(&self) -> Result<Vec<NetworkSummary>, String> {
         Ok(self.st().networks.clone())
+    }
+
+    fn image_files(&self, session: u64, id: &str) -> Result<crate::ImageFiles, String> {
+        use crate::{FileImage, FileLayer, ImageFile, ImageFiles};
+        let state = self.st();
+        if state.token != session {
+            return Err("The engine changed.".into());
+        }
+        let selected = state
+            .images
+            .iter()
+            .find(|i| i.id == id)
+            .ok_or("Image not found")?;
+        let images: Vec<_> = std::iter::once(selected)
+            .chain(state.images.iter().filter(|i| i.id != id).take(1))
+            .map(|i| FileImage {
+                digest: i.id.clone(),
+                names: i.repo_tags.clone(),
+            })
+            .collect();
+        Ok(ImageFiles {
+            layers: vec![
+                FileLayer {
+                    diff_id: format!("sha256:{}", "1a".repeat(32)),
+                    created_by: "COPY rootfs /".into(),
+                },
+                FileLayer {
+                    diff_id: format!("sha256:{}", "b9".repeat(32)),
+                    created_by: "COPY os-release /etc/os-release".into(),
+                },
+            ],
+            files: vec![
+                ImageFile {
+                    path: "/bin/sh".into(),
+                    size: 8192,
+                    owners: 0,
+                    layer: 0,
+                },
+                ImageFile {
+                    path: "/etc/os-release".into(),
+                    size: 128,
+                    owners: 1,
+                    layer: 1,
+                },
+            ],
+            owner_groups: vec![(0..images.len()).collect(), vec![0]],
+            shared_bytes: if images.len() > 1 { 8192 } else { 0 },
+            total_bytes: 8320,
+            images,
+        })
     }
 
     /// A sample, whatever the object.

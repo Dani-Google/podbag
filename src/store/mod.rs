@@ -5,6 +5,7 @@ mod build;
 #[cfg(target_os = "linux")]
 pub mod composefs;
 pub mod erofs;
+pub mod files;
 pub mod layer;
 mod load;
 pub mod method;
@@ -778,11 +779,7 @@ impl Store {
                 "pull the image again (`podbag pull <image>`)",
             ));
         }
-        let mut layers = Vec::new();
-        for id in &record.diff_ids {
-            layers.push(self.read_layer_index(id)?.entries);
-        }
-        let tree = tree::merge(&layers)?;
+        let tree = self.merged_tree(&record)?;
         self.build_in(&dir, want, &tree, record.created)
     }
 
@@ -1110,11 +1107,7 @@ impl Store {
     /// Without `artifact`, only the record: [`Store::ensure_artifact`] builds the rest
     /// when a container needs it (build steps that no `RUN` follows).
     fn assemble(&self, mut record: ImageRecord, artifact: bool) -> Result<()> {
-        let mut layers = Vec::new();
-        for id in &record.diff_ids {
-            layers.push(self.read_layer_index(id)?.entries);
-        }
-        let tree = tree::merge(&layers)?;
+        let tree = self.merged_tree(&record)?;
         let mut seen = HashSet::new();
         record.size = tree
             .entries
@@ -2674,6 +2667,130 @@ mod tests {
         h.set_size(data.len() as u64);
         b.append_data(&mut h, path, data).unwrap();
         b.into_inner().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn image_files_client_reports_visible_objects_and_distinct_images() {
+        use crate::api::{handle_connection, router::Ctx};
+        use crate::client::{Client, Endpoint};
+        use std::os::unix::net::UnixListener;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let ctx = Ctx::for_test(tmp.path());
+        let store = Store::open_at_dirs_for_test(&ctx.dirs).unwrap();
+        let selected = store
+            .import_for_test(
+                "orders:v2",
+                vec![
+                    file_layer(&[
+                        ("app", b"v1"),
+                        ("lib", b"shared"),
+                        ("copy", b"shared"),
+                        ("removed", b"old"),
+                    ]),
+                    file_layer(&[("app", b"v2"), (".wh.removed", b"")]),
+                ],
+                2,
+            )
+            .unwrap();
+        store
+            .remember_history(
+                &selected.digest,
+                vec![
+                    manifest::HistoryEntry {
+                        created_by: "ENV APP=orders".into(),
+                        empty_layer: true,
+                        ..Default::default()
+                    },
+                    manifest::HistoryEntry {
+                        created_by: "COPY app /app".into(),
+                        ..Default::default()
+                    },
+                ],
+            )
+            .unwrap();
+        store
+            .tag("orders:v2", "orders:latest", &HashMap::new)
+            .unwrap();
+        let old = store
+            .import_for_test(
+                "orders:v1",
+                vec![file_layer(&[("app", b"v1"), ("renamed", b"shared")])],
+                1,
+            )
+            .unwrap();
+        // This image still exists by digest, even after its last name was moved.
+        store
+            .update_refs(|refs| refs.retain(|_, r| r.digest != old.digest))
+            .unwrap();
+        store
+            .import_for_test(
+                "hidden",
+                vec![
+                    file_layer(&[("lib", b"shared"), ("app", b"v2")]),
+                    file_layer(&[(".wh.lib", b""), ("app", b"other")]),
+                ],
+                1,
+            )
+            .unwrap();
+        store
+            .import_for_test(
+                "different-metadata",
+                vec![xattr_layer("lib", b"shared", "user.color", b"blue")],
+                1,
+            )
+            .unwrap();
+        store
+            .freeze_images(
+                &FreezeSelect::Images(vec![selected.digest.clone()]),
+                &HashMap::new,
+                "",
+                FreezeBudget::UNLIMITED,
+            )
+            .unwrap();
+        assert!(!store.has_artifact(&selected.digest));
+
+        let socket = tmp.path().join("engine.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let service = std::thread::spawn(move || {
+            for _ in 0..2 {
+                handle_connection(listener.accept().unwrap().0, &ctx);
+            }
+        });
+        let client = Client::new(Endpoint::Socket {
+            path: socket,
+            own: false,
+        });
+        let report = client.image_files(&selected.digest).unwrap();
+        assert_eq!(client.image_files("missing:v1").unwrap_err().status, 404);
+        service.join().unwrap();
+        assert_eq!(
+            report
+                .files
+                .iter()
+                .map(|f| f.path.as_str())
+                .collect::<Vec<_>>(),
+            ["/app", "/copy", "/lib"]
+        );
+        assert_eq!((report.total_bytes, report.shared_bytes), (8, 6));
+        assert_eq!(report.files[0].size, 2);
+        assert_eq!(
+            report.files.iter().map(|f| f.layer).collect::<Vec<_>>(),
+            [1, 0, 0]
+        );
+        assert_eq!(report.layers[0].diff_id, selected.diff_ids[0]);
+        assert!(report.layers[0].created_by.is_empty());
+        assert_eq!(report.layers[1].diff_id, selected.diff_ids[1]);
+        assert_eq!(report.layers[1].created_by, "COPY app /app");
+        assert_eq!(report.owner_groups[report.files[0].owners], [0]);
+        assert_eq!(report.owner_groups[report.files[1].owners], [0, 1]);
+        assert_eq!(report.files[1].owners, report.files[2].owners);
+        assert_eq!(report.images.len(), 2);
+        assert_eq!(report.images[0].names, ["orders:latest", "orders:v2"]);
+        assert_eq!(report.images[1].digest, old.digest);
+        assert!(report.images[1].names.is_empty());
+        assert!(!store.has_artifact(&selected.digest));
     }
 
     /// Regular files with the given contents and modification times.

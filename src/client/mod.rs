@@ -446,6 +446,15 @@ impl Client {
         self.load_images(archive).map_err(|e| e.message)
     }
 
+    pub fn image_files(&self, id: &str) -> Result<crate::store::files::ImageFiles> {
+        let path = format!("/images/{}/files", resource_path(Kind::Images, id));
+        let (response, _) = self.request("GET", &path, None, Some(REQUEST_TIMEOUT))?;
+        serde_json::from_reader(std::io::BufReader::new(response)).map_err(|e| ApiError {
+            status: 0,
+            message: format!("Invalid image file report: {e}"),
+        })
+    }
+
     pub fn images(&self) -> Result<Vec<ImageSummary>> {
         self.get("/images/json")
     }

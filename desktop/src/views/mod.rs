@@ -8,6 +8,7 @@ pub mod detail;
 pub mod engine_config;
 pub mod extensions;
 pub mod image_analysis;
+pub mod image_files;
 pub mod import;
 pub mod kubernetes;
 pub mod local_kubernetes;

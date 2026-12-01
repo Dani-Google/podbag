@@ -19,8 +19,16 @@ pub struct Tree {
 /// Apply layers in order, like overlayfs: whiteouts and opaque markers first, then the
 /// layer's own entries.
 pub fn merge(layers: &[Vec<Entry>]) -> Result<Tree> {
+    merge_tracking_files(layers, |_, _| {})
+}
+
+/// Report the layer that writes each regular file path, including hard-link entries.
+pub(super) fn merge_tracking_files(
+    layers: &[Vec<Entry>],
+    mut file_at: impl FnMut(&str, usize),
+) -> Result<Tree> {
     let mut map: BTreeMap<String, Entry> = BTreeMap::new();
-    for layer in layers {
+    for (number, layer) in layers.iter().enumerate() {
         for e in layer {
             match e.kind {
                 EntryKind::Whiteout => remove_subtree(&mut map, &e.path, true),
@@ -56,6 +64,9 @@ pub fn merge(layers: &[Vec<Entry>]) -> Result<Tree> {
                 .is_some_and(|old| old.kind == EntryKind::Dir);
             if replaces_dir && e.kind != EntryKind::Dir {
                 remove_subtree(&mut map, &e.path, false);
+            }
+            if matches!(e.kind, EntryKind::File { .. }) {
+                file_at(&e.path, number);
             }
             map.insert(e.path.clone(), e);
         }

@@ -26,6 +26,11 @@ struct Shot {
 /// run form and OpenShift Routes (`views-<name>-<lang>-<theme>.png`).
 const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
     (
+        "image-files",
+        &["nav images", "detail images 0 files"],
+        1200.,
+    ),
+    (
         "image-security",
         &[
             "nav images",

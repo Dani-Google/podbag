@@ -170,6 +170,7 @@ pub enum Tab {
     Logs,
     Inspect,
     Analysis,
+    Files,
 }
 
 impl Tab {
@@ -179,6 +180,7 @@ impl Tab {
             Tab::Logs => "detail.logs",
             Tab::Inspect => "detail.inspect",
             Tab::Analysis => "detail.analysis",
+            Tab::Files => "detail.files",
         }
     }
 }
@@ -195,6 +197,7 @@ pub struct Detail {
     pub top: Option<String>,
     pub stats: Option<String>,
     pub analysis: views::image_analysis::State,
+    pub files: views::image_files::State,
 }
 
 impl Detail {
@@ -208,6 +211,7 @@ impl Detail {
             top: None,
             stats: None,
             analysis: views::image_analysis::State::default(),
+            files: views::image_files::State::default(),
         }
     }
 }
@@ -535,6 +539,10 @@ impl Desktop {
 
     pub fn is_podbag(&self) -> bool {
         self.engine.as_ref().is_none_or(|e| e.engine == "podbag")
+    }
+
+    pub fn supports_image_files(&self) -> bool {
+        self.engine.as_ref().is_some_and(|e| e.image_files)
     }
 
     pub fn has_vm(&self) -> bool {
@@ -1184,6 +1192,7 @@ impl Desktop {
                     id,
                 });
             }
+            Tab::Files => views::image_files::load(self),
             Tab::Info => self.load_extras(),
             _ => {}
         }
@@ -1854,6 +1863,9 @@ impl Desktop {
                     let tab = match c {
                         Some("logs") => Tab::Logs,
                         Some("inspect") => Tab::Inspect,
+                        Some("files") if kind == Kind::Images && self.supports_image_files() => {
+                            Tab::Files
+                        }
                         Some("analysis") if kind == Kind::Images => Tab::Analysis,
                         _ => Tab::Info,
                     };

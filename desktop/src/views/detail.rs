@@ -31,7 +31,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         return;
     };
     let row = d.lists.find(kind, &id);
-    if row.is_none() && tab != Tab::Analysis {
+    if row.is_none() && !matches!(tab, Tab::Analysis | Tab::Files) {
         // Not (yet) in the lists: the page waits for them.
         let text = d.t("engine.checking");
         ui.p.label(
@@ -97,6 +97,8 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     // The tabs.
     let list: Vec<Tab> = if kind == Kind::Containers {
         vec![Tab::Info, Tab::Logs, Tab::Inspect]
+    } else if kind == Kind::Images && d.supports_image_files() {
+        vec![Tab::Info, Tab::Inspect, Tab::Analysis, Tab::Files]
     } else if kind == Kind::Images {
         vec![Tab::Info, Tab::Inspect, Tab::Analysis]
     } else {
@@ -118,6 +120,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
             }
         }
         Tab::Logs => logs(d, ui, panel),
+        Tab::Files => super::image_files::paint(d, ui, panel),
         Tab::Analysis => super::image_analysis::paint(d, ui, panel),
         Tab::Inspect => {
             let Some(det) = &mut d.detail else { return };

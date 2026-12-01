@@ -21,6 +21,7 @@ pub fn route(req: &Request, ctx: &Ctx, rest: &str) -> Option<Reply> {
         ("GET", "search") => search(req),
         ("POST", "load") => load(),
         ("GET", "get") => save(req.query.all("names")),
+        ("GET", r) if r.ends_with("/files") => files(ctx, &r[..r.len() - "/files".len()]),
         ("GET", r) if r.ends_with("/json") => inspect(ctx, &r[..r.len() - "/json".len()]),
         ("GET", r) if r.ends_with("/get") => save(vec![&r[..r.len() - "/get".len()]]),
         ("GET", r) if r.ends_with("/history") => history(ctx, &r[..r.len() - "/history".len()]),
@@ -146,6 +147,29 @@ fn send(out: &mut impl Write, messages: Vec<Value>) {
         let _ = out.write_all(&line);
     }
     let _ = out.flush();
+}
+
+/// Podbag's file-object sharing report for an image's merged filesystem.
+fn files(ctx: &Ctx, name: &str) -> Reply {
+    let Some(store) = Store::open_existing(&ctx.dirs) else {
+        return message(404, format!("No such image: {name}"));
+    };
+    match store.image_files(name) {
+        Ok(mut report) => {
+            for image in &mut report.images {
+                for name in &mut image.names {
+                    *name = docker_image_name(name);
+                }
+            }
+            Reply::Chunked {
+                content_type: "application/json",
+                body: Box::new(move |writer| {
+                    serde_json::to_writer(writer, &report).map_err(std::io::Error::other)
+                }),
+            }
+        }
+        Err(e) => reply_error(&e),
+    }
 }
 
 /// `GET /images/{name}/history`: newest entry first.
