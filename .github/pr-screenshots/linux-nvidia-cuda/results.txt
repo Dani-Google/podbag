@@ -1,0 +1,93 @@
+Linux x86_64, RTX 3060 Laptop GPU, driver 580.178.04, NVIDIA Container Toolkit 1.20.2.
+The kernel adds two FP32 values, synchronizes, copies the answer back and checks it.
+The host and both container paths run the adjacent cuda_probe.py without a CPU fallback.
+
+Build the Python image with cuda_probe.py at /cuda_probe.py.
+The QA used a local Podbag import with the name qa-cuda:local and this base image:
+mirror.gcr.io/library/python@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+
+Host input:
+python3 cuda_probe.py 1
+
+Podbag CLI input:
+podbag run --rm --network none --gpus driver=nvidia,device=0 qa-cuda:local /usr/local/bin/python3 /cuda_probe.py 1
+
+Docker API input (DOCKER_HOST points at the tested Podbag service):
+id=$(docker create --network none --gpus driver=nvidia,device=0 qa-cuda:local /usr/local/bin/python3 /cuda_probe.py 1)
+docker start -a "$id"
+docker inspect -f '{{.State.ExitCode}}' "$id"
+
+Original results for PR 112 b4beb571eb0da1bdaefe4f6510b546cd83abd4f1 and the official v0.4.1 Linux binary:
+2026-12-01T11:07:17+09:00
+NVIDIA GeForce RTX 3060 Laptop GPU, 580.178.04, None
+NVIDIA_TOOLKIT_CDI_EXIT=0
+Host
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+HOST_CUDA_EXIT=0
+
+pr112 cuda CLI
+podbag 0.3.2
+podbag: cannot configure NVIDIA GPUs
+  cause: unknown field `fileMode`, expected one of `path`, `hostPath`, `type`, `major`, `minor`, `permissions` at line 1 column 147
+  fix:   install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host
+
+pr112 cuda Docker API
+Error response from daemon: cannot configure NVIDIA GPUs: unknown field `fileMode`, expected one of `path`, `hostPath`, `type`, `major`, `minor`, `permissions` at line 1 column 147 (install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host)
+
+release-0.4.1 cuda CLI
+podbag 0.4.1
+podbag: cannot configure NVIDIA GPUs
+  cause: unknown field `fileMode`, expected one of `path`, `hostPath`, `type`, `major`, `minor`, `permissions` at line 1 column 147
+  fix:   install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host
+
+release-0.4.1 cuda Docker API
+Error response from daemon: cannot configure NVIDIA GPUs: unknown field `fileMode`, expected one of `path`, `hostPath`, `type`, `major`, `minor`, `permissions` at line 1 column 147 (install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host)
+QA_EXIT=1
+
+Candidate results for 843fb5c87291bf8b72a32730daafc55da02ba780 (exit 0):
+Host
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+HOST_CUDA_EXIT=0
+
+candidate cuda CLI
+podbag 0.4.1
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+DRIVER_MOUNT=/usr/lib/x86_64-linux-gnu/libcuda.so.580.178.04 OPTIONS=ro,relatime
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+
+candidate cuda Docker API
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+DRIVER_MOUNT=/usr/lib/x86_64-linux-gnu/libcuda.so.580.178.04 OPTIONS=ro,relatime
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+
+Official v0.4.1 podbag check (root):
+ok    kernel                7.0
+ok    cgroup v2             mounted at /sys/fs/cgroup
+ok    image mount           composefs
+ok    keeper                one process watches all detached containers and leaves after the last one
+n/a   newuidmap             not needed as root
+n/a   newgidmap             not needed as root
+n/a   subuid                not needed as root
+n/a   subgid                not needed as root
+n/a   pasta                 not needed as root
+n/a   systemd user session  not needed as root
+n/a   apparmor              not needed as root
+n/a   linger                not needed as root
+n/a   unprivileged ports    not needed as root
+warn  docker firewall       Docker's firewall drops forwarded traffic: bridge containers cannot reach other hosts
+                            fix: sudo iptables -I DOCKER-USER -i podbag0 -j ACCEPT; sudo iptables -I DOCKER-USER -o podbag0 -j ACCEPT; and the same with pbg-+ for other networks
+podbag can run containers here
