@@ -247,6 +247,10 @@ beside the container's local log. The counter includes dropped lines across rest
 ### The keeper
 
 - The keeper is the parent of its containers. If it is killed, they stop too.
+  - A container that changed its user (`su`, `gosu`), or that runs under an AppArmor
+    profile, does not stop by itself: the kernel no longer ends it with its parent.
+    podbag ends it the next time it reads the container's state (`ps`, `start`, the
+    kubelet's checks), before it reports the container as exited.
 - It serves only the user who started it.
 - After an upgrade, new containers get their own helper until the old keeper stops.
 - Turn it off with `keeper = false` in `config.toml`, or `PODBAG_KEEPER=0`. Then each

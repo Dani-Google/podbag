@@ -441,6 +441,46 @@ fn crictl_runs_a_pod_and_its_container() {
 }
 
 /// `crictl` with the setup's socket, as a command to run on a terminal.
+#[test]
+fn crictl_sees_the_end_of_a_container_that_outlived_its_keeper() {
+    if !ready() {
+        return;
+    }
+    let setup = start();
+    let socket = setup.serve.socket.clone();
+    // A change of user takes the kernel's "end with the parent" setting from the process,
+    // as a start under the default AppArmor profile does: it outlives a killed keeper.
+    let (pod, _) = run_container(
+        &setup,
+        "left",
+        serde_json::json!({}),
+        &["su", "-s", "/bin/sh", "nobody", "-c", "exec sleep 300"],
+    )
+    .unwrap();
+    let ctr = ok(&crictl(&socket, &["ps", "-q", "--pod", &pod]));
+    let info: serde_json::Value =
+        serde_json::from_str(&ok(&crictl(&socket, &["inspect", "-o", "json", &ctr]))).unwrap();
+    let pid = info["info"]["pid"].as_u64().unwrap();
+    let comm = || std::fs::read_to_string(format!("/proc/{pid}/comm"));
+    assert!(wait_for(&|| comm().is_ok_and(|c| c.trim() == "sleep")));
+    let killed = Command::new("sudo")
+        .args(["-n", "pkill", "-KILL", "-f"])
+        .arg(format!("[_]_keeper {}", setup.sb.runtime().display()))
+        .status()
+        .unwrap();
+    assert!(killed.success());
+    // The kubelet's next look ends what is left, and only then reports the exit: the
+    // container it starts in the pod next meets nothing of the old one.
+    assert!(wait_for(
+        &|| ok(&crictl(&socket, &["inspect", &ctr])).contains("CONTAINER_EXITED")
+    ));
+    assert!(
+        wait_for(&|| comm().is_err()),
+        "the container outlived its keeper"
+    );
+    drop(setup);
+}
+
 fn crictl_command(socket: &str, args: &[&str]) -> Command {
     let mut cmd = Command::new("sudo");
     cmd.args(["-n", "crictl", "--config", "/dev/null", "--timeout", "60s"])

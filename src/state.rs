@@ -121,6 +121,10 @@ pub enum Status {
 pub struct State {
     pub status: Status,
     pub pid: Option<u32>,
+    /// When the process `pid` started, in clock ticks since boot: with the PID, its
+    /// identity (`linux::start_ticks`). Only while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid_start: Option<u64>,
     pub shim_pid: Option<u32>,
     pub exit_code: Option<i32>,
     pub created: u64,
@@ -451,6 +455,7 @@ pub fn create(dirs: &Dirs, spec: &ContainerSpec) -> Result<()> {
     let state = State {
         status: Status::Created,
         pid: None,
+        pid_start: None,
         shim_pid: None,
         exit_code: None,
         created: now(),
@@ -622,6 +627,38 @@ pub(crate) fn shim_running(dirs: &Dirs, id: &str) -> bool {
     matches!(try_shim_lock(dirs, id), Ok(None))
 }
 
+/// How long the processes that a lost shim left behind get to end after SIGKILL.
+#[cfg(target_os = "linux")]
+const LEFTOVER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// End the processes of a container whose shim is gone. The kernel ends a container's
+/// first process with its shim (PR_SET_PDEATHSIG) only while the process keeps that
+/// setting: a change of user (`su`, `gosu`) clears it, and so does a start under an
+/// AppArmor profile. Such a container outlives a killed shim or keeper, with its ports, its
+/// files and its shared memory. With a cgroup, everything in it ends; without one, its
+/// first process, if that is still the same process (its PID namespace ends with it).
+#[cfg(target_os = "linux")]
+fn end_leftovers(id: &str, state: &State) {
+    let gone = match (state.cgroup.as_deref(), state.pid, state.pid_start) {
+        (Some(path), _, _) if path.starts_with(crate::cgroup::ROOT) => {
+            let path = std::path::Path::new(path);
+            crate::cgroup::kill_all(path);
+            crate::cgroup::wait_empty(path, LEFTOVER_LIMIT)
+        }
+        (_, Some(pid), Some(start)) => crate::linux::kill_started_at(pid, start, LEFTOVER_LIMIT),
+        // A container started by an older podbag, without a cgroup: nothing names its
+        // process for sure.
+        _ => true,
+    };
+    if !gone {
+        eprintln!(
+            "podbag: container {} still has processes {} seconds after its watcher ended",
+            id::short_id(id),
+            LEFTOVER_LIMIT.as_secs()
+        );
+    }
+}
+
 /// `reconcile` for a state read earlier.
 fn settle(dirs: &Dirs, id: &str, seen: State) -> Result<State> {
     if seen.status != Status::Running {
@@ -633,7 +670,12 @@ fn settle(dirs: &Dirs, id: &str, seen: State) -> Result<State> {
     // The shim is gone. Read again: it may have written the exit code just before it ended.
     let mut state = read_state(dirs, id)?;
     if state.status == Status::Running {
+        // Before it counts as exited: a start of it, or of what replaces it, must not
+        // meet its old processes.
+        #[cfg(target_os = "linux")]
+        end_leftovers(id, &state);
         state.status = Status::Exited;
+        state.pid_start = None;
         state.network_inode = None;
         state.paused = false;
         state.exit_code = None;
@@ -682,6 +724,7 @@ mod tests {
         let st = State {
             status: Status::Exited,
             pid: Some(7),
+            pid_start: None,
             shim_pid: Some(8),
             exit_code: Some(3),
             created: 1,
@@ -832,6 +875,7 @@ mod tests {
         let running = State {
             status: Status::Running,
             pid: Some(10),
+            pid_start: None,
             shim_pid: Some(11),
             exit_code: None,
             created: 1,
@@ -863,6 +907,7 @@ mod tests {
         let seen = State {
             status: Status::Running,
             pid: Some(10),
+            pid_start: None,
             shim_pid: Some(11),
             exit_code: None,
             created: 1,
@@ -922,6 +967,7 @@ mod tests {
         let running = State {
             status: Status::Running,
             pid: Some(10),
+            pid_start: None,
             shim_pid: Some(11),
             exit_code: None,
             created: 1,

@@ -702,6 +702,7 @@ pub(super) fn run(
     let st = State {
         status: Status::Running,
         pid: Some(child.pid),
+        pid_start: linux::start_ticks(child.pid),
         // The process that watches it: this one, or the keeper (this starter's parent).
         shim_pid: Some(if hand_over {
             // SAFETY: getppid has no preconditions.
@@ -915,6 +916,7 @@ pub(crate) fn finish(
     waiters: &[UnixStream],
 ) {
     st.status = Status::Exited;
+    st.pid_start = None;
     st.network_inode = None;
     st.paused = false;
     st.exit_code = Some(code);

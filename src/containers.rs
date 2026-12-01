@@ -1114,6 +1114,7 @@ mod tests {
         let running = State {
             status: Status::Running,
             pid: Some(1),
+            pid_start: None,
             shim_pid: Some(1),
             exit_code: None,
             created: 1,
