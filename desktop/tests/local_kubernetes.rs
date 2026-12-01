@@ -117,6 +117,8 @@ fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
     settle(&mut w);
     assert!(w.hitbox(local::PROVIDER).is_none());
     assert!(w.shows("Use a separate local Docker engine running Linux containers."));
+    assert!(w.shows("Desktop packages include kind."));
+    assert!(w.shows("add kind to your PATH"));
     write(&mut w, local::NODES, "0");
     assert!(w.hitbox(local::CREATE).is_none());
     write(&mut w, local::NODES, "1");
@@ -220,4 +222,54 @@ fn desktop_observes_terminal_changes_and_releases_a_removed_managed_context() {
     assert!(app(&w).kube.context.is_none());
     assert!(!app(&w).kube.contexts.contains(&cluster.context));
     assert!(w.hitbox(local::CREATE).is_some());
+}
+
+#[test]
+fn ready_cluster_reloads_resources_when_the_selected_context_is_unchanged() {
+    use podbag_desktop_core::kubernetes::LocalAction;
+
+    let calls = Calls::default();
+    let (backend, events) = Backend::mock(
+        MockOptions {
+            instant: true,
+            calls: calls.clone(),
+            local_kube_incomplete: true,
+            ..Default::default()
+        },
+        || {},
+    );
+    assert!(
+        backend
+            .local_kube_change(LocalAction::Create {
+                version: None,
+                nodes: 1,
+                managed_vm: false,
+            })
+            .is_err()
+    );
+    let context = backend.local_kube_status().unwrap().unwrap().context;
+    let mut w = Harness::new(
+        UiView::new(Desktop::new(backend.clone(), events, Options::inline())),
+        1200.,
+        1000.,
+    );
+    w.view_mut().app.go(Page::Kubernetes);
+    settle(&mut w);
+    // An unsuccessful reset can leave the managed context selected.
+    w.view_mut().app.kube.context = Some(context.clone());
+    assert!(!app(&w).kube_resources_enabled());
+    let lists = calls.of("kube_list").len();
+    assert!(app(&w).kube_counts.is_empty());
+
+    backend
+        .local_kube_change(LocalAction::Reset(context.clone()))
+        .unwrap();
+    local::refresh(&mut w.view_mut().app);
+    settle(&mut w);
+    assert_eq!(app(&w).kube.context.as_ref(), Some(&context));
+    assert_eq!(calls.of("kube_list").len(), lists + 1);
+    assert!(app(&w).kube_counts.contains_key("pods"));
+    local::refresh(&mut w.view_mut().app);
+    settle(&mut w);
+    assert_eq!(calls.of("kube_list").len(), lists + 1);
 }

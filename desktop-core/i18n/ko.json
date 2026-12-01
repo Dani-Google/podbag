@@ -5,6 +5,7 @@
   "kube.manageLocal": "로컬 클러스터 관리",
   "kube.installBackground": "이 창을 닫아도 클러스터 설치는 계속됩니다.",
   "kube.localTitle": "로컬 클러스터",
+  "kube.localKindPrerequisite": "배포 패키지에는 kind가 포함되어 있습니다. 소스에서 직접 빌드할 때는 kind를 설치하고 PATH에 추가하세요.",
   "kube.localPrerequisites": "kubectl이 필요합니다. 별도의 로컬 Docker 엔진을 사용합니다. 준비된 Linux에서는 root 권한의 Podbag 엔진을 사용하고, PODBAG_KUBERNETES_NATIVE=1을 설정해 Desktop을 시작할 수 있습니다.",
   "kube.localPrerequisitesDocker": "kubectl, Docker CLI가 필요합니다. Linux 컨테이너를 실행하는 별도의 로컬 Docker 엔진을 사용합니다.",
   "kube.localPrerequisitesMac": "kubectl, Docker CLI가 필요합니다. Podbag 가상 머신 또는 Linux 컨테이너를 실행하는 별도의 로컬 Docker 엔진을 선택합니다.",

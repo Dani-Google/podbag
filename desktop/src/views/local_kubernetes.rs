@@ -87,6 +87,7 @@ pub fn refresh(d: &mut Desktop) {
         d,
         |api| api.local_kube_status(),
         |d, status| {
+            let resources_were_enabled = d.kube_resources_enabled();
             if d.local_kube.status.as_ref() != Some(&status) {
                 d.local_kube.error = None;
             }
@@ -110,7 +111,7 @@ pub fn refresh(d: &mut Desktop) {
                     .cluster()
                     .filter(|c| c.ready)
                     .map(|c| c.context.clone());
-                if d.kube.context != context {
+                if d.kube.context != context || (!resources_were_enabled && context.is_some()) {
                     d.kube.context = context;
                     d.kube_reload();
                 }
@@ -350,7 +351,8 @@ fn setup_form(d: &mut Desktop, ui: &mut Ui, r: Rect) -> f32 {
     } else {
         "kube.localPrerequisitesDocker"
     };
-    y += small(ui, x, y, w, &d.t(prerequisites), t.ink2) + 12.;
+    y += small(ui, x, y, w, &d.t(prerequisites), t.ink2) + 4.;
+    y += small(ui, x, y, w, &d.t("kube.localKindPrerequisite"), t.ink2) + 12.;
     if mac {
         let options = [d.t("kube.localPodbagVm"), d.t("kube.localDockerEngine")];
         let items = options.each_ref().map(|s| Item::Option(s.as_str()));

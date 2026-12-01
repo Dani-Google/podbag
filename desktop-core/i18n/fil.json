@@ -5,6 +5,7 @@
   "kube.manageLocal": "Pamahalaan ang lokal na cluster",
   "kube.installBackground": "Maaari mong isara ang window na ito habang ginagawa ang cluster.",
   "kube.localTitle": "Lokal na cluster",
+  "kube.localKindPrerequisite": "Kasama ang kind sa mga package ng Desktop. Kung mula sa source ang build mo, i-install ang kind at idagdag ito sa PATH.",
   "kube.localPrerequisites": "Kailangan ang kubectl. Gumamit ng hiwalay na lokal na Docker engine. Sa nakahandang Linux host, puwedeng gamitin ang Podbag engine bilang root at buksan ang Desktop gamit ang PODBAG_KUBERNETES_NATIVE=1.",
   "kube.localPrerequisitesDocker": "Kailangan ang kubectl at Docker CLI. Gumamit ng hiwalay na lokal na Docker engine para sa mga Linux container.",
   "kube.localPrerequisitesMac": "Kailangan ang kubectl at Docker CLI. Piliin ang virtual machine ng Podbag o hiwalay na lokal na Docker engine para sa mga Linux container.",
