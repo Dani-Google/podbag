@@ -133,7 +133,9 @@ impl<M: Send + 'static> App<M> {
             opts,
             build: Some(build),
             fonts: Some(self.fonts),
+            host: None,
             live: None,
+            maximized: false,
         };
         self.event_loop.run_app(&mut runner).expect("event loop");
     }
@@ -149,11 +151,13 @@ struct Runner<V: View, B> {
     opts: WindowOptions,
     build: Option<B>,
     fonts: Option<JoinHandle<Fonts>>,
-    live: Option<Live<V>>,
+    // The host processes tray messages and timers even without a Wayland window.
+    host: Option<Host<V>>,
+    live: Option<Live>,
+    maximized: bool,
 }
 
-struct Live<V: View> {
-    host: Host<V>,
+struct Live {
     gpu: Gpu,
     cursor: CursorIcon,
     ime_allowed: bool,
@@ -165,16 +169,20 @@ struct Live<V: View> {
     window: Arc<Window>,
 }
 
-impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Runner<V, B> {
-    fn resumed(&mut self, el: &ActiveEventLoop) {
-        if self.live.is_some() {
-            return;
-        }
+impl<V: View, B: FnOnce() -> V> Runner<V, B> {
+    fn open_window(&mut self, el: &ActiveEventLoop) {
         let t = Instant::now();
         let o = &self.opts;
+        let size = self
+            .host
+            .as_ref()
+            .map_or(LogicalSize::new(o.width, o.height), |host| {
+                LogicalSize::new(host.size.0 as f64, host.size.1 as f64)
+            });
         let mut attrs = Window::default_attributes()
             .with_title(o.title.clone())
-            .with_inner_size(LogicalSize::new(o.width, o.height))
+            .with_inner_size(size)
+            .with_maximized(self.maximized)
             .with_active(o.activate);
         #[cfg(target_os = "macos")]
         if o.titlebar_drag.is_some() {
@@ -216,38 +224,40 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
             let (mw, mh) = (m.size().width as f64 / s, m.size().height as f64 / s);
             let (mx, my) = (m.position().x as f64 / s, m.position().y as f64 / s);
             attrs = attrs.with_position(LogicalPosition::new(
-                mx + (mw - o.width) / 2.,
-                my + (mh - o.height) / 2.,
+                mx + (mw - size.width) / 2.,
+                my + (mh - size.height) / 2.,
             ));
         }
         let window = Arc::new(el.create_window(attrs).expect("create window"));
         let t_window = t.elapsed();
         let gpu = Gpu::new(window.clone(), el.owned_display_handle());
         let t_gpu = t.elapsed();
-        let fonts = self
-            .fonts
-            .take()
-            .expect("fonts")
-            .join()
-            .expect("font thread");
-        let debug = o.debug;
-        if debug {
-            eprintln!(
-                "{:.1} ms: window {:.1} ms, gpu {:.1} ms ({}), fonts {:.1} ms: {} faces, {:?}, {}; waited {:.1} ms",
-                since_start(),
-                t_window.as_secs_f64() * 1e3,
-                (t_gpu - t_window).as_secs_f64() * 1e3,
-                gpu.adapter_info,
-                fonts.load_ms,
-                fonts.faces,
-                fonts.family,
-                fonts.strategy,
-                (t.elapsed() - t_gpu).as_secs_f64() * 1e3,
-            );
-        }
-        let view = (self.build.take().expect("view"))();
-        let mut host = Host::new(view, TextSystem::new(fonts), Clipboard::default());
-        host.focus = o.focus;
+        let host = self.host.get_or_insert_with(|| {
+            let fonts = self
+                .fonts
+                .take()
+                .expect("fonts")
+                .join()
+                .expect("font thread");
+            if o.debug {
+                eprintln!(
+                    "{:.1} ms: window {:.1} ms, gpu {:.1} ms ({}), fonts {:.1} ms: {} faces, {:?}, {}; waited {:.1} ms",
+                    since_start(),
+                    t_window.as_secs_f64() * 1e3,
+                    (t_gpu - t_window).as_secs_f64() * 1e3,
+                    gpu.adapter_info,
+                    fonts.load_ms,
+                    fonts.faces,
+                    fonts.family,
+                    fonts.strategy,
+                    (t.elapsed() - t_gpu).as_secs_f64() * 1e3,
+                );
+            }
+            let view = (self.build.take().expect("view"))();
+            let mut host = Host::new(view, TextSystem::new(fonts), Clipboard::default());
+            host.focus = o.focus;
+            host
+        });
         host.dark = window.theme() == Some(Theme::Dark);
         host.scale = window.scale_factor() as f32;
         let size = window.inner_size();
@@ -258,36 +268,100 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
         window.set_ime_allowed(false);
         window.request_redraw();
         self.live = Some(Live {
-            host,
             gpu,
             cursor: CursorIcon::Default,
             ime_allowed: false,
             ime_area: None,
-            debug,
+            debug: o.debug,
             titlebar: o.titlebar_drag,
             drag_start: None,
             window,
         });
     }
 
-    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
-        if let (StartCause::ResumeTimeReached { .. }, Some(live)) = (cause, &mut self.live)
-            && live.host.wake_at.is_some_and(|w| w <= Instant::now())
+    fn apply_window_requests(&mut self, el: &ActiveEventLoop) {
+        while let Some(host) = &mut self.host {
+            let Some(request) = host.take_window_request() else {
+                break;
+            };
+            if request == WindowRequest::Show && self.live.is_none() {
+                self.open_window(el);
+                continue;
+            }
+            let Some(live) = &self.live else { continue };
+            match request {
+                WindowRequest::Show => {
+                    live.window.set_visible(true);
+                    live.window.set_minimized(false);
+                    live.window.focus_window();
+                }
+                WindowRequest::Hide => {
+                    // winit cannot hide a Wayland toplevel. Dropping its surface and
+                    // window unmaps it while the host keeps the view and tray alive.
+                    #[cfg(target_os = "linux")]
+                    if winit::platform::wayland::ActiveEventLoopExtWayland::is_wayland(el) {
+                        self.maximized = live.window.is_maximized();
+                        host.pointer_left();
+                        host.mods = Default::default();
+                        self.live = None;
+                        continue;
+                    }
+                    live.window.set_visible(false);
+                }
+                WindowRequest::Minimize => live.window.set_minimized(true),
+                WindowRequest::Maximize(on) => live.window.set_maximized(on),
+                WindowRequest::Close => host.close_requested(),
+            }
+        }
+    }
+
+    fn after_input(&mut self, el: &ActiveEventLoop) {
+        self.apply_window_requests(el);
+        let Some(host) = &mut self.host else { return };
+        if host.quit {
+            el.exit();
+        }
+        let Some(live) = &mut self.live else { return };
+        if let Some(path) = host.capture.take()
+            && let Err(e) = live.capture(host, &path)
         {
-            live.host.wake_at = None;
-            live.host.dispatch(Event::Timer);
-            live.after_input(el);
+            eprintln!("capture {}: {e}", path.display());
+        }
+        if host.dirty {
+            live.window.request_redraw();
+        }
+        if host.cursor != live.cursor {
+            live.cursor = host.cursor;
+            live.window.set_cursor(live.cursor);
+        }
+    }
+}
+
+impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Runner<V, B> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.host.is_none() {
+            self.open_window(el);
+        }
+    }
+
+    fn new_events(&mut self, el: &ActiveEventLoop, cause: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some(host)) = (cause, &mut self.host)
+            && host.wake_at.is_some_and(|w| w <= Instant::now())
+        {
+            host.wake_at = None;
+            host.dispatch(Event::Timer);
+            self.after_input(el);
         }
     }
 
     fn exiting(&mut self, _: &ActiveEventLoop) {
-        if let Some(live) = &mut self.live {
-            live.host.view.exiting();
+        if let Some(host) = &mut self.host {
+            host.view.exiting();
         }
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        let flow = match self.live.as_ref().and_then(|l| l.host.wake_at) {
+        let flow = match self.host.as_ref().and_then(|host| host.wake_at) {
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         };
@@ -295,18 +369,22 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
     }
 
     fn user_event(&mut self, el: &ActiveEventLoop, ev: UserEvent<V::Message>) {
-        let Some(live) = &mut self.live else { return };
+        let Some(host) = &mut self.host else { return };
         match ev {
-            UserEvent::Message(m) => live.host.dispatch(Event::Message(m)),
-            UserEvent::Synthetic(s) => live.host.synthetic(s),
-            UserEvent::Reopen => live.host.reopen(),
+            UserEvent::Message(m) => host.dispatch(Event::Message(m)),
+            UserEvent::Synthetic(s) => host.synthetic(s),
+            UserEvent::Reopen => host.reopen(),
         }
-        live.after_input(el);
+        self.after_input(el);
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        let Some(live) = &mut self.live else { return };
-        let host = &mut live.host;
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let (Some(live), Some(host)) = (&mut self.live, &mut self.host) else {
+            return;
+        };
+        if live.window.id() != id {
+            return;
+        }
         match event {
             WindowEvent::CloseRequested => host.close_requested(),
             WindowEvent::Resized(size) => {
@@ -337,9 +415,9 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
             WindowEvent::RedrawRequested => {
                 // `frame` asks for the next redraw itself; an occluded window must not
                 // spin on redraw requests until it shows again.
-                live.frame();
-                live.apply_window_requests();
-                if live.host.quit {
+                live.frame(host);
+                self.apply_window_requests(el);
+                if self.host.as_ref().is_some_and(|host| host.quit) {
                     el.exit();
                 }
                 return;
@@ -369,7 +447,7 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
                 button: MouseButton::Left,
                 ..
             } => {
-                live.primary_button(state);
+                live.primary_button(host, state);
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
@@ -411,25 +489,25 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
             WindowEvent::Ime(ime) => host.dispatch(Event::Ime(ime)),
             _ => {}
         }
-        live.after_input(el);
+        self.after_input(el);
     }
 }
 
-impl<V: View> Live<V> {
-    fn primary_button(&mut self, state: ElementState) {
+impl Live {
+    fn primary_button<V: View>(&mut self, host: &mut Host<V>, state: ElementState) {
         use crate::WindowFrame;
         self.drag_start = None;
         if state == ElementState::Released {
-            self.host.button(false);
+            host.button(false);
             return;
         }
-        let Some(pos) = self.host.pointer else { return };
-        if let Some(edge) = self.host.window_frame.resize_direction(self.host.size, pos) {
+        let Some(pos) = host.pointer else { return };
+        if let Some(edge) = host.window_frame.resize_direction(host.size, pos) {
             let _ = self.window.drag_resize_window(edge);
             return;
         }
-        if self.titlebar.is_some() && self.titlebar == self.host.hover {
-            match self.host.window_frame {
+        if self.titlebar.is_some() && self.titlebar == host.hover {
+            match host.window_frame {
                 #[cfg(target_os = "macos")]
                 WindowFrame::Overlay(_) => {
                     crate::macos::titlebar_press(&self.window);
@@ -438,7 +516,7 @@ impl<V: View> Live<V> {
                 WindowFrame::Client { maximized } => {
                     // Wait for movement before handing the pointer to the window manager.
                     // A stationary first click must still allow a second click to maximize.
-                    if self.host.titlebar_double_click(pos) {
+                    if host.titlebar_double_click(pos) {
                         self.window.set_maximized(!maximized);
                     } else {
                         self.drag_start = Some(pos);
@@ -448,56 +526,24 @@ impl<V: View> Live<V> {
                 _ => {}
             }
         }
-        self.host.button(true);
-    }
-
-    fn apply_window_requests(&mut self) {
-        while let Some(request) = self.host.take_window_request() {
-            match request {
-                WindowRequest::Show => {
-                    self.window.set_visible(true);
-                    self.window.set_minimized(false);
-                    self.window.focus_window();
-                }
-                WindowRequest::Hide => self.window.set_visible(false),
-                WindowRequest::Minimize => self.window.set_minimized(true),
-                WindowRequest::Maximize(on) => self.window.set_maximized(on),
-                WindowRequest::Close => self.host.close_requested(),
-            }
-        }
-    }
-
-    fn after_input(&mut self, el: &ActiveEventLoop) {
-        self.apply_window_requests();
-        if let Some(path) = self.host.capture.take()
-            && let Err(e) = self.capture(&path)
-        {
-            eprintln!("capture {}: {e}", path.display());
-        }
-        if self.host.dirty {
-            self.window.request_redraw();
-        }
-        if self.host.cursor != self.cursor {
-            self.cursor = self.host.cursor;
-            self.window.set_cursor(self.cursor);
-        }
-        if self.host.quit {
-            el.exit();
-        }
+        host.button(true);
     }
 
     /// Paint now and save the window's content as PNG, without presenting it.
-    fn capture(&mut self, path: &std::path::Path) -> std::io::Result<()> {
-        self.update_frame();
+    fn capture<V: View>(
+        &mut self,
+        host: &mut Host<V>,
+        path: &std::path::Path,
+    ) -> std::io::Result<()> {
+        self.update_frame(host);
         // Paint until the layout settles: some sizes come from the previous frame.
         for _ in 0..4 {
-            self.host.paint();
-            if !self.host.dirty {
+            host.paint();
+            if !host.dirty {
                 break;
             }
         }
-        let clear = self.host.view.background();
-        let host = &mut self.host;
+        let clear = host.view.background();
         let rgba = self
             .gpu
             .capture(&host.scene, &mut host.text.fonts, host.scale, clear);
@@ -511,31 +557,31 @@ impl<V: View> Live<V> {
             .map_err(std::io::Error::other)
     }
 
-    fn update_frame(&mut self) {
+    fn update_frame<V: View>(&mut self, host: &mut Host<V>) {
         use crate::WindowFrame;
-        self.host.window_frame = WindowFrame::System;
+        host.window_frame = WindowFrame::System;
         if self.titlebar.is_none() || self.window.fullscreen().is_some() {
             return;
         }
         #[cfg(target_os = "macos")]
         if let Some(button) = crate::macos::titlebar_controls(&self.window) {
-            self.host.window_frame = WindowFrame::Overlay(button);
+            host.window_frame = WindowFrame::Overlay(button);
         }
         #[cfg(any(windows, target_os = "linux"))]
         if !self.window.is_decorated() {
-            self.host.window_frame = WindowFrame::Client {
+            host.window_frame = WindowFrame::Client {
                 maximized: self.window.is_maximized(),
             };
         }
     }
 
-    fn frame(&mut self) {
-        if self.debug && self.host.frame_callbacks_pending() {
+    fn frame<V: View>(&mut self, host: &mut Host<V>) {
+        if self.debug && host.frame_callbacks_pending() {
             eprintln!("{:.1} ms: frame callbacks", since_start());
         }
-        self.host.frame_start();
+        host.frame_start();
         // A hidden window paints when it shows again.
-        if !self.host.dirty || !self.host.visible {
+        if !host.dirty || !host.visible {
             return;
         }
         // Occluded windows get no surface texture (wgpu on macOS); Occluded(false) retries.
@@ -555,11 +601,10 @@ impl<V: View> Live<V> {
             }
         };
         let t = Instant::now();
-        self.update_frame();
-        self.host.paint();
+        self.update_frame(host);
+        host.paint();
         let t_paint = t.elapsed();
-        let clear = self.host.view.background();
-        let host = &mut self.host;
+        let clear = host.view.background();
         self.gpu.render(
             target,
             &host.scene,
