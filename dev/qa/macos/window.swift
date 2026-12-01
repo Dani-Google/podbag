@@ -46,7 +46,6 @@ if args[1] == "ocr" {
 }
 let pid = Int32(args[1])!
 let app = NSRunningApplication(processIdentifier: pid)
-app?.activate(options: [.activateIgnoringOtherApps])
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
 guard let info = windows.first(where: { info in
     guard (info[kCGWindowOwnerPID as String] as? Int32) == pid,
@@ -61,12 +60,25 @@ let probe = Probe(pid: pid, id: id, onScreen: true, x: bounds["X"]!, y: bounds["
                   width: bounds["Width"]!, height: bounds["Height"]!, canPostInput: canPostInput)
 if args.count > 2 {
     guard canPostInput else { exit(4) }
+    guard let app = app else { exit(3) }
+    if !app.isActive {
+        app.activate(options: [.activateIgnoringOtherApps])
+        let deadline = Date().addingTimeInterval(3)
+        while !app.isActive && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        guard app.isActive else {
+            FileHandle.standardError.write(Data("Podbag did not receive keyboard focus\n".utf8))
+            exit(5)
+        }
+    }
     let source = CGEventSource(stateID: .hidSystemState)
     func sendKey(_ key: CGKeyCode, _ flags: CGEventFlags) {
         for pressed in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: pressed)
             event?.flags = flags
             event?.post(tap: .cghidEventTap)
+            if pressed { Thread.sleep(forTimeInterval: 0.06) }
         }
     }
     if args[2] == "click" {

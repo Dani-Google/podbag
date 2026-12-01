@@ -135,7 +135,12 @@ class Desktop:
         time.sleep(.35)
 
     def evidence(self, name, phrase):
-        return dict(text=self.wait(phrase), png=self.snapshot(name).name)
+        try:
+            text = self.wait(phrase)
+        except AssertionError:
+            self.snapshot(name + '-failed')
+            raise AssertionError(f'{phrase!r} missing from {name}: {self.words()}') from None
+        return dict(text=text, png=self.snapshot(name).name)
 
 
 def app_check(interactive=False):
@@ -180,10 +185,12 @@ def gui_cases(desktop):
             return
 
     def settings():
+        desktop.click('Migrate', left=True)
+        desktop.wait('All local engines')
         desktop.key(43, 1 << 20)  # Command+comma
         return desktop.evidence('desktop-settings', 'Language')
 
-    record('gui-settings', 'Command+comma', 'native Settings window with Language', settings)
+    record('gui-settings', 'focus Migrate, then Command+comma', 'native Settings window with Language', settings)
 
     def training():
         desktop.click('Training', left=True)
