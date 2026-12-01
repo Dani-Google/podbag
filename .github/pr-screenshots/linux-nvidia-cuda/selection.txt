@@ -1,0 +1,77 @@
+Second Linux boot on a single physical RTX 3060. Podbag source 843fb5c, merged as dfc2aa2.
+The first container checks use driver=nvidia,device=0. The five additional cases run through each of the Podbag CLI and Docker CLI connected to the Podbag service.
+all: driver=nvidia,all
+count: --read-only --gpus driver=nvidia,count=1
+uuid: driver=nvidia,device=<RTX 3060 UUID from the original Toolkit device inventory>
+invalid-index: driver=nvidia,device=99
+excessive-count: driver=nvidia,count=2
+
+Actual output:
+2026-12-01T12:08:42+09:00
+Host
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+HOST_CUDA_EXIT=0
+
+candidate cuda CLI
+podbag 0.4.1
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+DRIVER_MOUNT=/usr/lib/x86_64-linux-gnu/libcuda.so.580.178.04 OPTIONS=ro,relatime
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+
+candidate cuda Docker API
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+DRIVER_MOUNT=/usr/lib/x86_64-linux-gnu/libcuda.so.580.178.04 OPTIONS=ro,relatime
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical CLI selector=all status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical CLI selector=count status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical CLI selector=uuid status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical CLI selector=invalid-index status=125 test=PASS
+  cause: NVIDIA device "99" is unavailable
+physical CLI selector=excessive-count status=125 test=PASS
+  cause: the requested count exceeds the available NVIDIA GPUs
+physical API selector=all status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical API selector=count status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical API selector=uuid status=0 test=PASS
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+physical API selector=invalid-index status=125 test=PASS
+docker: Error response from daemon: cannot configure NVIDIA GPUs: NVIDIA device "99" is unavailable (install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host)
+physical API selector=excessive-count status=125 test=PASS
+docker: Error response from daemon: cannot configure NVIDIA GPUs: the requested count exceeds the available NVIDIA GPUs (install or update the NVIDIA driver and NVIDIA Container Toolkit on the Linux host)
+MATRIX_QA_EXIT=0
+
+Host recheck later in this boot:
+2026-12-01T12:46:35+09:00
+CUDA_DEVICE=NVIDIA GeForce RTX 3060 Laptop GPU
+CUDA_DEVICE_COUNT=1 CUDA_DRIVER_API=13000
+CUDA_KERNEL 7.5 + 4.25 = 11.75
+CUDA_KERNEL -6.5 + 2.25 = -4.25
+CUDA_COMPUTE_PASS
+HOST_RECHECK_EXIT=0
+NVIDIA GeForce RTX 3060 Laptop GPU, 580.178.04, None
