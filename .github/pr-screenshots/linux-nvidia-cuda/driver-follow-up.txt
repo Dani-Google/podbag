@@ -1,0 +1,21 @@
+2026-12-01 KST, same Linux boot and RTX 3060.
+
+11:14:18  Last successful physical CLI/Docker API probe completed.
+2026-12-01T11:15:12+09:00 NVRM: Xid (PCI:0000:01:00): 119, pid=14017, name=nvidia-smi, Timeout after 6s of waiting for RPC response from GPU0 GSP! Expected function 76 (GSP_RM_CONTROL) sequence 4731 (0x2080205b 0x4).
+2026-12-01T11:15:18+09:00 NVRM: Xid (PCI:0000:01:00): 119, pid=14017, name=nvidia-smi, Timeout after 6s of waiting for RPC response from GPU0 GSP! Expected function 76 (GSP_RM_CONTROL) sequence 4732 (0x20800a81 0x4).
+2026-12-01T11:15:27+09:00 NVRM: Xid (PCI:0000:01:00): 119, pid=18431, name=nvidia-smi, Timeout after 6s of waiting for RPC response from GPU0 GSP! Expected function 103 (GSP_RM_ALLOC) sequence 4733 (0x0 0x78).
+2026-12-01T11:15:27+09:00 NVRM: Xid (PCI:0000:01:00): 154, GPU recovery action changed from 0x0 (None) to 0x1 (GPU Reset Required)
+
+11:28  Subsequent host and GPU selection checks. Toolkit discovery returned GPU requires reset.
+cuInit failed: 100 b'CUDA_ERROR_NO_DEVICE'
+HOST_CUDA_EXIT=1
+physical CLI selector=all status=125 test=FAIL
+physical CLI selector=count status=125 test=FAIL
+physical CLI selector=uuid status=125 test=FAIL
+physical CLI selector=invalid-index status=125 test=FAIL
+physical CLI selector=excessive-count status=125 test=FAIL
+physical API selector=all status=125 test=FAIL
+physical API selector=count status=125 test=FAIL
+physical API selector=uuid status=125 test=FAIL
+physical API selector=invalid-index status=125 test=FAIL
+physical API selector=excessive-count status=125 test=FAIL
