@@ -21,6 +21,9 @@ pub fn route(req: &Request, ctx: &Ctx, rest: &str) -> Option<Reply> {
         ("GET", "search") => search(req),
         ("POST", "load") => load(),
         ("GET", "get") => save(req.query.all("names")),
+        ("GET", r) if r.ends_with("/layer-changes") => {
+            layer_changes(ctx, &r[..r.len() - "/layer-changes".len()])
+        }
         ("GET", r) if r.ends_with("/files") => files(ctx, &r[..r.len() - "/files".len()]),
         ("GET", r) if r.ends_with("/json") => inspect(ctx, &r[..r.len() - "/json".len()]),
         ("GET", r) if r.ends_with("/get") => save(vec![&r[..r.len() - "/get".len()]]),
@@ -161,14 +164,28 @@ fn files(ctx: &Ctx, name: &str) -> Reply {
                     *name = docker_image_name(name);
                 }
             }
-            Reply::Chunked {
-                content_type: "application/json",
-                body: Box::new(move |writer| {
-                    serde_json::to_writer(writer, &report).map_err(std::io::Error::other)
-                }),
-            }
+            file_report(report)
         }
         Err(e) => reply_error(&e),
+    }
+}
+
+fn layer_changes(ctx: &Ctx, name: &str) -> Reply {
+    let Some(store) = Store::open_existing(&ctx.dirs) else {
+        return message(404, format!("No such image: {name}"));
+    };
+    match store.image_layer_changes(name) {
+        Ok(report) => file_report(report),
+        Err(e) => reply_error(&e),
+    }
+}
+
+fn file_report(report: impl serde::Serialize + Send + 'static) -> Reply {
+    Reply::Chunked {
+        content_type: "application/json",
+        body: Box::new(move |writer| {
+            serde_json::to_writer(writer, &report).map_err(std::io::Error::other)
+        }),
     }
 }
 

@@ -2754,7 +2754,7 @@ mod tests {
         let socket = tmp.path().join("engine.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let service = std::thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..4 {
                 handle_connection(listener.accept().unwrap().0, &ctx);
             }
         });
@@ -2764,6 +2764,30 @@ mod tests {
         });
         let report = client.image_files(&selected.digest).unwrap();
         assert_eq!(client.image_files("missing:v1").unwrap_err().status, 404);
+        let history = client.image_layer_changes(&selected.digest).unwrap();
+        assert_eq!(
+            client.image_layer_changes("missing:v1").unwrap_err().status,
+            404
+        );
+        use files::FileChange::{Added, Modified};
+        let paths = |n: usize| {
+            history[n]
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), &f.change))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            paths(0),
+            [
+                ("/app", &Added),
+                ("/copy", &Added),
+                ("/lib", &Added),
+                ("/removed", &Added)
+            ]
+        );
+        assert_eq!(paths(1), [("/app", &Modified)]);
+        assert_eq!(history[1].layer.created_by, "COPY app /app");
         service.join().unwrap();
         assert_eq!(
             report
@@ -2791,6 +2815,47 @@ mod tests {
         assert_eq!(report.images[1].digest, old.digest);
         assert!(report.images[1].names.is_empty());
         assert!(!store.has_artifact(&selected.digest));
+    }
+
+    #[test]
+    fn layer_changes_compare_the_final_entry_with_the_parent_before_whiteouts() {
+        use files::FileChange::{Added, Modified};
+        let tmp = tempfile::tempdir().unwrap();
+        let store = open(&tmp);
+        let image = store
+            .import_for_test(
+                "history",
+                vec![
+                    timed_layer(&[
+                        ("dir/keep", b"a", 1),
+                        ("dir/hide", b"x", 1),
+                        ("mtime", b"a", 1),
+                        ("same", b"a", 1),
+                    ]),
+                    timed_layer(&[
+                        ("dir/.wh..wh..opq", b"", 1),
+                        ("dir/keep", b"b", 1),
+                        ("same", b"b", 1),
+                        ("same", b"a", 1),
+                        ("mtime", b"a", 2),
+                    ]),
+                    timed_layer(&[("dir/hide", b"x", 1), ("dir/.wh.keep", b"", 1)]),
+                    timed_layer(&[(".wh.mtime", b"", 1)]),
+                ],
+                1,
+            )
+            .unwrap();
+        let report = store.image_layer_changes(&image.digest).unwrap();
+        let paths = |i: usize| {
+            report[i]
+                .files
+                .iter()
+                .map(|f| (f.path.as_str(), &f.change))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(paths(1), [("/dir/keep", &Modified), ("/mtime", &Modified)]);
+        assert_eq!(paths(2), [("/dir/hide", &Added)]);
+        assert!(paths(3).is_empty());
     }
 
     /// Regular files with the given contents and modification times.

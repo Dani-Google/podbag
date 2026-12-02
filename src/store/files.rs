@@ -3,7 +3,7 @@
 use super::{EntryKind, ImageRecord, Store, tree};
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ImageFiles {
@@ -38,6 +38,42 @@ pub struct FileImage {
     pub names: Vec<String>,
 }
 
+/// Files visible at the end of this layer that differ from its parent tree.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LayerChanges {
+    #[serde(flatten)]
+    pub layer: FileLayer,
+    pub files: Vec<ChangedFile>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ChangedFile {
+    pub path: String,
+    pub change: FileChange,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileChange {
+    Added,
+    Modified,
+}
+
+fn file_layers(record: &ImageRecord) -> impl Iterator<Item = FileLayer> + '_ {
+    let history = record
+        .history_with_layers()
+        .into_iter()
+        .filter(|h| !h.empty_layer);
+    record
+        .diff_ids
+        .iter()
+        .zip(history)
+        .map(|(id, h)| FileLayer {
+            diff_id: id.clone(),
+            created_by: h.created_by,
+        })
+}
+
 impl Store {
     pub(super) fn merged_tree(&self, record: &ImageRecord) -> Result<tree::Tree> {
         tree::merge(&self.read_image_layers(record)?)
@@ -47,6 +83,50 @@ impl Store {
         let mut layers = Vec::with_capacity(record.diff_ids.len());
         for id in &record.diff_ids {
             layers.push(self.read_layer_index(id)?.entries);
+        }
+        Ok(layers)
+    }
+
+    /// Replay just this image, retaining the parent entry only for paths the layer writes.
+    pub fn image_layer_changes(&self, name: &str) -> Result<Vec<LayerChanges>> {
+        let _lock = self.lock(false)?;
+        let (_, record) = self.find(name)?;
+        let mut tree = tree::Tree::default();
+        let mut layers = Vec::with_capacity(record.diff_ids.len());
+        for layer in file_layers(&record) {
+            let index = self.read_layer_index(&layer.diff_id)?;
+            let mut before = BTreeMap::new();
+            for entry in &index.entries {
+                if !matches!(
+                    entry.kind,
+                    EntryKind::Dir | EntryKind::Whiteout | EntryKind::Opaque
+                ) {
+                    let path = entry.path.as_str();
+                    before
+                        .entry(path)
+                        .or_insert_with(|| tree.entries.get(path).cloned());
+                }
+            }
+            tree.apply_layer(&index.entries, |_| {})?;
+            let files = before
+                .into_iter()
+                .filter_map(|(path, old)| {
+                    let new = tree.entries.get(path)?;
+                    if new.kind == EntryKind::Dir || old.as_ref() == Some(new) {
+                        return None;
+                    }
+                    let change = if old.is_some() {
+                        FileChange::Modified
+                    } else {
+                        FileChange::Added
+                    };
+                    Some(ChangedFile {
+                        path: format!("/{path}"),
+                        change,
+                    })
+                })
+                .collect();
+            layers.push(LayerChanges { layer, files });
         }
         Ok(layers)
     }
@@ -130,19 +210,7 @@ impl Store {
         for file in &mut files {
             file.owners = group_ids[file.owners];
         }
-        let history = selected
-            .history_with_layers()
-            .into_iter()
-            .filter(|item| !item.empty_layer);
-        let layers = selected
-            .diff_ids
-            .into_iter()
-            .zip(history)
-            .map(|(diff_id, item)| FileLayer {
-                diff_id,
-                created_by: item.created_by,
-            })
-            .collect();
+        let layers = file_layers(&selected).collect();
         Ok(ImageFiles {
             layers,
             files,

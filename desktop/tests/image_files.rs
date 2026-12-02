@@ -1,6 +1,6 @@
 //! Selection in the Files tab follows the stored object's image membership.
 
-use podbag_desktop::views::{detail, image_files};
+use podbag_desktop::views::{detail, image_files, image_layers};
 use podbag_desktop::{Desktop, Msg, Options};
 use podbag_desktop_core::{Backend, mock};
 use podbag_ui::testing::Harness;
@@ -44,6 +44,28 @@ fn file_selection_shows_shared_and_exclusive_owners() {
     h.message(Msg::Wake);
     h.repaint();
     assert!(h.shows("Only this image uses this file."));
+    h.click_id(image_files::FILES.with("source-layer"));
+    h.message(Msg::Wake);
+    h.repaint();
+    assert!(h.shows("Layer 2 of 2"), "{:?}", h.texts());
+    assert!(h.shows("/etc/os-release"));
+    assert!(h.shows("Modified"));
+    assert!(!h.shows("/bin/sh"));
+    h.click_id(image_layers::LAYERS.with(("row", 0usize)));
+    assert!(h.shows("Layer 1 of 2"));
+    assert!(h.shows("Added"));
+    assert!(!h.shows("Modified"));
+    assert!(h.shows("/bin/sh"));
+    h.view_mut()
+        .app
+        .engine
+        .as_mut()
+        .unwrap()
+        .image_layer_changes = false;
+    h.view_mut().app.command("detail images 0");
+    h.repaint();
+    assert!(h.hitbox(detail::TABS.with(3usize)).is_some());
+    assert!(h.hitbox(detail::TABS.with(4usize)).is_none());
     h.view_mut().app.engine.as_mut().unwrap().image_files = false;
     h.view_mut().app.command("detail images 0");
     h.repaint();

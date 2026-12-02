@@ -69,6 +69,11 @@ pub trait Api: Send + Sync {
     }
     fn inspect(&self, kind: Kind, id: &str) -> Result<Value, String>;
     fn image_files(&self, session: u64, id: &str) -> Result<crate::ImageFiles, String>;
+    fn image_layer_changes(
+        &self,
+        session: u64,
+        id: &str,
+    ) -> Result<Vec<crate::LayerChanges>, String>;
     fn analyze_image(
         &self,
         session: u64,
@@ -324,6 +329,17 @@ impl Api for Desktop {
 
     fn networks(&self) -> Result<Vec<NetworkSummary>, String> {
         self.current().networks()
+    }
+
+    fn image_layer_changes(
+        &self,
+        session: u64,
+        id: &str,
+    ) -> Result<Vec<crate::LayerChanges>, String> {
+        self.session(session)?
+            .client
+            .image_layer_changes(id)
+            .map_err(|e| e.message)
     }
 
     fn image_files(&self, session: u64, id: &str) -> Result<crate::ImageFiles, String> {

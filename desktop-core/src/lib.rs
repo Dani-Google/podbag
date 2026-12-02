@@ -57,7 +57,9 @@ pub use podbag::dashboard::cli::{EngineConfigRequest, VmStorageEdit};
 pub use podbag::dashboard::lab;
 pub use podbag::image::proxy::{Mode as RegistryProxyMode, Settings as RegistryProxySettings};
 pub use podbag::network::NetworkPreferences;
-pub use podbag::store::files::{FileImage, FileLayer, ImageFile, ImageFiles};
+pub use podbag::store::files::{
+    ChangedFile, FileChange, FileImage, FileLayer, ImageFile, ImageFiles, LayerChanges,
+};
 pub use podbag::vm::DiskStorage;
 
 use std::sync::{Mutex, MutexGuard};

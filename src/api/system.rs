@@ -46,6 +46,7 @@ pub fn version() -> Reply {
         json!({
             "Platform": {"Name": "podbag"},
             "PodbagImageFiles": true,
+            "PodbagImageLayerChanges": true,
             "Components": [{
                 "Name": "Engine",
                 "Version": v,

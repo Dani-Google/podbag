@@ -26,6 +26,8 @@ pub struct EngineStatus {
     pub reachable: bool,
     /// The connected endpoint advertises Podbag's file sharing report.
     pub image_files: bool,
+    /// The endpoint can compare each image layer with its parent filesystem.
+    pub image_layer_changes: bool,
     /// macOS and Windows: `running`, `stopped` or `not set up`.
     pub vm: Option<String>,
     pub version: Option<String>,
@@ -101,6 +103,7 @@ pub fn engine(target: &Target, client: &Client, podbag: &Path, start_vm: bool) -
     match client.version() {
         Ok(v) => {
             status.reachable = true;
+            status.image_layer_changes = v["PodbagImageLayerChanges"].as_bool().unwrap_or(false);
             status.image_files = v["PodbagImageFiles"].as_bool().unwrap_or(false);
             let name = v["Platform"]["Name"].as_str().unwrap_or("Engine");
             status.version = Some(format!(

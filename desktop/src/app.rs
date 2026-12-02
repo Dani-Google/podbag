@@ -171,6 +171,7 @@ pub enum Tab {
     Inspect,
     Analysis,
     Files,
+    Layers,
 }
 
 impl Tab {
@@ -181,6 +182,7 @@ impl Tab {
             Tab::Inspect => "detail.inspect",
             Tab::Analysis => "detail.analysis",
             Tab::Files => "detail.files",
+            Tab::Layers => "detail.layers",
         }
     }
 }
@@ -198,6 +200,7 @@ pub struct Detail {
     pub stats: Option<String>,
     pub analysis: views::image_analysis::State,
     pub files: views::image_files::State,
+    pub layers: views::image_layers::State,
 }
 
 impl Detail {
@@ -212,6 +215,7 @@ impl Detail {
             stats: None,
             analysis: views::image_analysis::State::default(),
             files: views::image_files::State::default(),
+            layers: views::image_layers::State::default(),
         }
     }
 }
@@ -549,6 +553,10 @@ impl Desktop {
 
     pub fn supports_image_files(&self) -> bool {
         self.engine.as_ref().is_some_and(|e| e.image_files)
+    }
+
+    pub fn supports_image_layers(&self) -> bool {
+        self.engine.as_ref().is_some_and(|e| e.image_layer_changes)
     }
 
     pub fn has_vm(&self) -> bool {
@@ -1225,6 +1233,7 @@ impl Desktop {
                 });
             }
             Tab::Files => views::image_files::load(self),
+            Tab::Layers => views::image_layers::load(self),
             Tab::Info => self.load_extras(),
             _ => {}
         }
@@ -1901,6 +1910,9 @@ impl Desktop {
                         Some("inspect") => Tab::Inspect,
                         Some("files") if kind == Kind::Images && self.supports_image_files() => {
                             Tab::Files
+                        }
+                        Some("layers") if kind == Kind::Images && self.supports_image_layers() => {
+                            Tab::Layers
                         }
                         Some("analysis") if kind == Kind::Images => Tab::Analysis,
                         _ => Tab::Info,

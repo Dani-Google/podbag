@@ -31,7 +31,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         return;
     };
     let row = d.lists.find(kind, &id);
-    if row.is_none() && !matches!(tab, Tab::Analysis | Tab::Files) {
+    if row.is_none() && !matches!(tab, Tab::Analysis | Tab::Files | Tab::Layers) {
         // Not (yet) in the lists: the page waits for them.
         let text = d.t("engine.checking");
         ui.p.label(
@@ -95,7 +95,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         return; // an action left or changed the page
     }
     // The tabs.
-    let list: Vec<Tab> = if kind == Kind::Containers {
+    let mut list: Vec<Tab> = if kind == Kind::Containers {
         vec![Tab::Info, Tab::Logs, Tab::Inspect]
     } else if kind == Kind::Images && d.supports_image_files() {
         vec![Tab::Info, Tab::Inspect, Tab::Analysis, Tab::Files]
@@ -104,6 +104,9 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     } else {
         vec![Tab::Info, Tab::Inspect]
     };
+    if kind == Kind::Images && d.supports_image_layers() {
+        list.push(Tab::Layers);
+    }
     let labels: Vec<String> = list.iter().map(|t| d.t(t.key())).collect();
     let tab_bar = r.cut_top(42.);
     ui.p.border_bottom(tab_bar, t.line);
@@ -121,6 +124,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         }
         Tab::Logs => logs(d, ui, panel),
         Tab::Files => super::image_files::paint(d, ui, panel),
+        Tab::Layers => super::image_layers::paint(d, ui, panel),
         Tab::Analysis => super::image_analysis::paint(d, ui, panel),
         Tab::Inspect => {
             let Some(det) = &mut d.detail else { return };

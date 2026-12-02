@@ -716,6 +716,7 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         shell: true,
         reachable: !matches!(scenario, Scenario::Offline | Scenario::VmStopped),
         image_files: false,
+        image_layer_changes: false,
         vm: Some(if scenario == Scenario::VmStopped { "stopped" } else { "running" }.into()),
         version: Some("podbag 0.1.0 (API 1.47)".into()),
         error: match scenario {
@@ -755,6 +756,7 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         e.version = Some(selected.into());
     }
     e.image_files = e.engine == "podbag" && e.reachable;
+    e.image_layer_changes = e.image_files;
     e
 }
 
@@ -1168,6 +1170,37 @@ impl Api for Mock {
             total_bytes: 8320,
             images,
         })
+    }
+
+    fn image_layer_changes(
+        &self,
+        session: u64,
+        id: &str,
+    ) -> Result<Vec<crate::LayerChanges>, String> {
+        use crate::{ChangedFile, FileChange, LayerChanges};
+        let report = self.image_files(session, id)?;
+        let changes = [
+            vec![
+                ("/bin/sh", FileChange::Added),
+                ("/etc/os-release", FileChange::Added),
+            ],
+            vec![("/etc/os-release", FileChange::Modified)],
+        ];
+        Ok(report
+            .layers
+            .into_iter()
+            .zip(changes)
+            .map(|(layer, changes)| LayerChanges {
+                layer,
+                files: changes
+                    .into_iter()
+                    .map(|(path, change)| ChangedFile {
+                        path: path.into(),
+                        change,
+                    })
+                    .collect(),
+            })
+            .collect())
     }
 
     /// A sample, whatever the object.

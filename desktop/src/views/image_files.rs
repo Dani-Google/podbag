@@ -77,6 +77,8 @@ pub fn load(d: &mut Desktop) {
 
 pub fn paint(d: &mut Desktop, ui: &mut Ui, mut panel: Rect) {
     let tr = d.tr;
+    let supports_layers = d.supports_image_layers();
+    let mut open_layer = None;
     let state = &mut d.detail.as_mut().unwrap().files;
     let t = ui.theme;
     let refresh = button::icon_button(
@@ -182,16 +184,32 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut panel: Rect) {
                 FILES.with("details"),
                 side,
                 &mut state.details,
-                |ui, r| file_details(ui, tr, r, report, index),
+                |ui, r| {
+                    let (h, clicked) = file_details(ui, tr, r, report, index, supports_layers);
+                    if clicked {
+                        open_layer = Some(report.files[index].layer);
+                    }
+                    h
+                },
             );
         }
     }
-    if refresh {
+    if let Some(index) = open_layer {
+        super::image_layers::open(d, index);
+    } else if refresh {
         load(d);
     }
 }
 
-fn file_details(ui: &mut Ui, tr: Tr, r: Rect, report: &ImageFiles, index: usize) -> f32 {
+fn file_details(
+    ui: &mut Ui,
+    tr: Tr,
+    r: Rect,
+    report: &ImageFiles,
+    index: usize,
+    supports_layers: bool,
+) -> (f32, bool) {
+    let mut clicked = false;
     let file = &report.files[index];
     let t = ui.theme;
     let w = (r.w - 12.).max(1.);
@@ -226,7 +244,21 @@ fn file_details(ui: &mut Ui, tr: Tr, r: Rect, report: &ImageFiles, index: usize)
                 ("total", &report.layers.len().to_string()),
             ],
         );
-        y += blocks::text(ui, r.x, y, w, &source, t.ink) + 6.;
+        if supports_layers {
+            let width = button::width(ui, &source, None, false).min(w);
+            clicked = button::button(
+                ui,
+                FILES.with("source-layer"),
+                Rect::new(r.x, y, width, 30.),
+                &source,
+                None,
+                button::Kind::Normal,
+                true,
+            );
+            y += 36.;
+        } else {
+            y += blocks::text(ui, r.x, y, w, &source, t.ink) + 6.;
+        }
         y += blocks::small(ui, r.x, y, w, "Diff ID", t.ink2) + 2.;
         y += blocks::pre(ui, FILES.with("layer-id"), r.x, y, w, &layer.diff_id) + 8.;
         if !layer.created_by.is_empty() {
@@ -234,5 +266,5 @@ fn file_details(ui: &mut Ui, tr: Tr, r: Rect, report: &ImageFiles, index: usize)
             y += blocks::pre(ui, FILES.with("created-by"), r.x, y, w, &layer.created_by);
         }
     }
-    y - r.y
+    (y - r.y, clicked)
 }

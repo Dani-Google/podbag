@@ -27,12 +27,24 @@ pub(super) fn merge_tracking_files(
     layers: &[Vec<Entry>],
     mut file_at: impl FnMut(&str, usize),
 ) -> Result<Tree> {
-    let mut map: BTreeMap<String, Entry> = BTreeMap::new();
+    let mut tree = Tree::default();
     for (number, layer) in layers.iter().enumerate() {
+        tree.apply_layer(layer, |path| file_at(path, number))?;
+    }
+    Ok(tree)
+}
+
+impl Tree {
+    pub(super) fn apply_layer(
+        &mut self,
+        layer: &[Entry],
+        mut file_at: impl FnMut(&str),
+    ) -> Result<()> {
+        let map = &mut self.entries;
         for e in layer {
             match e.kind {
-                EntryKind::Whiteout => remove_subtree(&mut map, &e.path, true),
-                EntryKind::Opaque => remove_subtree(&mut map, &e.path, false),
+                EntryKind::Whiteout => remove_subtree(map, &e.path, true),
+                EntryKind::Opaque => remove_subtree(map, &e.path, false),
                 _ => {}
             }
         }
@@ -58,20 +70,20 @@ pub(super) fn merge_tracking_files(
                     }
                 };
             }
-            ensure_parents(&mut map, &e.path);
+            ensure_parents(map, &e.path);
             let replaces_dir = map
                 .get(&e.path)
                 .is_some_and(|old| old.kind == EntryKind::Dir);
             if replaces_dir && e.kind != EntryKind::Dir {
-                remove_subtree(&mut map, &e.path, false);
+                remove_subtree(map, &e.path, false);
             }
             if matches!(e.kind, EntryKind::File { .. }) {
-                file_at(&e.path, number);
+                file_at(&e.path);
             }
             map.insert(e.path.clone(), e);
         }
+        Ok(())
     }
-    Ok(Tree { entries: map })
 }
 
 /// Remove everything below `path` (and `path` itself when `include_self`). "" is the root.
