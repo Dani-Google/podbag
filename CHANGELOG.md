@@ -69,13 +69,13 @@
   that a writable runtime directory has incorrect permissions.
 - Training practice pages show the name of each step's action button.
 - Migration resolves short names for local Podman images and containers that use them.
+- On macOS, the VM's console log shows what the kernel recorded when a signal ended the
+  VM's agent: the fault's address, instruction and file.
 - Desktop Settings scrolls to the selected search result.
 - On macOS, registry login can use the account's Keychain from an isolated configuration.
   Custom registry accounts are matched by host.
 - On macOS, the Edit menu and its shortcuts cut, copy, paste and select all in Desktop
   text fields.
-- On macOS, the VM's console log shows what the kernel recorded when a signal ended the
-  VM's agent: the fault's address, instruction and file.
 
 ## v0.4.0 (2026-11-28)
 
