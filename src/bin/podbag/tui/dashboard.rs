@@ -58,7 +58,7 @@ pub fn page(
     page: Page,
 ) -> Result<Change> {
     match page {
-        Page::Kubernetes => resources::cluster(ui, false)?,
+        Page::Kubernetes => super::local_kubernetes::open(ui)?,
         Page::Migration => {
             if ui.menu("migration.title", &["settings.engine", "nav.kubernetes"])? == 0 {
                 resources::migrate_engine(ui, exe)?
@@ -91,7 +91,6 @@ pub fn open(
             "analysis.scan",
             "nav.models",
             "nav.extensions",
-            "kube.localTitle",
         ]);
     }
     let i = ui.menu("col.actions", &keys)?;
@@ -100,7 +99,6 @@ pub fn open(
         "analysis.scan" => super::containers::scan(ui, target, image)?,
         "nav.models" => super::tools::models(ui, runner)?,
         "nav.extensions" => super::tools::addons(ui, target)?,
-        "kube.localTitle" => super::tools::cluster(ui)?,
         "volume.create" => {
             return resources::volume(ui, &Client::new(target.endpoint.clone()))
                 .map(Change::Volume);
@@ -190,7 +188,6 @@ fn settings(ui: &mut Screen, target: &Target, exe: &Path) -> Result<Change> {
             ui.message(&target.endpoint.describe(), &info.to_string())?;
         }
         "settings.builders" => super::tools::buildx(ui, target)?,
-        "kube.localTitle" => super::tools::cluster(ui)?,
         "engineConfig.title" => super::settings::config(ui, exe)?,
         "settings.network" => super::settings::network(ui, exe)?,
         "settings.registryProxy" => super::settings::proxy(ui, exe)?,

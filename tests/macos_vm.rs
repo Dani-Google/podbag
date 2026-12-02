@@ -1108,7 +1108,7 @@ fn synchronized_share_moves_edits_across_the_vm_restart() {
         return;
     }
     use std::os::unix::fs::PermissionsExt;
-    let mac = Mac::bare(60);
+    let mac = Mac::new(60);
     let project = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let source = project.path().join("original");
     std::fs::write(&source, "from host\n").unwrap();
@@ -1129,7 +1129,6 @@ fn synchronized_share_moves_edits_across_the_vm_restart() {
     let share = status(&["vm", "sync", "add", "project", name]);
     assert_eq!(share["volume"], "podbag-sync-project");
     let alpine = IMAGES[0].0;
-    mac.ok(&["pull", alpine]);
     let empty = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
     let empty_path = empty.path().canonicalize().unwrap();
     status(&["vm", "sync", "add", "empty", empty_path.to_str().unwrap()]);
@@ -1213,7 +1212,7 @@ fn configured_mac_folder_reaches_cli_and_docker_after_restart() {
     if !enabled() {
         return;
     }
-    let mac = Mac::bare(60);
+    let mac = Mac::new(60);
     let image = IMAGES[0].0;
     let folder = tempfile::Builder::new()
         .prefix("podbag shared folder ")
@@ -1226,7 +1225,7 @@ fn configured_mac_folder_reaches_cli_and_docker_after_restart() {
     std::fs::write(folder.path().join("note"), "from the Mac\n").unwrap();
 
     assert_eq!(mac.run(&read).status.code(), Some(125));
-    mac.ok(&["pull", image]);
+    mac.ok(&["vm", "start"]);
     mac.ok(&["vm", "set", "--share", "/Users", "--share", path]);
     assert_eq!(status_json(&mac)["pending"], true);
     assert_eq!(mac.run(&read).status.code(), Some(125));

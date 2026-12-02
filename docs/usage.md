@@ -1274,6 +1274,25 @@ podbag migrate --from context:staging --to podbag container web
 
 #### Kubernetes commands
 
+Manage the same local cluster from the CLI, the TUI or Desktop. On macOS, creation
+uses the Podbag VM by default. Use `--engine current` to select the local engine from
+your Docker configuration. Linux and Windows use that engine by default. Desktop
+packages supply Kind beside the executable. A standalone CLI needs `kind` on its PATH.
+See [Local development cluster](#local-development-cluster) for prerequisites.
+
+```sh
+podbag kube status                      # JSON object, or null if no local cluster exists
+podbag kube create --nodes 2            # One control plane and one worker
+podbag kube create --help               # Engine and Kubernetes version options
+```
+
+`podbag kube reset` recreates the managed cluster with its saved settings.
+`podbag kube delete` removes it. Both commands erase its workloads and data.
+Pass `--context <managed-context>` to either command to require the exact context
+reported by `status`. In `podbag tui`, press **F6** and choose **Install local Kubernetes**
+or **Manage local cluster**. The TUI asks for confirmation before resetting or removing it.
+Choose **Kubernetes resources** to browse any configured cluster.
+
 - Install `kubectl` on the host.
 - `--context` selects a kubeconfig context.
 - The context's default namespace applies. `--namespace` selects another one. `-A`
@@ -1493,13 +1512,12 @@ podbag lab remove container-network
 |---|---|
 | Run container | Create and start a container on the selected engine. From Images, the form starts with the selected image. Set the name, ports, environment, mounts, command, restart policy and automatic removal. A missing image is pulled first. The new container opens in Logs |
 | Scan image | Run local Trivy on the selected engine’s image. Browse packages and findings by severity. From Images the scan uses the selected row |
-| Local cluster | Create, inspect, reset or remove the Podbag-managed Kind cluster. Choose the Kubernetes version and node count. macOS also offers the Podbag VM provider |
 | Models | Start or stop a private Ollama runner, pull a model, generate text and unload the model. Esc during a download or generation stops the runner. Quitting the TUI stops its runner |
 | Extensions | Install a local manifest, enable or disable the extension, view its content, change engine-summary permission or remove it. Desktop and TUI share installed extensions and models |
 | Create volume | Create a named volume on the selected engine |
 | Pull image / Log in | Choose a registry, sign in, search Docker Hub or pull a reference |
 | Import from Docker | With Podbag selected, copy one or more tagged images from Docker. Press `Space` to mark tags and `Enter` to review |
-| Kubernetes | Choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
+| Kubernetes | Install, inspect, reset or remove the local Kind cluster. Choose a version, node count and, on macOS, a provider. To browse resources, choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
 | Migrate | Browse all local engines or select a source. Choose a resource and destination. For Kubernetes, choose the destination namespace. Review the transfer, follow its progress and verify the destination |
 | Tutorials | Install a local `.podbag` lesson, create a practice volume, edit JSON, serve it over HTTP, read the response and remove the module. `Ctrl+S` saves the file |
 | Settings | Connect to an engine, inspect it, check for updates, install an update, open a host shell or the project page. Set the terminal language and theme. Manage sign-in startup when Podbag Desktop is installed |
@@ -1580,7 +1598,7 @@ podbag lab remove container-network
   step, for example **In progress · 2/10**. The window checks every minute, and every
   5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
-- Open **Kubernetes** and choose a **Cluster context** from the host's kubeconfig.
+- To browse a host kubeconfig, open **Kubernetes**. Close the installer if it opens, then select **Use an existing cluster** and choose a **Cluster context**.
   **Current context** follows the active kubectl context. The selector applies only to
   Podbag and works while the selected container engine is offline.
 - Install `kubectl` on the desktop host. Browse Pods, Services, Deployments and
@@ -1623,13 +1641,16 @@ podbag lab remove container-network
 
 #### Local development cluster
 
-- Install [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), `kubectl`, and the
-  Docker CLI on the desktop host. To use a separate Docker engine, select a local Docker
-  context that runs Linux containers.
-- Open **Local cluster** in Settings, or select it from the Kubernetes page. Enter a
-  Kubernetes release tag supported by your kind version, or keep the kind default.
+- Podbag Desktop packages include [Kind](https://kind.sigs.k8s.io/). If you run Desktop
+  from a Cargo build, install `kind` on your PATH. Install `kubectl` and the Docker CLI on
+  the desktop host. To use a separate Docker engine, select a local Docker context that
+  runs Linux containers.
+- Open **Kubernetes**. On the first visit without a ready local cluster, Desktop opens
+  **Install local Kubernetes**. You can reopen the installer from the page or from
+  **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
   Choose the node count and select **Create cluster**. The first node is the control
-  plane, and the remaining nodes are workers.
+  plane, and the remaining nodes are workers. The installer shows progress until creation finishes.
+  You can close it and reopen it while the cluster is being created.
 - The API server listens on loopback. The app stores the kubeconfig in its private
   `local-kubernetes` directory and includes that context in the cluster selector. Your
   normal kubeconfig and its current context are left alone.
@@ -1639,7 +1660,7 @@ podbag lab remove container-network
 
 **Podbag VM on macOS**
 
-- Choose **Podbag virtual machine** in the **Local cluster** form. Desktop starts its
+- **Podbag virtual machine** is the default in the **Local cluster** form. Desktop starts its
   VM and uses a private Docker socket for the Kind operation. The Kubernetes API is
   available on the Mac's loopback address. The Docker CLI is required for Kind.
 - Use an updated Podbag build and VM guest. The guest exposes its kernel modules

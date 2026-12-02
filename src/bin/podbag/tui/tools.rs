@@ -1,75 +1,13 @@
 //! Desktop tools that operate on the host or the selected engine.
 use super::dialog::{Error, Result, Screen};
 use podbag::client::{Client, Target};
-use podbag::dashboard::{
-    builders, extensions, folders, local_kubernetes as kube, model_runner as model,
-};
+use podbag::dashboard::{builders, extensions, folders, model_runner as model};
 use std::path::{Path, PathBuf};
 
 fn directory(name: &str) -> Result<PathBuf> {
     folders::data_dir()
         .map(|dir| dir.join(name))
         .ok_or_else(|| Error::Failed("The application data directory is unavailable.".into()))
-}
-
-pub fn cluster(ui: &mut Screen) -> Result<()> {
-    if let Some(cluster) = kube::status()? {
-        let action = ui.menu(
-            "kube.localTitle",
-            &["action.inspect", "kube.localReset", "action.remove"],
-        )?;
-        match action {
-            0 => ui.json("kube.localTitle", &cluster),
-            1 => {
-                ui.confirm(
-                    &format!("{} · {}", cluster.context, ui.t("kube.localResetConfirm")),
-                    "kube.localReset",
-                )?;
-                let new = ui.work(&ui.t("kube.localResetting"), |_| {
-                    kube::reset_context(&cluster.context)
-                })?;
-                ui.json("kube.localTitle", &new)
-            }
-            _ => {
-                ui.confirm(
-                    &format!("{} · {}", cluster.context, ui.t("kube.localRemoveConfirm")),
-                    "action.remove",
-                )?;
-                ui.work(&ui.t("kube.localRemoving"), |_| {
-                    kube::remove_context(&cluster.context)
-                })
-            }
-        }
-    } else {
-        let vm = cfg!(target_os = "macos")
-            && ui.menu(
-                "kube.localTitle",
-                &["kube.localPodbagVm", "kube.localDockerEngine"],
-            )? == 0;
-        let version = ui.field("kube.localVersion", "")?;
-        let nodes = ui
-            .field("kube.localNodes", "1")?
-            .trim()
-            .parse()
-            .map_err(|_| Error::Failed("Invalid node count".into()))?;
-        let version = Some(version.trim().to_owned());
-        ui.confirm(
-            &format!(
-                "{} · {}: {nodes}",
-                ui.t("kube.localTitle"),
-                ui.t("kube.localNodes")
-            ),
-            "kube.localCreate",
-        )?;
-        let result = ui.work(&ui.t("kube.localCreating"), |_| {
-            if vm {
-                kube::create_on_vm(version, nodes)
-            } else {
-                kube::create(version, nodes)
-            }
-        })?;
-        ui.json("kube.localTitle", &result)
-    }
 }
 
 pub fn buildx(ui: &mut Screen, target: &Target) -> Result<()> {

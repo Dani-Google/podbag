@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The Podbag Desktop installer. desktop/windows/build-msi.ps1 builds it with WiX:
-    -d Version=X.Y.Z -d App=podbag-desktop.exe -d Engine=podbag.exe -d Icon=icon.ico
+    -d Version=X.Y.Z -d App=podbag-desktop.exe -d Engine=podbag.exe
+    -d Kind=kind.exe -d KindLicense=LICENSE -d Icon=icon.ico
 
   It upgrades the installs of 0.3.2 and earlier in place. Those MSIs came from the Tauri
   bundler, so the values below keep its choices: the UpgradeCode (a v5 UUID of
@@ -84,6 +85,12 @@
       <Component Id="Engine">
         <File Id="Engine" Name="podbag.exe" Source="$(var.Engine)" KeyPath="yes" />
       </Component>
+      <Component Id="Kind">
+        <File Id="Kind" Name="podbag-kind.exe" Source="$(var.Kind)" KeyPath="yes" />
+      </Component>
+      <Component Id="KindLicense">
+        <File Id="KindLicense" Name="kind-LICENSE.txt" Source="$(var.KindLicense)" KeyPath="yes" />
+      </Component>
       <Component Id="RegistryEntries" Guid="2D636159-3621-55E7-BC5C-491E7A7865EB">
         <RegistryValue Root="HKCU" Key="Software\SteelCrab\Podbag Desktop" Name="InstallDir" Type="string" Value="[INSTALLDIR]" KeyPath="yes" />
       </Component>
@@ -136,6 +143,8 @@
              Display="expand">
       <ComponentRef Id="RegistryEntries" />
       <ComponentRef Id="Engine" />
+      <ComponentRef Id="Kind" />
+      <ComponentRef Id="KindLicense" />
       <Feature Id="ShortcutsFeature" Title="Shortcuts" Level="1">
         <ComponentRef Id="Path" />
         <ComponentRef Id="CMP_UninstallShortcut" />

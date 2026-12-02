@@ -268,7 +268,7 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
     ("run-from-image", &["nav images", "run alpine:3.22"], 1200.),
     (
         "routes",
-        &["nav kubernetes", "kube-context ocp", "kube routes"],
+        &["kube-context ocp", "nav kubernetes", "kube routes"],
         1200.,
     ),
     (
@@ -308,12 +308,12 @@ const SHOTS: &[Shot] = &[
     Shot {
         name: "kubernetes",
         scenario: Scenario::Default,
-        commands: &["kube pods"],
+        commands: &["kube-context", "kube pods"],
     },
     Shot {
         name: "kubernetes-services",
         scenario: Scenario::Default,
-        commands: &["kube services"],
+        commands: &["kube-context", "kube services"],
     },
     Shot {
         name: "settings",

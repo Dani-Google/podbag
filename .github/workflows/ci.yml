@@ -344,6 +344,13 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      # Kind v0.33.0 does not publish a native Windows ARM64 executable.
+      - uses: actions/setup-go@v6
+        if: matrix.arch == 'aarch64'
+        with:
+          go-version: '1.26.7'
+          architecture: arm64
+          cache: false
       - name: Package Windows desktop
         shell: pwsh
         run: ./desktop/windows/build-msi.ps1 -Arch ${{ matrix.arch }}

@@ -26,6 +26,7 @@ pub const SEARCH: Id = Id(0x006b_7562_6501);
 pub const TABLE: Id = Id(0x006b_7562_6502);
 
 pub struct KubeState {
+    pub browse_existing: bool,
     pub kind: KubeKind,
     pub all_namespaces: bool,
     /// None: the current context.
@@ -51,6 +52,7 @@ pub struct KubeState {
 impl KubeState {
     pub fn new(placeholder: &str) -> Self {
         Self {
+            browse_existing: false,
             kind: KubeKind::Pods,
             all_namespaces: false,
             context: None,
@@ -186,6 +188,10 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     let bar = r.cut_top(TOOLBAR_H);
     let title = d.t("nav.kubernetes");
     let title_right = title_bar(ui, bar, &title);
+    if !d.kube_resources_enabled() {
+        super::local_kubernetes::landing(d, ui, r);
+        return;
+    }
     let mut row = Row::new(bar.inset(20., 14., 20., 15.), 8.);
     let refresh = row.right_h(30., 30.);
     let label = d.t("kube.localTitle");
@@ -200,9 +206,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         button::Kind::Normal,
         true,
     ) {
-        let key = super::local_kubernetes::SECTION;
-        d.open_section(key);
-        d.focus_next = Some(super::settings::section_id(key));
+        super::local_kubernetes::open_installer(d);
     }
     let x = title_right + 12.;
     let w = (row.rest().right() - x - 12.).clamp(0., 280.);
@@ -226,6 +230,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         IconKind::Plain,
         true,
     ) {
+        super::local_kubernetes::refresh(d);
         d.kube_reload();
     }
     // The resource tabs and the all-namespaces toggle.
@@ -342,6 +347,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
             button::Kind::Primary,
             true,
         ) {
+            super::local_kubernetes::refresh(d);
             d.kube_reload();
         }
         return;
