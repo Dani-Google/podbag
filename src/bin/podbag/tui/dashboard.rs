@@ -11,6 +11,10 @@ use std::path::Path;
 
 pub enum Change {
     None,
+    Logs {
+        id: String,
+        name: String,
+    },
     Notice(String),
     Engine(Choice),
     Vm(bool),
@@ -68,14 +72,33 @@ pub fn page(
     Ok(Change::None)
 }
 
-pub fn open(ui: &mut Screen, target: &Target, exe: &Path, lab: &mut Lab) -> Result<Change> {
+pub fn open(
+    ui: &mut Screen,
+    target: &Target,
+    exe: &Path,
+    lab: &mut Lab,
+    runner: &podbag::dashboard::model_runner::ModelRunner,
+    image: Option<&super::app::Row>,
+) -> Result<Change> {
     let mut keys = vec!["volume.create", "action.pull", "pull.login"];
     keys.extend(Page::ALL.map(Page::label));
     if target.choice == Choice::Podbag {
         keys.insert(2, "import.button")
     }
+    if !in_practice() {
+        keys.extend([
+            "run.button",
+            "analysis.scan",
+            "nav.models",
+            "nav.extensions",
+        ]);
+    }
     let i = ui.menu("col.actions", &keys)?;
     match keys[i] {
+        "run.button" => return super::containers::create(ui, target, image),
+        "analysis.scan" => super::containers::scan(ui, target, image)?,
+        "nav.models" => super::tools::models(ui, runner)?,
+        "nav.extensions" => super::tools::addons(ui, target)?,
         "volume.create" => {
             return resources::volume(ui, &Client::new(target.endpoint.clone()))
                 .map(Change::Volume);
@@ -101,6 +124,35 @@ pub fn open(ui: &mut Screen, target: &Target, exe: &Path, lab: &mut Lab) -> Resu
     Ok(Change::None)
 }
 
+fn in_practice() -> bool {
+    std::env::var_os(podbag::volume_lesson::SCOPE).is_some()
+}
+
+fn advanced_settings(local: bool, practice: bool) -> Vec<&'static str> {
+    if practice {
+        return Vec::new();
+    }
+    let mut keys = vec!["settings.builders", "kube.localTitle"];
+    if local {
+        keys.extend([
+            "engineConfig.title",
+            "settings.network",
+            "compression.label",
+        ]);
+        if cfg!(any(target_os = "linux", target_os = "macos")) {
+            keys.push("settings.registryProxy");
+        }
+        if cfg!(target_os = "macos") {
+            keys.extend([
+                "settings.vmStorage",
+                "settings.sharedFolders",
+                "settings.syncShares",
+            ]);
+        }
+    }
+    keys
+}
+
 fn settings(ui: &mut Screen, target: &Target, exe: &Path) -> Result<Change> {
     let mut keys = vec![
         "settings.engine",
@@ -115,6 +167,10 @@ fn settings(ui: &mut Screen, target: &Target, exe: &Path) -> Result<Change> {
     if cfg!(any(target_os = "macos", windows)) && target.choice == Choice::Podbag {
         keys.insert(1, "settings.vm")
     }
+    keys.extend(advanced_settings(
+        target.choice == Choice::Podbag,
+        in_practice(),
+    ));
     let i = ui.menu("nav.settings", &keys)?;
     match keys[i] {
         "settings.engine" => {
@@ -131,6 +187,14 @@ fn settings(ui: &mut Screen, target: &Target, exe: &Path) -> Result<Change> {
             })?;
             ui.message(&target.endpoint.describe(), &info.to_string())?;
         }
+        "settings.builders" => super::tools::buildx(ui, target)?,
+        "engineConfig.title" => super::settings::config(ui, exe)?,
+        "settings.network" => super::settings::network(ui, exe)?,
+        "settings.registryProxy" => super::settings::proxy(ui, exe)?,
+        "compression.label" => super::settings::compression(ui, exe)?,
+        "settings.vmStorage" => super::settings::storage(ui, exe)?,
+        "settings.sharedFolders" => super::settings::shares(ui, exe)?,
+        "settings.syncShares" => super::settings::sync(ui, exe)?,
         "settings.vm" => return vm(ui, exe),
         "settings.updates" => return updates(ui, exe),
         "settings.language" => preferences::appearance(ui, true)?,

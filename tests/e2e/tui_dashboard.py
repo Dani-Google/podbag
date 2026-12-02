@@ -13,6 +13,8 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
+import tui_tools
+
 
 def check_translations():
     repo = Path(__file__).resolve().parents[2]
@@ -34,6 +36,7 @@ class Engine(socketserver.ThreadingUnixStreamServer):
         self.volumes = []
         self.requests = []
         self.imports = []
+        self.created = None
         super().__init__(str(path), handler or Handler)
 
 
@@ -70,15 +73,17 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(archive)
         elif path.startswith("/images/") and path.endswith("/json") and path != "/images/json":
-            if self.server.server_address.endswith("/docker.sock") or self.server.imports:
-                self.reply(200, {"Id": "sha256:1234"})
+            if path == f"/images/{tui_tools.IMAGE}/json" or self.server.server_address.endswith("/docker.sock") or self.server.imports:
+                self.reply(200, {"Id": tui_tools.IMAGE})
             else:
                 self.reply(404, {"message": "No such image"})
         elif path == "/containers/json":
             self.reply(200, [{"Id": "abcd", "Names": ["/sleeping"], "Image": "demo:stable",
                               "State": "paused", "Status": "Paused"}])
         elif path == "/images/json":
-            self.reply(200, [{"Id": "sha256:1234", "RepoTags": ["demo:first", "demo:stable"]}])
+            self.reply(200, [{"Id": tui_tools.IMAGE, "RepoTags": ["demo:first", "demo:stable"]}])
+        elif path == "/containers/test-id/logs":
+            self.reply(200, "")
         elif path == "/volumes":
             self.reply(200, {"Volumes": [{"Name": v, "Driver": "local"} for v in self.server.volumes]})
         elif path == "/networks":
@@ -89,7 +94,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"message": "Unsupported fixture request"})
 
     def do_POST(self):
-        if self.path == "/images/load":
+        if self.path == "/containers/create?name=test-container":
+            self.server.created = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.reply(201, {"Id": "test-id"})
+        elif self.path == "/containers/test-id/start":
+            self.reply(204, {})
+        elif self.path == "/images/load":
             archive = bytearray()
             while size := int(self.rfile.readline(), 16):
                 archive.extend(self.rfile.read(size))
@@ -114,7 +124,9 @@ def exercise(binary, root, engine, docker):
     env = {**os.environ, "PODBAG_UI_DIR": str(root), "DOCKER_CONFIG": str(root),
            "PODBAG_NO_UPDATE_CHECK": "1", "PODBAG_BIN": str(root / "test-podbag"),
            "PODBAG_MAC_HOME": str(root), "HOME": str(root), "DOCKER_HOST": "unix://" + docker.server_address,
-           "LANG": "C"}
+           "XDG_DATA_HOME": str(root / "data"), "XDG_CACHE_HOME": str(root / "cache"),
+           "BUILDX_CONFIG": str(root / "buildx"), "DOCKER_CONTEXT": "", "LANG": "C"}
+    tui_tools.install(root)
     (root / "run").mkdir()
     (root / "run" / "docker.sock").symlink_to(root / "engine.sock")
     (root / "vm-state").write_text("running")
@@ -127,7 +139,18 @@ case "$*" in
   'upgrade --yes') echo 'fixture updated' > "$PODBAG_UI_DIR/updated"; cat "$PODBAG_UI_DIR/updated" ;;
   'vm stop') printf stopped > "$PODBAG_UI_DIR/vm-state" ;;
   'vm start'|'vm restart --yes') printf running > "$PODBAG_UI_DIR/vm-state" ;;
-  'vm status --json') printf '{"state":"%s","resourcesEditable":true,"containers":2,"next":{"cpus":2,"memoryMiB":2048,"idleSeconds":60}}' "$(cat "$PODBAG_UI_DIR/vm-state")" ;;
+  'system config show') echo '{"path":"config.toml","text":"# initial"}' ;;
+  'system config check') cat > "$PODBAG_UI_DIR/checked" ;;
+  'system config apply') cat > "$PODBAG_UI_DIR/edited"; echo '{"path":"config.toml","text":"# saved"}' ;;
+  'system registry-proxy') echo '{"mode":"direct","url":"","bypass":""}' ;;
+  'system registry-proxy --set') cat > "$PODBAG_UI_DIR/proxy"; cat "$PODBAG_UI_DIR/proxy" ;;
+  'system network-settings'*) printf '%s\n' "$@" > "$PODBAG_UI_DIR/network-args"; echo '{"preferences":{"defaultSubnet":"10.77.0.0/16","embeddedDns":false,"dnsFilter":"none"},"revision":"original","overrides":[]}' ;;
+  'system compression --json') echo '{"mode":"off","after":60}' ;;
+  'system compression idle --json') echo '{"mode":"idle","after":60}' ;;
+  'vm sync list') echo '[{"name":"work","source":"/Users/work","conflicts":[]}]' ;;
+  'vm sync now work') echo yes > "$PODBAG_UI_DIR/synced"; echo '{}' ;;
+  'vm storage'*) printf '%s\n' "$*" > "$PODBAG_UI_DIR/disk-command"; echo '{"path":"fixture.img","exists":true,"configured":true,"editable":true,"sizeBytes":100,"allocatedBytes":64,"filesystemBytes":64,"growthPending":false,"maxSizeGib":1024}' ;;
+  'vm status --json') printf '{"state":"%s","sharedPaths":{"next":["/Users/work"]},"resourcesEditable":true,"containers":2,"next":{"cpus":2,"memoryMiB":2048,"idleSeconds":60}}' "$(cat "$PODBAG_UI_DIR/vm-state")" ;;
   'vm set '*) echo "$*" > "$PODBAG_UI_DIR/vm-args"; echo 'fixture settings saved' ;;
   *) exit 1 ;;
 esac
@@ -169,8 +192,8 @@ esac
         tmux("send-keys", "-t", "audit", "-l", text)
         keys("Enter")
 
-    def wait(text):
-        deadline = time.monotonic() + 8
+    def wait(text, timeout=8):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             view = tmux("capture-pane", "-p", "-t", "audit")
             if text in view:
@@ -269,6 +292,8 @@ esac
         keys("Enter")
         wait("a actions")
 
+        tui_tools.exercise(root, engine, action, setting, wait, enter, keys)
+
         keys("b")
         wait("F7 Migrate")
         keys("]")
@@ -315,6 +340,7 @@ esac
             enter("podbag")
             wait("sleeping")
             assert json.loads((root / "ui.json").read_text())["engine"] == "podbag"
+            tui_tools.local_settings(root, setting, wait, enter, keys)
             action("Import from Docker")
             wait("demo:stable")
             keys("Space", "Down", "Space", "Enter")
@@ -353,6 +379,17 @@ esac
                 wait("a actions")
                 expected = "stopped" if verb == "Stop VM" else "running"
                 assert (root / "vm-state").read_text() == expected
+                if expected == "stopped":
+                    setting("VM storage")
+                    enter("Grow disk")
+                    wait("New capacity")
+                    enter("64")
+                    wait("Cancel")
+                    keys("Down", "Enter")
+                    wait("VM storage updated")
+                    assert (root / "disk-command").read_text().strip() == "vm storage grow 64"
+                    keys("Enter")
+                    wait("a actions")
         keys("a")
         wait("Tutorials")
         enter("Tutorials")
@@ -430,6 +467,7 @@ if __name__ == "__main__":
             finally:
                 engine.shutdown()
                 docker.shutdown()
+    print("PASS: run container, scan image, extensions, models, builders and local clusters")
     print("PASS: resources, registry login, engine and Kubernetes migrations, updates and the HTTP lesson")
     if sys.platform == "darwin":
         print("PASS: engine selection, Docker image import and VM settings")

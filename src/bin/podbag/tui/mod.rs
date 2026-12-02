@@ -4,6 +4,7 @@
 //! threads; the screen never waits for them.
 
 mod app;
+mod containers;
 mod dashboard;
 mod dialog;
 mod local_kubernetes;
@@ -11,6 +12,8 @@ mod mouse;
 mod preferences;
 mod pull;
 mod resources;
+mod settings;
+mod tools;
 mod training;
 mod tutorial;
 mod view;
@@ -353,6 +356,7 @@ impl Tx {
 }
 
 struct Runtime {
+    models: podbag::dashboard::model_runner::ModelRunner,
     lab: podbag::dashboard::lab::Lab,
     vm_stopped: bool,
     target: Target,
@@ -396,6 +400,7 @@ impl Runtime {
         }
         Runtime {
             lab: Default::default(),
+            models: Default::default(),
             vm_stopped: false,
             client: Client::new(target.endpoint.clone()),
             target,
@@ -471,6 +476,12 @@ impl Runtime {
             if Instant::now() >= self.next_vm {
                 self.next_vm = Instant::now() + VM_EVERY;
                 self.app.vm = (self.engines.vm)(&self.target);
+                // A dashboard action such as creating a Kind cluster can start the VM.
+                if self.vm_stopped && self.app.vm == Some("running") {
+                    self.vm_stopped = false;
+                    self.watch_events();
+                    self.soon(Duration::ZERO);
+                }
                 if let Some(d) = &self.engines.docker {
                     self.app.docker = Some((d.target)());
                     self.app.docker_previous = (d.previous)();
@@ -496,6 +507,11 @@ impl Runtime {
         self.loading = false;
         self.asked_features = false;
         self.app.live = false;
+        let selected_image = if self.app.tab == Kind::Images {
+            self.app.current()
+        } else {
+            None
+        };
         let mut ui = dialog::Screen {
             terminal,
             look: &mut self.app.appearance,
@@ -514,7 +530,14 @@ impl Runtime {
             Effect::Page(page) => {
                 dashboard::page(&mut ui, &self.target, &self.exe, &mut self.lab, page)
             }
-            _ => dashboard::open(&mut ui, &self.target, &self.exe, &mut self.lab),
+            _ => dashboard::open(
+                &mut ui,
+                &self.target,
+                &self.exe,
+                &mut self.lab,
+                &self.models,
+                selected_image.as_ref(),
+            ),
         };
         match result {
             Ok(Change::Engine(choice)) => {
@@ -549,6 +572,7 @@ impl Runtime {
                 let login = self.app.open_pull();
                 self.apply(login);
             }
+            Ok(Change::Logs { id, name }) => self.apply(Effect::Logs { id, name }),
             Ok(Change::Notice(text)) => self.app.message = Some((text, false)),
             Ok(Change::Volume(name)) => self.apply(Effect::Report {
                 action: "create-volume",

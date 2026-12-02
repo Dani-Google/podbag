@@ -1522,15 +1522,26 @@ podbag lab remove container-network
 
 | Entry | What you can do |
 |---|---|
+| Run container | Create and start a container on the selected engine. From Images, the form starts with the selected image. Set the name, ports, environment, mounts, command, restart policy and automatic removal. A missing image is pulled first. The new container opens in Logs |
+| Scan image | Run local Trivy on the selected engine’s image. Browse packages and findings by severity. From Images the scan uses the selected row |
+| Models | Start or stop a private Ollama runner, pull a model, generate text and unload the model. Esc during a download or generation stops the runner. Quitting the TUI stops its runner |
+| Extensions | Install a local manifest, enable or disable the extension, view its content, change engine-summary permission or remove it. Desktop and TUI share installed extensions and models |
 | Create volume | Create a named volume on the selected engine |
 | Pull image / Log in | Choose a registry, sign in, search Docker Hub or pull a reference |
 | Import from Docker | With Podbag selected, copy one or more tagged images from Docker. Press `Space` to mark tags and `Enter` to review |
-| Kubernetes | Choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
+| Kubernetes | Install, inspect, reset or remove the local Kind cluster. Choose a version, node count and, on macOS, a provider. To browse resources, choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
 | Migrate | Browse all local engines or select a source. Choose a resource and destination. For Kubernetes, choose the destination namespace. Review the transfer, follow its progress and verify the destination |
 | Tutorials | Install a local `.podbag` lesson, create a practice volume, edit JSON, serve it over HTTP, read the response and remove the module. `Ctrl+S` saves the file |
 | Settings | Connect to an engine, inspect it, check for updates, install an update, open a host shell or the project page. Set the terminal language and theme. Manage sign-in startup when Podbag Desktop is installed |
 | Settings → Virtual machine | With Podbag selected on macOS or Windows, inspect, start, stop or restart the VM. On macOS, change CPU, memory and idle timeout. Choose whether to restart immediately or apply the changes at the next start |
 
+- In **Settings** (`F9`), **Builders** manages Buildx builders for the selected local endpoint.
+  With the local Podbag engine selected, edit and validate `config.toml`, change bridge and DNS defaults,
+  or configure idle image compression. Registry proxy settings are available on Linux and macOS.
+- On macOS, **Settings → VM storage** grows or moves the stopped VM’s disk.
+  **Shared folders** changes host folders for the next start or an immediate restart.
+  **Synchronized shares** lists conflicts and supports adding, syncing and removing shares on the running VM.
+- Multiline fields use `Ctrl+S` to accept the text. Use **Apply** to save an engine setting.
 - Kubernetes uses `kubectl` on the TUI host.
 - In a detail or command dialog, `y` copies the text when the terminal allows clipboard
   writes (OSC 52).

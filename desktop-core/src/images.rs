@@ -3,7 +3,7 @@
 //! another. Tested against fake engines.
 
 use podbag::client::registries::{config_dir, registry_host};
-use podbag::client::{Client, ImageSummary, Location, Target, logins};
+use podbag::client::{Client, ImageSummary, Location, logins};
 use serde::Serialize;
 
 /// A pull location, as the panel shows it. No secrets: only the account name.
@@ -111,24 +111,7 @@ pub fn reference(image: &str, location: Option<&Location>) -> Result<String, Str
     })
 }
 
-/// Pull `reference`, with the login for its registry when there is one and the engine is
-/// local (`auth` gives it; it is a secret and goes nowhere else).
-pub fn pull(
-    client: &Client,
-    target: &Target,
-    reference: &str,
-    auth: impl Fn(&str) -> Option<String>,
-    progress: impl FnMut(&str),
-) -> Result<(), String> {
-    let login = if target.allows_registry_auth() {
-        auth(reference)
-    } else {
-        None
-    };
-    client
-        .pull_auth(reference, login.as_deref(), progress)
-        .map_err(|e| e.message)
-}
+pub use podbag::dashboard::run::pull;
 
 /// The hosts the user gave that name a provider (ECR, GAR, a GitLab of its own, …).
 /// `hosts`: (location id, host).
@@ -186,7 +169,7 @@ pub fn import(from: &Client, to: &Client, names: &[String]) -> Result<(), String
 mod tests {
     use super::*;
     use podbag::client::fake::{FakeEngine, json, small_engine};
-    use podbag::client::{Choice, Endpoint};
+    use podbag::client::{Choice, Endpoint, Target};
     use std::cell::Cell;
 
     fn target_of(choice: Choice, endpoint: Endpoint) -> Target {

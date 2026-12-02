@@ -21,7 +21,7 @@ impl Failure {
         Self { kind, detail: None }
     }
 
-    pub(super) fn detail(kind: &'static str, detail: impl ToString) -> Self {
+    pub fn detail(kind: &'static str, detail: impl ToString) -> Self {
         Self {
             kind,
             detail: Some(detail.to_string()),
@@ -256,7 +256,7 @@ pub fn apply(dir: &Path, action: Action) -> Result<Vec<Installed>> {
     Ok(installed)
 }
 
-pub(crate) fn update(installed: &mut Vec<Installed>, action: Action) -> Result<()> {
+pub fn update(installed: &mut Vec<Installed>, action: Action) -> Result<()> {
     let find = |items: &[Installed], id: &str| {
         items
             .iter()
