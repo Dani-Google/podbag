@@ -1252,7 +1252,12 @@ fn the_keeper_gets_only_the_settings_it_needs() {
         .filter_map(|l| l.split_whitespace().next().map(String::from))
         .collect();
     assert!(pids.len() >= 2, "{pids:?}");
-    let ids = op(&sb, &["ps", "-q"]);
+    // The helper is there before its container shows as running.
+    let mut ids = String::new();
+    assert!(wait_for(Duration::from_secs(10), || {
+        ids = op(&sb, &["ps", "-q"]);
+        !ids.trim().is_empty()
+    }));
     // (A helper that has changed its credentials does not show its environment.)
     let mut readable = 0;
     for pid in &pids {

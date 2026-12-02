@@ -16,7 +16,7 @@ pub enum Cmd {
     Engine(engine::Args),
     /// List or copy tagged images between engines
     Import(engine::ImportArgs),
-    /// Discover Kubernetes contexts, inspect resources and migrate them
+    /// Manage the local Kubernetes cluster, browse contexts and migrate resources
     Kube(kube::Args),
     /// Read or change dashboard preferences and Desktop startup
     Settings(settings::Args),

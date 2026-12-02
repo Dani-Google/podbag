@@ -20,6 +20,8 @@ $msi = (Resolve-Path $Installer).Path
 $installDir = Join-Path $env:ProgramFiles 'Podbag Desktop'
 $engine = Join-Path $installDir 'podbag.exe'
 $gui = Join-Path $installDir 'podbag-desktop.exe'
+$kind = Join-Path $installDir 'podbag-kind.exe'
+$kindLicense = Join-Path $installDir 'kind-LICENSE.txt'
 $startMenu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\Podbag Desktop\Podbag Desktop.lnk'
 $desktopLink = Join-Path $env:PUBLIC 'Desktop\Podbag Desktop.lnk'
 if (Test-Path $installDir) { throw "An installation already exists at $installDir" }
@@ -96,6 +98,10 @@ try {
     }
     & $engine --version
     if ($LASTEXITCODE -ne 0) { throw 'The installed engine failed' }
+    Assert-PeMachine $kind $Arch
+    & $kind version
+    if ($LASTEXITCODE -ne 0) { throw 'The bundled Kind failed' }
+    if (!(Test-Path $kindLicense)) { throw 'Kind license was not installed' }
 
     # Saved answers: no first-launch question covers the window, and English text.
     $config = Join-Path $env:APPDATA 'io.github.steelcrab.podbag'
@@ -124,7 +130,9 @@ try {
     Stop-Installed
     Invoke-Msi x $msi uninstall
 }
-if ((Test-Path $engine) -or (Test-Path $gui)) { throw 'Uninstall left application binaries behind' }
+foreach ($file in $engine, $gui, $kind, $kindLicense) {
+    if (Test-Path $file) { throw "Uninstall left $file behind" }
+}
 if (Test-Path $startMenu) { throw 'Uninstall left the Start menu shortcut behind' }
 if (@(Get-RelatedProducts).Count -ne 0) { throw 'Uninstall left a Podbag Desktop product behind' }
 $mode = if ($Previous) { 'upgrade from the previous .msi' } else { 'install' }

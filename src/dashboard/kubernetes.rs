@@ -64,7 +64,7 @@ pub(super) fn kubectl_command() -> Result<Command, String> {
     Ok(command)
 }
 
-pub(super) fn host_command(program: &str) -> Result<Command, String> {
+pub(super) fn host_command(program: impl AsRef<std::ffi::OsStr>) -> Result<Command, String> {
     let cmd = Command::new(program);
     #[cfg(any(target_os = "macos", windows))]
     let mut cmd = cmd;

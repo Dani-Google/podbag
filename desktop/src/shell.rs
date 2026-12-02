@@ -400,7 +400,8 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
         .all(Option::is_some)
         .then(|| counts.iter().flatten().sum());
     let label = d.t("nav.kubernetes");
-    let open_r = if collapsed {
+    let resources = d.kube_resources_enabled();
+    let open_r = if collapsed || !resources {
         r
     } else {
         r.inset(0., 0., 32., 0.)
@@ -413,12 +414,12 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
         Icon::Kubernetes,
         &label,
         total,
-        active && !d.kube_expanded,
+        active && (!resources || !d.kube_expanded),
         collapsed,
     ) {
         d.go(Page::Kubernetes);
     }
-    if !collapsed {
+    if resources && !collapsed {
         let tr = Rect::new(r.right() - 30., r.y + 2., 30., 30.);
         if ui.hovered(KUBE_TOGGLE) {
             ui.p.bordered(tr, 7., t.hover, 1., t.line);
@@ -439,7 +440,7 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
             }
         }
     }
-    if d.kube_expanded {
+    if resources && d.kube_expanded {
         let sub_x = if collapsed { 0. } else { 28. };
         let top = y;
         // Routes only for an OpenShift context.
