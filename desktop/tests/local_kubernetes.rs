@@ -3,7 +3,7 @@
 use podbag_desktop::views::{local_kubernetes as local, settings_search};
 use podbag_desktop::{Desktop, Msg, Options, Page, dialogs};
 use podbag_desktop_core::Backend;
-use podbag_desktop_core::kubernetes::Provider;
+use podbag_desktop_core::kubernetes::{Provider, Runtime};
 use podbag_desktop_core::mock::{Calls, Options as MockOptions};
 use podbag_ui::testing::Harness;
 use podbag_ui::ui::UiView;
@@ -68,7 +68,7 @@ fn macos_lifecycle_defaults_to_the_podbag_vm_and_maintains_contexts() {
     let context = cluster.context.clone();
     assert_eq!(app(&w).kube.context.as_deref(), Some(context.as_str()));
     assert!(app(&w).kube.contexts.contains(&context));
-    assert_eq!(calls.of("local_kube_create"), ["true 2 v1.35.8"]);
+    assert_eq!(calls.of("local_kube_create"), ["true 2 v1.35.8 containerd"]);
 
     assert!(w.shows("Cluster created"));
 
@@ -102,6 +102,62 @@ fn macos_lifecycle_defaults_to_the_podbag_vm_and_maintains_contexts() {
     assert!(app(&w).kube.contexts.iter().any(|c| c == "staging"));
 }
 
+/// Choose item `n` of the select `id`.
+fn choose(w: &mut Window, id: Id, n: usize) {
+    w.click_id(id);
+    w.click_id(id.with(("item", n)));
+}
+
+#[test]
+fn macos_runtime_select_creates_a_podbag_cluster() {
+    let calls = Calls::default();
+    let mut w = window("macos", &calls, false);
+    w.view_mut().app.go(Page::Kubernetes);
+    settle(&mut w);
+    assert!(w.hitbox(local::RUNTIME).is_some());
+    assert!(!w.shows("Experimental. Each creation downloads the system images (about 560 MB)."));
+    choose(&mut w, local::RUNTIME, 1);
+    settle(&mut w);
+    assert!(w.shows("Experimental. Each creation downloads the system images (about 560 MB)."));
+    w.click_id(local::CREATE);
+    settle(&mut w);
+    assert_eq!(calls.of("local_kube_create"), ["true 1 - podbag"]);
+    let cluster = app(&w).local_kube.cluster().unwrap();
+    assert_eq!(cluster.runtime, Runtime::Podbag);
+    w.click_id(dialogs::YES);
+    settle(&mut w);
+    w.view_mut().app.go(Page::Settings);
+    settle(&mut w);
+    w.click_id(settings_search::SEARCH);
+    w.input(Synthetic::Text("Kubernetes".into()));
+    w.click_id(settings_search::result_id("kube.localTitle"));
+    settle(&mut w);
+    // The runtime row: the installer form (with "containerd" in its select) is closed.
+    assert!(w.shows("Pod runtime"));
+    assert!(!w.shows("containerd"));
+}
+
+#[test]
+fn macos_runtime_select_needs_the_vm() {
+    let calls = Calls::default();
+    let mut w = window("macos", &calls, false);
+    w.view_mut().app.go(Page::Kubernetes);
+    settle(&mut w);
+    choose(&mut w, local::RUNTIME, 1);
+    settle(&mut w);
+    choose(&mut w, local::PROVIDER, 1);
+    settle(&mut w);
+    assert!(w.shows("Choose the Podbag virtual machine to use the Podbag runtime."));
+    assert!(!w.shows("Experimental. Each creation downloads the system images (about 560 MB)."));
+    w.click_id(local::CREATE);
+    settle(&mut w);
+    assert_eq!(calls.of("local_kube_create"), ["false 1 - containerd"]);
+    assert_eq!(
+        app(&w).local_kube.cluster().unwrap().runtime,
+        Runtime::Containerd
+    );
+}
+
 #[test]
 fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
     let calls = Calls::default();
@@ -116,6 +172,7 @@ fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
     w.click_id(local::OPEN);
     settle(&mut w);
     assert!(w.hitbox(local::PROVIDER).is_none());
+    assert!(w.hitbox(local::RUNTIME).is_none());
     assert!(w.shows("Use a separate local Docker engine running Linux containers."));
     assert!(w.shows("Desktop packages include kind."));
     assert!(w.shows("add kind to your PATH"));
@@ -128,7 +185,7 @@ fn settings_search_finds_windows_docker_fallback_and_rejects_zero_nodes() {
         app(&w).local_kube.cluster().unwrap().provider,
         Provider::Docker
     );
-    assert_eq!(calls.of("local_kube_create"), ["false 1 -"]);
+    assert_eq!(calls.of("local_kube_create"), ["false 1 - containerd"]);
 }
 
 #[test]
@@ -182,7 +239,7 @@ fn closing_the_installer_leaves_setup_available_without_querying_the_current_clu
 
 #[test]
 fn desktop_observes_terminal_changes_and_releases_a_removed_managed_context() {
-    use podbag_desktop_core::kubernetes::LocalAction;
+    use podbag_desktop_core::kubernetes::{LocalAction, Runtime};
     let (backend, events) = Backend::mock(
         MockOptions {
             platform: Some("macos"),
@@ -201,6 +258,7 @@ fn desktop_observes_terminal_changes_and_releases_a_removed_managed_context() {
             version: None,
             nodes: 1,
             managed_vm: true,
+            runtime: Runtime::Containerd,
         })
         .unwrap()
         .unwrap();
@@ -244,6 +302,7 @@ fn ready_cluster_reloads_resources_when_the_selected_context_is_unchanged() {
                 version: None,
                 nodes: 1,
                 managed_vm: false,
+                runtime: Runtime::Containerd,
             })
             .is_err()
     );

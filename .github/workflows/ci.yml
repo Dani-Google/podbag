@@ -72,6 +72,32 @@ jobs:
           path: target/${{ env.TARGET }}/release/podbag
           if-no-files-found: error
 
+  # The local kind cluster on a rootful Podbag engine, with podbag as the nodes' pod
+  # runtime: the nodes mount the static podbag of the job above.
+  linux-kubernetes:
+    name: Linux Kubernetes (podbag runtime)
+    needs: linux
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v8
+        with:
+          name: podbag-x86_64-linux
+          path: target/static
+      - name: Packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq
+      - name: Run the local cluster lifecycle with the Podbag runtime
+        timeout-minutes: 30
+        env:
+          PODBAG_TEST_KIND_RUNTIME: podbag
+        run: |
+          chmod +x target/static/podbag
+          dev/ci/linux-local-kubernetes.sh target/static/podbag
+
   android:
     name: Android aarch64
     runs-on: ubuntu-24.04
@@ -511,10 +537,12 @@ jobs:
 
   # Run Kind on a fresh Intel runner so generic VM tests cannot block the lifecycle.
   macos-intel-kubernetes:
-    name: macOS Intel Kubernetes VM
+    name: macOS Intel Kubernetes VM (${{ matrix.runtime }})
     needs: macos-guest
     runs-on: macos-15-intel
     timeout-minutes: 50
+    # The local cluster with each pod runtime of its nodes.
+    strategy: { fail-fast: false, matrix: { runtime: [containerd, podbag] } }
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -528,6 +556,7 @@ jobs:
         timeout-minutes: 35
         env:
           PODBAG_VM_CPUS: 3
+          PODBAG_TEST_KIND_RUNTIME: ${{ matrix.runtime }}
         run: dev/ci/macos-local-kubernetes.sh target/release/podbag
 
   # The Apple silicon release files: the CLI with its guest, and the desktop app. GitHub's

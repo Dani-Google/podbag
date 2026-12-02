@@ -16,6 +16,23 @@ pub enum Provider {
     PodbagVm,
 }
 
+/// What runs the pods in the cluster's nodes.
+#[derive(Clone, Copy, Default, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Runtime {
+    /// The node image's containerd.
+    #[default]
+    Containerd,
+    /// `podbag cri serve`, mounted into the stock node image (experimental).
+    Podbag,
+}
+
+impl Runtime {
+    fn is_containerd(&self) -> bool {
+        *self == Self::Containerd
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Engine {
     provider: Provider,
@@ -32,6 +49,8 @@ struct Record {
     engine_id: String,
     #[serde(default)]
     provider: Provider,
+    #[serde(default, skip_serializing_if = "Runtime::is_containerd")]
+    runtime: Runtime,
     ready: bool,
 }
 
@@ -42,6 +61,7 @@ pub struct LocalCluster {
     pub version: Option<String>,
     pub nodes: u8,
     pub provider: Provider,
+    pub runtime: Runtime,
     pub ready: bool,
 }
 
@@ -52,6 +72,7 @@ impl From<Record> for LocalCluster {
             version: record.version,
             nodes: record.nodes,
             provider: record.provider,
+            runtime: record.runtime,
             ready: record.ready,
         }
     }
@@ -78,6 +99,7 @@ pub enum LocalAction {
         version: Option<String>,
         nodes: u8,
         managed_vm: bool,
+        runtime: Runtime,
     },
     Reset(String),
     Remove(String),
@@ -89,18 +111,35 @@ pub fn change(action: LocalAction) -> Result<Option<LocalCluster>, String> {
             version,
             nodes,
             managed_vm: true,
-        } => create_on_vm(version, nodes).map(Some),
+            runtime,
+        } => create_on_vm(version, nodes, runtime).map(Some),
         LocalAction::Create {
             version,
             nodes,
             managed_vm: false,
-        } => create(version, nodes).map(Some),
+            runtime,
+        } => create(version, nodes, runtime).map(Some),
         LocalAction::Reset(context) => reset_context(&context).map(Some),
         LocalAction::Remove(context) => remove_context(&context).map(|()| None),
     }
 }
 
-pub fn create(version: Option<String>, nodes: u8) -> Result<LocalCluster, String> {
+/// Whether the engine of a creation can be Podbag's, the one the Podbag runtime needs: the
+/// Podbag VM on macOS, or, on Linux, a rootful Podbag engine that the user chose with
+/// `PODBAG_KUBERNETES_NATIVE=1`. The creation checks the engine itself again.
+pub fn podbag_runtime_possible(managed_vm: bool) -> bool {
+    if cfg!(target_os = "macos") {
+        managed_vm
+    } else {
+        cfg!(target_os = "linux") && std::env::var("PODBAG_KUBERNETES_NATIVE").as_deref() == Ok("1")
+    }
+}
+
+pub fn create(
+    version: Option<String>,
+    nodes: u8,
+    runtime: Runtime,
+) -> Result<LocalCluster, String> {
     let version = version.filter(|v| !v.is_empty());
     check_settings(version.as_deref(), nodes)?;
     let provider = if std::env::var("PODBAG_KUBERNETES_NATIVE").as_deref() == Ok("1") {
@@ -114,12 +153,17 @@ pub fn create(version: Option<String>, nodes: u8) -> Result<LocalCluster, String
         version,
         nodes,
         provider,
+        runtime,
         &run,
     )
 }
 
 /// Create using Podbag's own VM, with no dependence on the Docker CLI's context.
-pub fn create_on_vm(version: Option<String>, nodes: u8) -> Result<LocalCluster, String> {
+pub fn create_on_vm(
+    version: Option<String>,
+    nodes: u8,
+    runtime: Runtime,
+) -> Result<LocalCluster, String> {
     let version = version.filter(|v| !v.is_empty());
     check_settings(version.as_deref(), nodes)?;
     let (_, endpoint) = managed_vm()?;
@@ -129,6 +173,7 @@ pub fn create_on_vm(version: Option<String>, nodes: u8) -> Result<LocalCluster, 
         version,
         nodes,
         Provider::PodbagVm,
+        runtime,
         &run,
     )
 }
@@ -205,6 +250,10 @@ fn reset_in(
     let mut record = owned(dir, context)?;
     check_engine(&record, run)?;
     let host = KindHost::open(&record.host, record.provider)?;
+    // Before the cluster goes: a program the nodes cannot run would leave none.
+    if record.runtime == Runtime::Podbag && record.provider == Provider::Podbag {
+        check_node_program(dir)?;
+    }
     record.ready = false;
     save(dir, &record)?;
     delete(dir, &record, &host, run)?;
@@ -221,6 +270,11 @@ fn remove_in(
     check_engine(&record, run)?;
     let host = KindHost::open(&record.host, record.provider)?;
     delete(dir, &record, &host, run)?;
+    match fs::remove_dir_all(dir.join("node")) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
     remove_file(&dir.join("kubeconfig"))?;
     remove_file(&dir.join("cluster.json"))
 }
@@ -287,6 +341,7 @@ fn create_in(
     version: Option<String>,
     nodes: u8,
     provider: Provider,
+    runtime: Runtime,
     run: &impl Fn(&mut Command) -> Result<String, String>,
 ) -> Result<LocalCluster, String> {
     let _lock = operation(dir)?;
@@ -297,6 +352,12 @@ fn create_in(
         start_managed_vm(&host)?;
     }
     let engine = engine(&host, provider, run)?;
+    if runtime == Runtime::Podbag && engine.provider == Provider::Docker {
+        return Err("The Podbag pod runtime needs the Podbag VM on macOS, or a rootful Podbag engine with PODBAG_KUBERNETES_NATIVE=1 on Linux".into());
+    }
+    if runtime == Runtime::Podbag && engine.provider == Provider::Podbag {
+        check_node_program(dir)?;
+    }
     let kind_host = KindHost::open(&host, engine.provider)?;
     let name_file = tempfile::Builder::new()
         .prefix("podbag-")
@@ -316,6 +377,7 @@ fn create_in(
         host,
         engine_id: engine.id,
         provider: engine.provider,
+        runtime,
         ready: false,
     };
 
@@ -337,11 +399,28 @@ fn provision(
 ) -> Result<LocalCluster, String> {
     use std::io::Write;
     let mut config = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+    let podbag = record.runtime == Runtime::Podbag;
+    let files = node_files(dir, record.provider);
+    // On Linux the nodes run this podbag: written again at each creation and reset, so a
+    // reset after an update runs the new program.
+    #[cfg(unix)]
+    if podbag && record.provider == Provider::Podbag {
+        crate::kind_node::write(&files, &node_program())?;
+    }
     config
-        .write_all(node_config(record.nodes, record.provider).as_bytes())
+        .write_all(
+            node_config(
+                record.nodes,
+                record.provider,
+                record.runtime,
+                &files.to_string_lossy(),
+            )
+            .as_bytes(),
+        )
         .map_err(|e| e.to_string())?;
     let mut command = kind(&host.socket)?;
-    command.args(["create", "cluster", "--name", &record.name, "--wait", "5m"]);
+    let wait = if podbag { "15m" } else { "5m" };
+    command.args(["create", "cluster", "--name", &record.name, "--wait", wait]);
     command.arg("--config").arg(config.path());
     command.arg("--kubeconfig").arg(dir.join("kubeconfig"));
     if let Some(version) = &record.version {
@@ -359,13 +438,33 @@ fn provision(
     if capture && created.is_err() {
         tests::report_failed_kind_cluster(&host.socket, &record.name, record.nodes);
     }
-    created?;
+    created.map_err(|error| creation_error(error, &record))?;
     if !dir.join("kubeconfig").is_file() {
         return Err("kind returned without creating a kubeconfig".into());
     }
     record.ready = true;
     save(dir, &record)?;
     Ok(record.into())
+}
+
+/// What a failed `kind create` means for the user, with the Podbag runtime's two causes
+/// that kind cannot name.
+fn creation_error(error: String, record: &Record) -> String {
+    if record.runtime != Runtime::Podbag {
+        return error;
+    }
+    let node_dir = crate::kind_node::VM_DIR;
+    if record.provider == Provider::PodbagVm
+        && error.contains(&format!("mounts denied: {node_dir}/"))
+    {
+        return "The Podbag VM guest is older than this podbag and cannot run the Podbag pod runtime. Update the VM guest and try again.".into();
+    }
+    if error.contains("could not prepare the Podbag pod runtime") {
+        return error;
+    }
+    format!(
+        "{error} (if the nodes did not start: the Podbag pod runtime downloads the system images, about 560 MB, at each creation, so check the network)"
+    )
 }
 
 fn check_engine(
@@ -422,7 +521,47 @@ fn check_settings(version: Option<&str>, nodes: u8) -> Result<(), String> {
     Ok(())
 }
 
-fn node_config(nodes: u8, provider: Provider) -> String {
+/// The podbag program that the nodes of a Linux engine run (tests give their own).
+#[cfg(unix)]
+fn node_program() -> PathBuf {
+    #[cfg(test)]
+    if let Some(program) = tests::NODE_PROGRAM.with(|program| program.borrow().clone()) {
+        return program;
+    }
+    crate::client::podbag_program()
+}
+
+/// Refuse, before kind runs, what would keep the nodes of a Linux engine from starting
+/// podbag: a program they cannot run, a folder that kind cannot name, a `noexec` folder.
+fn check_node_program(dir: &Path) -> Result<(), String> {
+    let files = node_files(dir, Provider::Podbag);
+    if files.to_str().is_none_or(|path| path.contains(':')) {
+        return Err(format!(
+            "kind cannot mount the node files from {} (a ':' or a name that is not UTF-8). Set PODBAG_UI_DIR to a plain folder",
+            files.display()
+        ));
+    }
+    #[cfg(unix)]
+    crate::kind_node::static_program(&node_program())?;
+    #[cfg(target_os = "linux")]
+    crate::kind_node::executable_in(dir)?;
+    Ok(())
+}
+
+/// Where the nodes' files for the Podbag runtime are on the engine's host: the guest's
+/// own folder in the Podbag VM, else the local cluster's folder.
+fn node_files(dir: &Path, provider: Provider) -> PathBuf {
+    if provider == Provider::PodbagVm {
+        PathBuf::from(crate::kind_node::VM_DIR)
+    } else {
+        dir.join("node")
+    }
+}
+
+/// The kind configuration. `files` (the folder of [`node_files`]) is used only with the
+/// Podbag runtime.
+fn node_config(nodes: u8, provider: Provider, runtime: Runtime, files: &str) -> String {
+    let podbag = runtime == Runtime::Podbag;
     let mut config = "kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnetworking:\n  apiServerAddress: 127.0.0.1\nnodes:\n".to_owned();
     for index in 0..nodes {
         config.push_str(if index == 0 {
@@ -432,22 +571,53 @@ fn node_config(nodes: u8, provider: Provider) -> String {
         });
         if provider != Provider::Docker {
             config.push_str("  extraMounts:\n  - hostPath: /dev/kmsg\n    containerPath: /dev/kmsg\n    readOnly: true\n");
+            if podbag {
+                config.push_str(&crate::kind_node::mounts(files));
+            }
         }
     }
+    let mut patches = Vec::new();
     if provider == Provider::Podbag {
-        config.push_str("kubeadmConfigPatches:\n- |\n  kind: KubeletConfiguration\n  protectKernelDefaults: true\n");
+        patches.push("  kind: KubeletConfiguration\n  protectKernelDefaults: true\n".to_owned());
     }
-    if provider == Provider::PodbagVm {
-        // Nested VM startup can exceed kubeadm's health check and API call budgets.
-        // Kind skips the versioned patch when it generates an older kubeadm config.
-        config.push_str(concat!(
-            "kubeadmConfigPatches:\n- |\n",
-            "  apiVersion: kubeadm.k8s.io/v1beta4\n",
-            "  kind: InitConfiguration\n",
-            "  timeouts:\n",
-            "    controlPlaneComponentHealthCheck: 8m0s\n",
-            "    kubernetesAPICall: 4m0s\n",
+    if podbag {
+        let socket = crate::kind_node::SOCKET;
+        patches.push(format!(
+            "  kind: KubeletConfiguration\n  cgroupDriver: cgroupfs\n  containerRuntimeEndpoint: {socket}\n"
         ));
+        // The node's podbag has none of the system images. Kind skips kubeadm's preflight,
+        // so the kubelet would start first and podbag would pull while kubeadm waits for
+        // the API server: one minute with the kubeadm API of Kubernetes before 1.36, which
+        // the timeouts below cannot raise. Preflight pulls them before the kubelet starts.
+        // Its checks of the host fail in a container: they only warn.
+        patches.push(format!(
+            "  kind: InitConfiguration\n  nodeRegistration:\n    criSocket: {socket}\n    ignorePreflightErrors:\n    - all\n  skipPhases: []\n"
+        ));
+        patches.push(format!(
+            "  kind: JoinConfiguration\n  nodeRegistration:\n    criSocket: {socket}\n"
+        ));
+    }
+    // Nested VM startup can exceed kubeadm's health check and API call budgets, and the
+    // Podbag runtime pulls the system images while kubeadm waits. Kind skips the
+    // versioned patch when it generates an older kubeadm config.
+    let timeouts = if podbag {
+        Some(("15m0s", "5m0s"))
+    } else if provider == Provider::PodbagVm {
+        Some(("8m0s", "4m0s"))
+    } else {
+        None
+    };
+    if let Some((health, api)) = timeouts {
+        patches.push(format!(
+            "  apiVersion: kubeadm.k8s.io/v1beta4\n  kind: InitConfiguration\n  timeouts:\n    controlPlaneComponentHealthCheck: {health}\n    kubernetesAPICall: {api}\n"
+        ));
+    }
+    if !patches.is_empty() {
+        config.push_str("kubeadmConfigPatches:\n");
+        for patch in patches {
+            config.push_str("- |\n");
+            config.push_str(&patch);
+        }
     }
     config
 }
@@ -660,6 +830,7 @@ mod tests {
             Some("v1.35.8".into()),
             3,
             Provider::Docker,
+            Runtime::Containerd,
             &run,
         )
         .unwrap();
@@ -719,6 +890,7 @@ mod tests {
                 None,
                 1,
                 Provider::Docker,
+                Runtime::Containerd,
                 &run
             )
             .err()
@@ -761,32 +933,371 @@ mod tests {
             assert_eq!(native.provider, Provider::Podbag);
             assert_eq!(native.id, r#"["podbag","test-guest","/srv/podbag"]"#);
         }
-        let native = node_config(2, Provider::Podbag);
+        let native = node_config(2, Provider::Podbag, Runtime::Containerd, "");
         assert_eq!(native.matches("hostPath: /dev/kmsg").count(), 2);
         assert_eq!(native.matches("readOnly: true").count(), 2);
         assert!(native.contains("protectKernelDefaults: true"));
-        assert!(!node_config(2, Provider::Docker).contains("/dev/kmsg"));
-        let vm = node_config(1, Provider::PodbagVm);
+        assert!(!node_config(2, Provider::Docker, Runtime::Containerd, "").contains("/dev/kmsg"));
+        let vm = node_config(1, Provider::PodbagVm, Runtime::Containerd, "");
         assert_eq!(vm.matches("hostPath: /dev/kmsg").count(), 1);
         assert!(!vm.contains("protectKernelDefaults"));
         if !cfg!(target_os = "macos") {
-            let failure = create_on_vm(None, 1).unwrap_err();
+            let failure = create_on_vm(None, 1, Runtime::Containerd).unwrap_err();
             assert!(failure.contains("requires macOS"));
         }
     }
 
     #[test]
     fn only_managed_kind_uses_the_v1beta4_bootstrap_timeouts() {
-        let config = node_config(2, Provider::PodbagVm);
+        let config = node_config(2, Provider::PodbagVm, Runtime::Containerd, "");
         assert!(config.contains(concat!(
             "apiVersion: kubeadm.k8s.io/v1beta4\n  kind: InitConfiguration\n  timeouts:\n",
             "    controlPlaneComponentHealthCheck: 8m0s\n    kubernetesAPICall: 4m0s\n",
         )));
         for provider in [Provider::Podbag, Provider::Docker] {
-            let config = node_config(2, provider);
+            let config = node_config(2, provider, Runtime::Containerd, "");
             assert!(!config.contains("controlPlaneComponentHealthCheck"));
             assert!(!config.contains("kubernetesAPICall"));
         }
+    }
+
+    const HEADER: &str = "kind: Cluster\napiVersion: kind.x-k8s.io/v1alpha4\nnetworking:\n  apiServerAddress: 127.0.0.1\nnodes:\n";
+    const KMSG: &str = "  extraMounts:\n  - hostPath: /dev/kmsg\n    containerPath: /dev/kmsg\n    readOnly: true\n";
+
+    #[test]
+    fn containerd_configuration_is_unchanged() {
+        let c = Runtime::Containerd;
+        assert_eq!(
+            node_config(1, Provider::Docker, c, "/x"),
+            format!("{HEADER}- role: control-plane\n")
+        );
+        assert_eq!(
+            node_config(2, Provider::Podbag, c, "/x"),
+            format!(
+                "{HEADER}- role: control-plane\n{KMSG}- role: worker\n{KMSG}kubeadmConfigPatches:\n- |\n  kind: KubeletConfiguration\n  protectKernelDefaults: true\n"
+            )
+        );
+        assert_eq!(
+            node_config(2, Provider::PodbagVm, c, "/x"),
+            format!(
+                "{HEADER}- role: control-plane\n{KMSG}- role: worker\n{KMSG}kubeadmConfigPatches:\n- |\n  apiVersion: kubeadm.k8s.io/v1beta4\n  kind: InitConfiguration\n  timeouts:\n    controlPlaneComponentHealthCheck: 8m0s\n    kubernetesAPICall: 4m0s\n"
+            )
+        );
+    }
+
+    #[test]
+    fn podbag_runtime_mounts_and_patches() {
+        for provider in [Provider::Podbag, Provider::PodbagVm] {
+            let config = node_config(2, provider, Runtime::Podbag, "/srv/node");
+            assert_eq!(
+                config.matches("hostPath: \"/srv/node/podbag\"\n").count(),
+                2
+            );
+            for (_, target) in crate::kind_node::FILES {
+                assert_eq!(
+                    config
+                        .matches(&format!("containerPath: {target}\n"))
+                        .count(),
+                    2
+                );
+            }
+            assert_eq!(config.matches("readOnly: true").count(), 10);
+            for patch in [
+                "  kind: KubeletConfiguration\n  cgroupDriver: cgroupfs\n  containerRuntimeEndpoint: unix:///run/podbag/cri.sock\n",
+                // No apiVersion: Kind applies it to the v1beta3 and the v1beta4 kubeadm API.
+                "- |\n  kind: InitConfiguration\n  nodeRegistration:\n    criSocket: unix:///run/podbag/cri.sock\n    ignorePreflightErrors:\n    - all\n  skipPhases: []\n",
+                "- |\n  kind: JoinConfiguration\n  nodeRegistration:\n    criSocket: unix:///run/podbag/cri.sock\n",
+                "    controlPlaneComponentHealthCheck: 15m0s\n    kubernetesAPICall: 5m0s\n",
+            ] {
+                assert_eq!(config.matches(patch).count(), 1, "{config}");
+            }
+            // Preflight runs on the first node only: a joining node pulls after it joins.
+            assert_eq!(config.matches("skipPhases").count(), 1, "{config}");
+            assert_eq!(config.matches("timeouts:").count(), 1);
+            assert_eq!(config.matches("kubeadmConfigPatches:").count(), 1);
+            assert_eq!(
+                config.contains("protectKernelDefaults: true"),
+                provider == Provider::Podbag
+            );
+        }
+    }
+
+    #[test]
+    fn old_record_reads_as_containerd_and_saves_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        // What the format wrote before the runtime existed, byte for byte.
+        let host = serde_json::to_string(TEST_HOST).unwrap();
+        let old = format!(
+            r#"{{"name":"podbag-abcdefghijkl","version":null,"nodes":1,"host":{host},"engineId":"e","provider":"docker","ready":true}}"#
+        );
+        fs::write(dir.path().join("cluster.json"), &old).unwrap();
+        let mut record = read(dir.path()).unwrap().unwrap();
+        assert_eq!(record.runtime, Runtime::Containerd);
+        save(dir.path(), &record).unwrap();
+        assert_eq!(
+            fs::read_to_string(dir.path().join("cluster.json")).unwrap(),
+            old
+        );
+        record.runtime = Runtime::Podbag;
+        save(dir.path(), &record).unwrap();
+        let saved = fs::read_to_string(dir.path().join("cluster.json")).unwrap();
+        assert!(saved.contains(r#""runtime":"podbag""#), "{saved}");
+        let read_back = read(dir.path()).unwrap().unwrap();
+        assert_eq!(read_back.runtime, Runtime::Podbag);
+        assert_eq!(LocalCluster::from(read_back).runtime, Runtime::Podbag);
+    }
+
+    #[test]
+    fn podbag_runtime_needs_a_podbag_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let calls = RefCell::new(Vec::new());
+        let run = |command: &mut Command| {
+            let args = command
+                .get_args()
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            calls.borrow_mut().push(args[0].clone());
+            Ok(serde_json::json!({"os":"linux", "id":"engine-one"}).to_string())
+        };
+        let err = create_in(
+            dir.path(),
+            TEST_HOST.into(),
+            None,
+            1,
+            Provider::Docker,
+            Runtime::Podbag,
+            &run,
+        )
+        .unwrap_err();
+        assert!(err.contains("Podbag pod runtime"), "{err}");
+        assert_eq!(calls.into_inner(), ["info"]);
+        assert!(read(dir.path()).unwrap().is_none());
+    }
+
+    #[test]
+    fn pull_failure_names_the_download() {
+        for runtime in [Runtime::Containerd, Runtime::Podbag] {
+            let dir = tempfile::tempdir().unwrap();
+            let record = Record {
+                name: "podbag-abcdefghijkl".into(),
+                version: None,
+                nodes: 1,
+                host: TEST_HOST.into(),
+                engine_id: "e".into(),
+                provider: Provider::Docker,
+                runtime,
+                ready: false,
+            };
+            let host = KindHost::open(TEST_HOST, Provider::Docker).unwrap();
+            let waits = RefCell::new(Vec::new());
+            let run = |command: &mut Command| {
+                let args = command
+                    .get_args()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>();
+                let wait = args.iter().position(|a| a == "--wait").unwrap();
+                waits.borrow_mut().push(args[wait + 1].clone());
+                Err("kind: timed out waiting for the condition".to_owned())
+            };
+            let err = provision(dir.path(), record, &host, &run).unwrap_err();
+            assert!(err.contains("timed out waiting"), "{err}");
+            assert_eq!(
+                err.contains("downloads the system images"),
+                runtime == Runtime::Podbag
+            );
+            let wait = if runtime == Runtime::Podbag {
+                "15m"
+            } else {
+                "5m"
+            };
+            assert_eq!(waits.into_inner(), [wait]);
+        }
+    }
+
+    #[cfg(unix)]
+    thread_local! {
+        /// The program [`node_program`] gives on this test's thread.
+        pub(super) static NODE_PROGRAM: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    }
+
+    /// A rootful Podbag engine on Linux, and kind, both faked.
+    #[cfg(target_os = "linux")]
+    fn fake_native(
+        dir: &Path,
+        configs: &RefCell<Vec<String>>,
+    ) -> impl Fn(&mut Command) -> Result<String, String> {
+        move |command: &mut Command| {
+            let args = command
+                .get_args()
+                .map(|s| s.to_string_lossy().into_owned())
+                .collect::<Vec<_>>();
+            match args[0].as_str() {
+                "info" => Ok(serde_json::json!({
+                    "os":"linux", "id":"podbag", "name":"node", "root":"/var/lib/podbag",
+                    "cgroup":"2", "security":["name=cgroupns"],
+                })
+                .to_string()),
+                "get" => Ok(String::new()),
+                "create" => {
+                    let config = &args[args.iter().position(|a| a == "--config").unwrap() + 1];
+                    configs
+                        .borrow_mut()
+                        .push(fs::read_to_string(config).unwrap());
+                    fs::write(dir.join("kubeconfig"), "local kubeconfig").unwrap();
+                    Ok(String::new())
+                }
+                "delete" => Ok(String::new()),
+                other => panic!("unexpected operation {other}"),
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn podbag_runtime_writes_the_node_files_at_each_creation() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("managed");
+        let program = root.path().join("podbag");
+        let first = crate::kind_node::tests::program(None);
+        fs::write(&program, &first).unwrap();
+        NODE_PROGRAM.set(Some(program.clone()));
+        let configs = RefCell::new(Vec::new());
+        let run = fake_native(&dir, &configs);
+        create_in(
+            &dir,
+            TEST_HOST.into(),
+            None,
+            2,
+            Provider::Podbag,
+            Runtime::Podbag,
+            &run,
+        )
+        .unwrap();
+        let node = dir.join("node");
+        assert_eq!(fs::read(node.join("podbag")).unwrap(), first);
+        assert_eq!(
+            fs::read_to_string(node.join("podbag-cri.service")).unwrap(),
+            crate::kind_node::UNIT
+        );
+        assert_eq!(fs::read(node.join("containerd.service")).unwrap(), b"");
+        let quoted = serde_json::to_string(&node.join("podbag").to_string_lossy()).unwrap();
+        assert_eq!(
+            configs.borrow()[0]
+                .matches(&format!("hostPath: {quoted}\n"))
+                .count(),
+            2
+        );
+        let mut second = first.clone();
+        second.extend_from_slice(b"updated");
+        fs::write(&program, &second).unwrap();
+        let reset = reset_in(&dir, None, &run).unwrap();
+        assert_eq!(reset.runtime, Runtime::Podbag);
+        assert_eq!(fs::read(node.join("podbag")).unwrap(), second);
+        assert_eq!(configs.borrow().len(), 2);
+        // A dynamic program at the next reset: refused before the cluster goes.
+        let dynamic = root.path().join("dynamic");
+        fs::write(
+            &dynamic,
+            crate::kind_node::tests::program(Some("/lib/ld-linux-aarch64.so.1")),
+        )
+        .unwrap();
+        NODE_PROGRAM.set(Some(dynamic));
+        let deletes = RefCell::new(0);
+        let counting = |command: &mut Command| {
+            if command.get_args().next().is_some_and(|a| a == "delete") {
+                *deletes.borrow_mut() += 1;
+            }
+            run(command)
+        };
+        let err = reset_in(&dir, None, &counting).unwrap_err();
+        assert!(err.contains("static"), "{err}");
+        assert_eq!(*deletes.borrow(), 0);
+        assert!(owned(&dir, None).unwrap().ready);
+        NODE_PROGRAM.set(Some(program));
+        remove_in(&dir, None, &run).unwrap();
+        assert!(!node.exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dynamic_program_is_refused_before_kind() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("managed");
+        let program = root.path().join("podbag");
+        fs::write(
+            &program,
+            crate::kind_node::tests::program(Some("/lib64/ld-linux-x86-64.so.2")),
+        )
+        .unwrap();
+        NODE_PROGRAM.set(Some(program));
+        let configs = RefCell::new(Vec::new());
+        let run = fake_native(&dir, &configs);
+        let err = create_in(
+            &dir,
+            TEST_HOST.into(),
+            None,
+            1,
+            Provider::Podbag,
+            Runtime::Podbag,
+            &run,
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("static") && err.contains("PODBAG_BIN"),
+            "{err}"
+        );
+        assert!(configs.borrow().is_empty());
+        assert!(read(&dir).unwrap().is_none());
+    }
+
+    #[test]
+    fn old_guest_refusal_says_update_the_guest() {
+        let record = |provider, runtime| Record {
+            name: "podbag-abcdefghijkl".into(),
+            version: None,
+            nodes: 1,
+            host: TEST_HOST.into(),
+            engine_id: "e".into(),
+            provider,
+            runtime,
+            ready: false,
+        };
+        let refused = format!(
+            "podbag-kind (exit status: 1): ERROR: failed to create cluster: mounts denied: {}/podbag is outside the Mac folders shared with the VM",
+            crate::kind_node::VM_DIR
+        );
+        let vm = creation_error(
+            refused.clone(),
+            &record(Provider::PodbagVm, Runtime::Podbag),
+        );
+        assert!(vm.contains("Update the VM guest"), "{vm}");
+        assert!(!vm.contains("downloads"), "{vm}");
+        for (provider, runtime) in [
+            (Provider::PodbagVm, Runtime::Containerd),
+            (Provider::Podbag, Runtime::Containerd),
+        ] {
+            assert_eq!(
+                creation_error(refused.clone(), &record(provider, runtime)),
+                refused
+            );
+        }
+        let other = creation_error(
+            "kind: timeout".into(),
+            &record(Provider::PodbagVm, Runtime::Podbag),
+        );
+        assert!(
+            other.starts_with("kind: timeout (") && other.contains("downloads"),
+            "{other}"
+        );
+        let missing = format!(
+            "kind: {}/podbag is missing: the Podbag VM guest could not prepare the Podbag pod runtime; restart the VM and try again",
+            crate::kind_node::VM_DIR
+        );
+        let shown = creation_error(
+            missing.clone(),
+            &record(Provider::PodbagVm, Runtime::Podbag),
+        );
+        assert_eq!(shown, missing);
     }
 
     #[test]
@@ -803,6 +1314,7 @@ mod tests {
                 Some(version),
                 2,
                 Provider::Docker,
+                Runtime::Containerd,
                 &run,
             )?;
             let config = dir.path().join("kubeconfig");
@@ -1206,6 +1718,11 @@ mod tests {
         );
         let original = fs::read(&external).unwrap();
         assert!(status().unwrap().is_none());
+        let runtime = match std::env::var("PODBAG_TEST_KIND_RUNTIME").as_deref() {
+            Ok("podbag") => Runtime::Podbag,
+            Ok("containerd") | Err(_) => Runtime::Containerd,
+            Ok(other) => panic!("unknown PODBAG_TEST_KIND_RUNTIME {other}"),
+        };
         let check = |context: &str| -> Result<(), String> {
             let config = kubeconfig().ok_or("the cluster did not create a private kubeconfig")?;
             let kubectl = |args: &[&str]| {
@@ -1222,6 +1739,9 @@ mod tests {
                 60
             };
             wait_for_kind_ready(2, std::time::Duration::from_secs(seconds), kubectl)?;
+            if runtime == Runtime::Podbag {
+                check_podbag_runtime(2, &kubectl)?;
+            }
             if !super::super::kubernetes::kube_contexts()?
                 .iter()
                 .any(|name| name == context)
@@ -1249,7 +1769,8 @@ mod tests {
             result
         };
         let result = (|| -> Result<(), String> {
-            let created = create_on_vm(Some("v1.36.4".into()), 2)?;
+            let created = create_on_vm(Some("v1.36.4".into()), 2, runtime)?;
+            assert_eq!(created.runtime, runtime);
             assert_eq!(created.provider, Provider::PodbagVm);
             let record = owned(&directory()?, Some(&created.context))?;
             let node = format!("{}-control-plane", record.name);
@@ -1260,10 +1781,18 @@ mod tests {
                 "cat",
                 "/kind/kubeadm.conf",
             ]))?;
-            for setting in [
-                "controlPlaneComponentHealthCheck: 8m0s",
-                "kubernetesAPICall: 4m0s",
-            ] {
+            let settings = if runtime == Runtime::Podbag {
+                [
+                    "controlPlaneComponentHealthCheck: 15m0s",
+                    "kubernetesAPICall: 5m0s",
+                ]
+            } else {
+                [
+                    "controlPlaneComponentHealthCheck: 8m0s",
+                    "kubernetesAPICall: 4m0s",
+                ]
+            };
+            for setting in settings {
                 if !kubeadm.lines().any(|line| line.trim() == setting) {
                     return Err(format!("Kind skipped kubeadm setting `{setting}`"));
                 }
@@ -1273,6 +1802,7 @@ mod tests {
             println!("Desktop created the two-node cluster in its own VM.");
             let reset = reset()?;
             assert_eq!(reset.context, created.context);
+            assert_eq!(reset.runtime, runtime);
             verify(&reset.context)?;
             println!("Desktop reset the same cluster.");
             Ok(())
@@ -1315,8 +1845,13 @@ mod tests {
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(2);
+        let runtime = match std::env::var("PODBAG_TEST_KIND_RUNTIME").as_deref() {
+            Ok("podbag") => Runtime::Podbag,
+            Ok("containerd") | Err(_) => Runtime::Containerd,
+            Ok(other) => panic!("unknown PODBAG_TEST_KIND_RUNTIME {other}"),
+        };
         let result = (|| -> Result<(), String> {
-            let created = create(Some(version), count)?;
+            let created = create(Some(version), count, runtime)?;
             let config = kubeconfig().ok_or("the cluster did not create a private kubeconfig")?;
             let kubectl = |args: &[&str]| -> Result<String, String> {
                 run(host_command("kubectl")?
@@ -1324,11 +1859,19 @@ mod tests {
                     .arg(&config)
                     .args(args))
             };
-            let verify = || wait_for_kind_ready(count, std::time::Duration::from_secs(60), kubectl);
+            let seconds = if runtime == Runtime::Podbag { 300 } else { 60 };
+            let verify = || -> Result<(), String> {
+                wait_for_kind_ready(count, std::time::Duration::from_secs(seconds), kubectl)?;
+                if runtime == Runtime::Podbag {
+                    check_podbag_runtime(count, &kubectl)?;
+                }
+                Ok(())
+            };
             verify()?;
-            println!("Desktop created a cluster on the native Podbag socket.");
-            if reset()?.context != created.context {
-                return Err("reset changed the owned cluster context".into());
+            println!("Desktop created a cluster on the native Podbag socket ({runtime:?}).");
+            let reset = reset()?;
+            if reset.context != created.context || reset.runtime != runtime {
+                return Err("reset changed the owned cluster context or runtime".into());
             }
             verify()?;
             println!("Desktop reset the same cluster and its nodes.");
@@ -1341,6 +1884,44 @@ mod tests {
         }
         assert!(status().unwrap().is_none());
         assert!(!directory().unwrap().join("kubeconfig").exists());
+        assert!(!directory().unwrap().join("node").exists());
         println!("Desktop removed its cluster and private kubeconfig.");
+    }
+
+    /// Every node's runtime is podbag, and a pod runs to its end.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn check_podbag_runtime(
+        count: u8,
+        kubectl: &impl Fn(&[&str]) -> Result<String, String>,
+    ) -> Result<(), String> {
+        let runtimes = kubectl(&[
+            "get",
+            "nodes",
+            "-o",
+            "jsonpath={range .items[*]}{.status.nodeInfo.containerRuntimeVersion}{\"\\n\"}{end}",
+        ])?;
+        let podbag = runtimes
+            .lines()
+            .filter(|line| line.starts_with("podbag://"))
+            .count();
+        if podbag != usize::from(count) {
+            return Err(format!("the nodes' runtimes are not podbag: {runtimes}"));
+        }
+        kubectl(&[
+            "run",
+            "probe",
+            "--image=mirror.gcr.io/library/busybox:1.37",
+            "--restart=Never",
+            "--",
+            "true",
+        ])?;
+        let done = kubectl(&[
+            "wait",
+            "--for=jsonpath={.status.phase}=Succeeded",
+            "pod/probe",
+            "--timeout=180s",
+        ]);
+        kubectl(&["delete", "pod", "probe", "--wait=false"])?;
+        done.map(|_| println!("podbag runs the pods of all {count} nodes."))
     }
 }

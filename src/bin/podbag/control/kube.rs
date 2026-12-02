@@ -3,7 +3,7 @@ use clap::{Subcommand, ValueEnum};
 use podbag::dashboard::{
     cluster_migration::{self, Scope},
     kubernetes::{self, Resource},
-    local_kubernetes::{self as local, LocalAction},
+    local_kubernetes::{self as local, LocalAction, Runtime},
 };
 
 #[derive(clap::Args)]
@@ -60,6 +60,26 @@ enum Engine {
     Current,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, ValueEnum)]
+enum RuntimeArg {
+    /// The node image's containerd
+    #[default]
+    Containerd,
+    /// Experimental: `podbag cri serve` runs the pods. Needs the Podbag VM on macOS, or a
+    /// rootful Podbag engine with PODBAG_KUBERNETES_NATIVE=1 and a static podbag on Linux.
+    /// Each creation downloads the system images (about 560 MB)
+    Podbag,
+}
+
+impl From<RuntimeArg> for Runtime {
+    fn from(runtime: RuntimeArg) -> Self {
+        match runtime {
+            RuntimeArg::Containerd => Self::Containerd,
+            RuntimeArg::Podbag => Self::Podbag,
+        }
+    }
+}
+
 #[derive(clap::Args)]
 struct Owned {
     /// Only operate if the managed cluster still has this context
@@ -93,6 +113,9 @@ enum Cmd {
         /// Engine for this cluster. The default on macOS is podbag-vm
         #[arg(long, value_enum, default_value_t = Engine::default())]
         engine: Engine,
+        /// What runs the pods in the nodes. podbag is experimental
+        #[arg(long, value_enum, default_value_t = RuntimeArg::default())]
+        runtime: RuntimeArg,
     },
     /// Recreate the managed cluster with its saved settings, erasing workloads and data
     Reset(Owned),
@@ -153,6 +176,7 @@ pub fn run(args: Args) -> Result {
             kubernetes_version,
             nodes,
             engine,
+            runtime,
         } => json(local::change(LocalAction::Create {
             version: kubernetes_version,
             nodes,
@@ -161,6 +185,7 @@ pub fn run(args: Args) -> Result {
                 Engine::PodbagVm => true,
                 Engine::Current => false,
             },
+            runtime: runtime.into(),
         })?),
         Cmd::Reset(owned) => json(local::change(LocalAction::Reset(owned.context()?))?),
         Cmd::Delete(owned) => json(local::change(LocalAction::Remove(owned.context()?))?),
@@ -244,10 +269,12 @@ mod tests {
             kubernetes_version,
             nodes,
             engine,
+            runtime,
         } = parse(&["create"])
         else {
             panic!()
         };
+        assert_eq!(runtime, RuntimeArg::Containerd);
         assert_eq!(nodes, 1);
         assert_eq!(kubernetes_version, None);
         assert_eq!(
@@ -261,6 +288,7 @@ mod tests {
             nodes,
             kubernetes_version,
             engine: Engine::Current,
+            ..
         } = parse(&[
             "create",
             "--nodes",
@@ -279,6 +307,19 @@ mod tests {
             panic!()
         };
         assert_eq!(owned.context.as_deref(), Some("kind-example"));
+    }
+
+    #[test]
+    fn create_takes_the_pod_runtime() {
+        let Cmd::Create { runtime, .. } = parse(&["create", "--runtime", "podbag"]) else {
+            panic!()
+        };
+        assert_eq!(Runtime::from(runtime), Runtime::Podbag);
+        let Cmd::Create { runtime, .. } = parse(&["create", "--runtime", "containerd"]) else {
+            panic!()
+        };
+        assert_eq!(Runtime::from(runtime), Runtime::Containerd);
+        assert!(Cli::try_parse_from(["kube", "create", "--runtime", "cri-o"]).is_err());
     }
 
     #[test]

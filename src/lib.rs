@@ -54,6 +54,9 @@ pub mod image;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod keeper;
+/// The files a kind node mounts to run its pods with podbag.
+#[doc(hidden)]
+pub mod kind_node;
 #[doc(hidden)]
 pub mod libc_check;
 #[cfg(target_os = "linux")]

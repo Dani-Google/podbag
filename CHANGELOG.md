@@ -37,6 +37,11 @@
   pod's SELinux label. Image volumes come from the new container, and `attach -it`
   reaches a restored terminal. Containers of an OCI runtime handler, in pods with
   `hostUsers: false` or with mounts that propagate get no checkpoint and no restore.
+- Experimental: let podbag run the pods of the local cluster. Choose **Podbag** as the pod
+  runtime in Desktop or the TUI, or use `podbag kube create --runtime podbag`. The nodes
+  use the stock Kind node image, with `podbag cri serve` in place of containerd. This
+  needs the Podbag VM on macOS, or a rootful Podbag engine on Linux. Each creation
+  downloads the system images (about 560 MB).
 
 ### Runtime
 

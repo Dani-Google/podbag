@@ -20,7 +20,9 @@ use crate::dockercmd::DockerCommand;
 use crate::engine::{EngineStatus, engine_kind};
 use crate::events::{Event, Events};
 use crate::images::{self, ImportImage, LocationInfo, Search};
-use crate::kubernetes::{LocalAction, LocalCluster, Provider, Resource, Snapshot, route_url};
+use crate::kubernetes::{
+    LocalAction, LocalCluster, Provider, Resource, Runtime, Snapshot, route_url,
+};
 use crate::lock;
 use crate::migration::{self, Listing, Request};
 use crate::model_runner::{self, Failure, Generation, Model, Reply};
@@ -2048,10 +2050,15 @@ impl Api for Mock {
                 version,
                 nodes,
                 managed_vm,
+                runtime,
             } => {
                 self.opts.calls.push(format!(
-                    "local_kube_create {managed_vm} {nodes} {}",
-                    version.as_deref().unwrap_or("-")
+                    "local_kube_create {managed_vm} {nodes} {} {}",
+                    version.as_deref().unwrap_or("-"),
+                    match runtime {
+                        Runtime::Containerd => "containerd",
+                        Runtime::Podbag => "podbag",
+                    }
                 ));
                 if state.local_cluster.is_some() {
                     return Err("Podbag already has a local cluster".into());
@@ -2063,12 +2070,16 @@ impl Api for Mock {
                 } else {
                     Provider::Docker
                 };
+                if runtime == Runtime::Podbag && provider != Provider::PodbagVm {
+                    return Err("The Podbag pod runtime needs the Podbag VM on macOS, or a rootful Podbag engine with PODBAG_KUBERNETES_NATIVE=1 on Linux".into());
+                }
                 let ready = !self.opts.local_kube_incomplete;
                 state.local_cluster = Some(LocalCluster {
                     context: "kind-podbag-test".into(),
                     version,
                     nodes,
                     provider,
+                    runtime,
                     ready,
                 });
                 if !ready {

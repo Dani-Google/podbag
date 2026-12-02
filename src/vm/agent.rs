@@ -67,7 +67,10 @@ fn run() -> Result<()> {
         })
     });
     std::thread::spawn(move || {
+        let mut node_files = false;
         accept_each(&kind_api, |stream| {
+            // Until they are written: a failure is tried again at the next connection.
+            node_files = node_files || write_kind_node_files();
             let ctx = kind_ctx.clone();
             std::thread::spawn(move || crate::api::handle_connection(stream, &ctx));
         })
@@ -87,6 +90,20 @@ fn run() -> Result<()> {
         });
     });
     Ok(())
+}
+
+/// The files a kind node mounts to run its pods with podbag (the Podbag pod runtime of
+/// local Kubernetes). Written when kind first connects: a guest that never runs kind keeps
+/// no copy of its program in `/run`. Whether they are written.
+fn write_kind_node_files() -> bool {
+    let dir = std::path::Path::new(crate::kind_node::VM_DIR);
+    let written = std::env::current_exe()
+        .map_err(|e| e.to_string())
+        .and_then(|program| crate::kind_node::write(dir, &program));
+    if let Err(e) = &written {
+        eprintln!("podbag: no Podbag pod runtime for local Kubernetes: {e}");
+    }
+    written.is_ok()
 }
 
 /// A listening vsock socket on `port`.

@@ -1294,7 +1294,8 @@ See [Local development cluster](#local-development-cluster) for prerequisites.
 ```sh
 podbag kube status                      # JSON object, or null if no local cluster exists
 podbag kube create --nodes 2            # One control plane and one worker
-podbag kube create --help               # Engine and Kubernetes version options
+podbag kube create --runtime podbag     # Experimental: podbag runs the pods
+podbag kube create --help               # Engine, runtime and Kubernetes version options
 ```
 
 `podbag kube reset` recreates the managed cluster with its saved settings.
@@ -1679,7 +1680,24 @@ podbag lab remove container-network
   the engine host separately. Desktop uses `protectKernelDefaults` so the kubelet
   checks these settings during startup.
 - The engine host must provide `/dev/kmsg`. Each Kind node receives a read-only mount of
-  this device. The Kubernetes pods use the containerd bundled in the Kind nodes.
+  this device. The Kubernetes pods use the containerd bundled in the Kind nodes, unless
+  you choose Podbag as the pod runtime.
+
+**Podbag as the pod runtime (experimental)**
+
+- Choose **Podbag** under **Pod runtime** in the form, in the TUI, or use
+  `podbag kube create --runtime podbag`. containerd stays the default.
+- Each node of the stock Kind node image gets four read-only mounts: the podbag program,
+  a systemd unit that runs `podbag cri serve`, a kubelet setting that starts it, and an
+  empty unit file that turns containerd off. The kubelet then uses podbag's CRI socket.
+  No node image is built.
+- It needs the Podbag VM on macOS, or the rootful Linux Podbag provider above. On Linux
+  the nodes run your podbag program, which must be the static podbag CLI of the release
+  files (`podbag-<arch>-linux`). Set `PODBAG_BIN` to it if Desktop finds another one.
+- Each creation and reset downloads the system images (about 560 MB), because the node
+  image keeps them in containerd's store only. The creation needs the network.
+- Reset keeps the runtime. `podbag kube status` shows it as `runtime`, and
+  `kubectl get nodes -o wide` shows `podbag://` as the container runtime.
 
 #### Image security analysis
 

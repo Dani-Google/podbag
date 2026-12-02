@@ -1,6 +1,6 @@
 //! Manage the same local cluster as Desktop, independently of the browsing context.
 use super::dialog::{Error, Result, Screen};
-use podbag::dashboard::local_kubernetes::{self as local, LocalAction, LocalCluster};
+use podbag::dashboard::local_kubernetes::{self as local, LocalAction, LocalCluster, Runtime};
 
 pub fn open(ui: &mut Screen) -> Result<()> {
     loop {
@@ -31,6 +31,16 @@ fn create_form(ui: &mut Screen) -> Result<LocalAction> {
             "settings.engine",
             &["kube.localPodbagVm", "kube.localDockerEngine"],
         )? == 0;
+    let runtime = if local::podbag_runtime_possible(managed_vm)
+        && ui.menu(
+            "kube.localRuntime",
+            &["kube.localRuntimeContainerd", "kube.localRuntimePodbag"],
+        )? == 1
+    {
+        Runtime::Podbag
+    } else {
+        Runtime::Containerd
+    };
     let version_label = format!(
         "{} ({})",
         ui.t("kube.localVersion"),
@@ -51,16 +61,20 @@ fn create_form(ui: &mut Screen) -> Result<LocalAction> {
     } else {
         version.to_owned()
     };
-    let summary = format!(
+    let mut summary = format!(
         "{} · {}: {nodes} · {version_text}",
         ui.t("kube.installTitle"),
         ui.t("kube.localNodes")
     );
+    if runtime == Runtime::Podbag {
+        summary = format!("{summary} · {}", ui.t("kube.localRuntimePodbag"));
+    }
     ui.confirm(&summary, "kube.localCreate")?;
     Ok(LocalAction::Create {
         version: (!version.is_empty()).then(|| version.to_owned()),
         nodes,
         managed_vm,
+        runtime,
     })
 }
 
@@ -70,13 +84,16 @@ fn manage(ui: &mut Screen, cluster: &LocalCluster) -> Result<(LocalAction, &'sta
     } else {
         "kube.localIncomplete"
     };
-    let title = format!(
+    let mut title = format!(
         "{} · {} · {}: {}",
         cluster.context,
         ui.t(state),
         ui.t("kube.localNodes"),
         cluster.nodes
     );
+    if cluster.runtime == Runtime::Podbag {
+        title = format!("{title} · {}: Podbag", ui.t("kube.localRuntime"));
+    }
     let actions = ["kube.localReset", "action.remove"];
     let i = ui.pick(&title, &actions.map(|key| ui.t(key)))?;
     let (action, confirm, progress) = if i == 0 {

@@ -2,7 +2,9 @@
 
 use std::time::{Duration, Instant};
 
-use podbag_desktop_core::kubernetes::{LocalAction, LocalCluster, Provider};
+use podbag_desktop_core::kubernetes::{
+    LocalAction, LocalCluster, Provider, Runtime, podbag_runtime_possible,
+};
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::{self, Kind};
 use podbag_ui::widgets::dialog::dialog;
@@ -27,6 +29,7 @@ pub const RESET: Id = Id(0x6b75_6265_1005);
 pub const REMOVE: Id = Id(0x6b75_6265_1006);
 pub const EXISTING: Id = Id(0x6b75_6265_1008);
 pub const REFRESH: Id = Id(0x6b75_6265_1007);
+pub const RUNTIME: Id = Id(0x6b75_6265_1009);
 
 type Status = Result<Option<LocalCluster>, String>;
 
@@ -37,6 +40,8 @@ pub struct State {
     creation_started: Option<Instant>,
     error: Option<String>,
     provider: usize,
+    /// 0: containerd, 1: Podbag.
+    runtime: usize,
     version: TextInput,
     nodes: TextInput,
 }
@@ -52,6 +57,7 @@ impl Default for State {
             creation_started: None,
             error: None,
             provider: 0,
+            runtime: 0,
             version: input(VERSION, ""),
             nodes,
         }
@@ -175,9 +181,14 @@ pub fn body(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32) -> f32 {
             Provider::Podbag => "Podbag".into(),
             Provider::PodbagVm => d.t("kube.localPodbagVm"),
         };
+        let runtime = match cluster.runtime {
+            Runtime::Containerd => "containerd",
+            Runtime::Podbag => "Podbag",
+        };
         let rows = [
             field(d.t("kube.cluster"), cluster.context.clone(), true),
             field(d.t("settings.engine"), engine, false),
+            field(d.t("kube.localRuntime"), runtime.to_owned(), false),
             field(
                 d.t("kube.localVersion"),
                 cluster
@@ -361,6 +372,30 @@ fn setup_form(d: &mut Desktop, ui: &mut Ui, r: Rect) -> f32 {
             d.local_kube.provider = next;
         }
     }
+    // Podbag as the pod runtime needs Podbag's engine: the VM on macOS, or on Linux the
+    // native engine that PODBAG_KUBERNETES_NATIVE=1 chose.
+    let runtime_shown = mac || (linux && podbag_runtime_possible(false));
+    let runtime_enabled = runtime_shown && (!mac || d.local_kube.provider == 0);
+    let podbag_runtime = runtime_enabled && d.local_kube.runtime == 1;
+    if runtime_shown {
+        let podbag = d.t("kube.localRuntimePodbag");
+        let items = [Item::Option("containerd"), Item::Option(podbag.as_str())];
+        let rect = form_field(ui, x, &mut y, w, &d.t("kube.localRuntime"));
+        let shown = usize::from(podbag_runtime);
+        if let Some(next) = select(ui, RUNTIME, rect, &items, shown, runtime_enabled) {
+            d.local_kube.runtime = next;
+        }
+        let note = if !runtime_enabled {
+            Some("kube.localRuntimeNeedsVm")
+        } else if podbag_runtime {
+            Some("kube.localRuntimeNote")
+        } else {
+            None
+        };
+        if let Some(note) = note {
+            y += small(ui, x, y, w, &d.t(note), t.ink2) + 8.;
+        }
+    }
     let rect = form_field(ui, x, &mut y, w, &d.t("kube.localVersion"));
     let placeholder = d.t("kube.localDefault");
     d.local_kube.version.set_placeholder(&placeholder);
@@ -397,6 +432,11 @@ fn setup_form(d: &mut Desktop, ui: &mut Ui, r: Rect) -> f32 {
                 version,
                 nodes,
                 managed_vm,
+                runtime: if podbag_runtime {
+                    Runtime::Podbag
+                } else {
+                    Runtime::Containerd
+                },
             },
         );
     }
