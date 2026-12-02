@@ -74,6 +74,8 @@
   Custom registry accounts are matched by host.
 - On macOS, the Edit menu and its shortcuts cut, copy, paste and select all in Desktop
   text fields.
+- `podbag load` and `podbag pull` read images whose layers are uncompressed Docker
+  layers, such as the images that containerd exports from a Kind node.
 
 ## v0.4.0 (2026-11-28)
 
