@@ -1714,9 +1714,10 @@ impl Desktop {
         ran
     }
 
-    fn next_due(&self) -> Instant {
-        if let Some(at) = self.quit_at {
-            return at;
+    fn next_due(&self) -> Option<Instant> {
+        // Hidden windows skip polling in timers(). Only a pending quit can wake them.
+        if self.hidden || self.quit_at.is_some() {
+            return self.quit_at;
         }
         let mut t = self.vm_poll_at;
         if !self.live {
@@ -1731,7 +1732,7 @@ impl Desktop {
         if let Some(at) = views::next_due(self) {
             t = t.min(at);
         }
-        t
+        Some(t)
     }
 
     // ---- keys ----
@@ -1936,7 +1937,9 @@ impl UiApp for Desktop {
         if let Some(id) = self.focus_next.take() {
             ui.focus(Some(id));
         }
-        ui.wake_at(self.next_due());
+        if let Some(at) = self.next_due() {
+            ui.wake_at(at);
+        }
         self.narrow = ui.bounds().w <= NARROW;
         self.keys(ui);
         crate::shell::paint(self, ui);
@@ -1959,7 +1962,11 @@ impl UiApp for Desktop {
 
     fn tick(&mut self, cx: &mut Cx) -> bool {
         let changed = self.pump();
-        cx.wake_at(self.next_due());
+        if self.quit {
+            cx.quit();
+        } else if let Some(at) = self.next_due() {
+            cx.wake_at(at);
+        }
         changed || self.toasts.popups.expire()
     }
 

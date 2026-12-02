@@ -252,8 +252,10 @@ fn the_window_stops_polling_while_hidden() {
     // Hidden, the timers do nothing and ask for no wake-up soon.
     h.timer();
     assert!(app(&h).hidden);
+    assert!(h.wake_at().is_none());
     h.message(NativeMsg::Action(Action::Open));
     assert!(!app(&h).hidden);
+    assert!(h.wake_at().is_some());
 }
 
 #[test]
@@ -263,6 +265,7 @@ fn quit_soon_ends_the_app_after_the_delay() {
         .app
         .desktop
         .quit_soon(std::time::Duration::from_millis(0));
+    h.close_window();
     h.timer();
     assert!(h.quit_requested());
 }
