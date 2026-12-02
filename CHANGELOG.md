@@ -74,6 +74,8 @@
   Custom registry accounts are matched by host.
 - On macOS, the Edit menu and its shortcuts cut, copy, paste and select all in Desktop
   text fields.
+- On macOS, the VM's console log shows what the kernel recorded when a signal ended the
+  VM's agent: the fault's address, instruction and file.
 
 ## v0.4.0 (2026-11-28)
 
