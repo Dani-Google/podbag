@@ -8,6 +8,7 @@ use glyphon::{
     Buffer, Cache, ColorMode, CustomGlyph, FontSystem, Metrics, Resolution, SwashCache, TextArea,
     TextAtlas, TextBounds, TextRenderer, Viewport,
 };
+use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::window::Window;
 
 use crate::geom::{Color, Rect};
@@ -42,6 +43,10 @@ pub struct Gpu {
 impl Gpu {
     pub fn new(window: Arc<Window>, display: winit::event_loop::OwnedDisplayHandle) -> Self {
         let size = window.inner_size();
+        let wayland = matches!(
+            display.display_handle().map(|handle| handle.as_raw()),
+            Ok(RawDisplayHandle::Wayland(_))
+        );
         let instance = wgpu::Instance::new(
             wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(display)),
         );
@@ -64,7 +69,16 @@ impl Gpu {
             format,
             width: size.width.max(1),
             height: size.height.max(1),
-            present_mode: wgpu::PresentMode::Fifo,
+            // An outstanding Wayland FIFO barrier can stall the first buffer at
+            // the new size on Mutter. Mailbox lets that buffer replace the old one.
+            present_mode: if wayland
+                && info.backend == wgpu::Backend::Vulkan
+                && caps.present_modes.contains(&wgpu::PresentMode::Mailbox)
+            {
+                wgpu::PresentMode::Mailbox
+            } else {
+                wgpu::PresentMode::Fifo
+            },
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: 2,
