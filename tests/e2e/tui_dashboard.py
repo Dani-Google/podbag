@@ -209,6 +209,8 @@ esac
         keys("a")
         wait("Kubernetes")
         enter("Kubernetes")
+        wait("Install local Kubernetes")
+        enter("Kubernetes resources")
         wait("Current context")
         keys("Enter")
         wait("All namespaces")

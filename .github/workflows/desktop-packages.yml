@@ -80,6 +80,10 @@ jobs:
             dnf install -y xorg-x11-server-Xvfb xorg-x11-xauth xdotool dbus-daemon desktop-file-utils util-linux \
               ImageMagick mesa-dri-drivers mesa-libEGL mesa-vulkan-drivers
           fi
+      - name: Check the bundled Kind
+        run: |
+          /usr/lib/podbag-desktop/podbag-kind version | grep -F "kind $(cat desktop/kind/version) "
+          test -f /usr/share/doc/podbag-desktop/kind-LICENSE
       - name: Open the installed application
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
@@ -107,4 +111,6 @@ jobs:
           test ! -L /usr/local/bin/podbag
           test ! -e /usr/bin/podbag-desktop
           test ! -e /usr/lib/podbag-desktop/podbag
+          test ! -e /usr/lib/podbag-desktop/podbag-kind
+          test ! -e /usr/share/doc/podbag-desktop/kind-LICENSE
           test ! -e /usr/share/applications/podbag-desktop.desktop
