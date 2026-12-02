@@ -179,6 +179,8 @@ pub struct ImageSummary {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
     pub repo_tags: Vec<String>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
+    pub repo_digests: Vec<String>,
     pub created: i64,
     pub size: i64,
     pub containers: i64,
@@ -444,6 +446,23 @@ impl Client {
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let archive = from.export_images(&names).map_err(|e| e.message)?;
         self.load_images(archive).map_err(|e| e.message)
+    }
+
+    pub fn image_files(&self, id: &str) -> Result<crate::store::files::ImageFiles> {
+        self.image_file_report(id, "files")
+    }
+
+    pub fn image_layer_changes(&self, id: &str) -> Result<Vec<crate::store::files::LayerChanges>> {
+        self.image_file_report(id, "layer-changes")
+    }
+
+    fn image_file_report<T: for<'de> Deserialize<'de>>(&self, id: &str, action: &str) -> Result<T> {
+        let path = format!("/images/{}/{action}", resource_path(Kind::Images, id));
+        let (response, _) = self.request("GET", &path, None, Some(REQUEST_TIMEOUT))?;
+        serde_json::from_reader(std::io::BufReader::new(response)).map_err(|e| ApiError {
+            status: 0,
+            message: format!("Invalid image file report: {e}"),
+        })
     }
 
     pub fn images(&self) -> Result<Vec<ImageSummary>> {

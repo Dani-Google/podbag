@@ -34,6 +34,7 @@ The [README](../README.md) shows how to install podbag. This page shows what it 
   - [Managed BuildKit](#managed-buildkit)
   - [Classic builder limits](#classic-builder-limits)
 - [Checks](#checks)
+  - [podbag info](#podbag-info)
   - [podbag check](#podbag-check)
   - [podbag check-image](#podbag-check-image)
   - [Clear errors](#clear-errors)
@@ -145,6 +146,7 @@ podbag system compression idle               # turn on image compression (see Co
 podbag system compress                       # compress images idle for 7 days (default; see Compression)
 podbag system decompress myapp:1             # decompress an image now
 podbag run --rootfs ./rootfs sh              # a plain folder instead of an image
+podbag info                                  # engine, container and image summary
 podbag check                                 # is this system ready? (exit code 1 if not)
 podbag check-image myapp:1                   # programs that cannot run in the image
 podbag system service &                      # the Docker API, for the docker CLI
@@ -607,6 +609,15 @@ podbag build --buildkit --output type=local,dest=build-result \
 - Changes that a `RUN` makes in a `VOLUME` path stay in the image (Docker drops them).
 
 ## Checks
+
+### podbag info
+
+`podbag info` shows the engine version, container counts by state, image count,
+storage driver, data directory, and system resources. On macOS it reports on the
+Linux VM. On Windows it reports on the WSL2 distribution.
+
+Use `podbag info --json` to get the same JSON fields as the Docker-compatible
+`GET /info` endpoint. Both forms work without starting the API service.
 
 ### podbag check
 
@@ -1274,6 +1285,26 @@ podbag migrate --from context:staging --to podbag container web
 
 #### Kubernetes commands
 
+Manage the same local cluster from the CLI, the TUI or Desktop. On macOS, creation
+uses the Podbag VM by default. Use `--engine current` to select the local engine from
+your Docker configuration. Linux and Windows use that engine by default. Desktop
+packages supply Kind beside the executable. A standalone CLI needs `kind` on its PATH.
+See [Local development cluster](#local-development-cluster) for prerequisites.
+
+```sh
+podbag kube status                      # JSON object, or null if no local cluster exists
+podbag kube create --nodes 2            # One control plane and one worker
+podbag kube create --runtime podbag     # Experimental: podbag runs the pods
+podbag kube create --help               # Engine, runtime and Kubernetes version options
+```
+
+`podbag kube reset` recreates the managed cluster with its saved settings.
+`podbag kube delete` removes it. Both commands erase its workloads and data.
+Pass `--context <managed-context>` to either command to require the exact context
+reported by `status`. In `podbag tui`, press **F6** and choose **Install local Kubernetes**
+or **Manage local cluster**. The TUI asks for confirmation before resetting or removing it.
+Choose **Kubernetes resources** to browse any configured cluster.
+
 - Install `kubectl` on the host.
 - `--context` selects a kubeconfig context.
 - The context's default namespace applies. `--namespace` selects another one. `-A`
@@ -1491,15 +1522,26 @@ podbag lab remove container-network
 
 | Entry | What you can do |
 |---|---|
+| Run container | Create and start a container on the selected engine. From Images, the form starts with the selected image. Set the name, ports, environment, mounts, command, restart policy and automatic removal. A missing image is pulled first. The new container opens in Logs |
+| Scan image | Run local Trivy on the selected engine’s image. Browse packages and findings by severity. From Images the scan uses the selected row |
+| Models | Start or stop a private Ollama runner, pull a model, generate text and unload the model. Esc during a download or generation stops the runner. Quitting the TUI stops its runner |
+| Extensions | Install a local manifest, enable or disable the extension, view its content, change engine-summary permission or remove it. Desktop and TUI share installed extensions and models |
 | Create volume | Create a named volume on the selected engine |
 | Pull image / Log in | Choose a registry, sign in, search Docker Hub or pull a reference |
 | Import from Docker | With Podbag selected, copy one or more tagged images from Docker. Press `Space` to mark tags and `Enter` to review |
-| Kubernetes | Choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
+| Kubernetes | Install, inspect, reset or remove the local Kind cluster. Choose a version, node count and, on macOS, a provider. To browse resources, choose a context, current or all namespaces, and Pods, Services, Deployments or PVCs. On OpenShift, Routes are also listed. Filter rows, inspect JSON or refresh |
 | Migrate | Browse all local engines or select a source. Choose a resource and destination. For Kubernetes, choose the destination namespace. Review the transfer, follow its progress and verify the destination |
 | Tutorials | Install a local `.podbag` lesson, create a practice volume, edit JSON, serve it over HTTP, read the response and remove the module. `Ctrl+S` saves the file |
 | Settings | Connect to an engine, inspect it, check for updates, install an update, open a host shell or the project page. Set the terminal language and theme. Manage sign-in startup when Podbag Desktop is installed |
 | Settings → Virtual machine | With Podbag selected on macOS or Windows, inspect, start, stop or restart the VM. On macOS, change CPU, memory and idle timeout. Choose whether to restart immediately or apply the changes at the next start |
 
+- In **Settings** (`F9`), **Builders** manages Buildx builders for the selected local endpoint.
+  With the local Podbag engine selected, edit and validate `config.toml`, change bridge and DNS defaults,
+  or configure idle image compression. Registry proxy settings are available on Linux and macOS.
+- On macOS, **Settings → VM storage** grows or moves the stopped VM’s disk.
+  **Shared folders** changes host folders for the next start or an immediate restart.
+  **Synchronized shares** lists conflicts and supports adding, syncing and removing shares on the running VM.
+- Multiline fields use `Ctrl+S` to accept the text. Use **Apply** to save an engine setting.
 - Kubernetes uses `kubectl` on the TUI host.
 - In a detail or command dialog, `y` copies the text when the terminal allows clipboard
   writes (OSC 52).
@@ -1568,7 +1610,7 @@ podbag lab remove container-network
   step, for example **In progress · 2/10**. The window checks every minute, and every
   5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
-- Open **Kubernetes** and choose a **Cluster context** from the host's kubeconfig.
+- To browse a host kubeconfig, open **Kubernetes**. Close the installer if it opens, then select **Use an existing cluster** and choose a **Cluster context**.
   **Current context** follows the active kubectl context. The selector applies only to
   Podbag and works while the selected container engine is offline.
 - Install `kubectl` on the desktop host. Browse Pods, Services, Deployments and
@@ -1611,13 +1653,16 @@ podbag lab remove container-network
 
 #### Local development cluster
 
-- Install [kind](https://kind.sigs.k8s.io/docs/user/quick-start/), `kubectl`, and the
-  Docker CLI on the desktop host. To use a separate Docker engine, select a local Docker
-  context that runs Linux containers.
-- Open **Local cluster** in Settings, or select it from the Kubernetes page. Enter a
-  Kubernetes release tag supported by your kind version, or keep the kind default.
+- Podbag Desktop packages include [Kind](https://kind.sigs.k8s.io/). If you run Desktop
+  from a Cargo build, install `kind` on your PATH. Install `kubectl` and the Docker CLI on
+  the desktop host. To use a separate Docker engine, select a local Docker context that
+  runs Linux containers.
+- Open **Kubernetes**. On the first visit without a ready local cluster, Desktop opens
+  **Install local Kubernetes**. You can reopen the installer from the page or from
+  **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
   Choose the node count and select **Create cluster**. The first node is the control
-  plane, and the remaining nodes are workers.
+  plane, and the remaining nodes are workers. The installer shows progress until creation finishes.
+  You can close it and reopen it while the cluster is being created.
 - The API server listens on loopback. The app stores the kubeconfig in its private
   `local-kubernetes` directory and includes that context in the cluster selector. Your
   normal kubeconfig and its current context are left alone.
@@ -1627,7 +1672,7 @@ podbag lab remove container-network
 
 **Podbag VM on macOS**
 
-- Choose **Podbag virtual machine** in the **Local cluster** form. Desktop starts its
+- **Podbag virtual machine** is the default in the **Local cluster** form. Desktop starts its
   VM and uses a private Docker socket for the Kind operation. The Kubernetes API is
   available on the Mac's loopback address. The Docker CLI is required for Kind.
 - Use an updated Podbag build and VM guest. The guest exposes its kernel modules
@@ -1646,7 +1691,24 @@ podbag lab remove container-network
   the engine host separately. Desktop uses `protectKernelDefaults` so the kubelet
   checks these settings during startup.
 - The engine host must provide `/dev/kmsg`. Each Kind node receives a read-only mount of
-  this device. The Kubernetes pods use the containerd bundled in the Kind nodes.
+  this device. The Kubernetes pods use the containerd bundled in the Kind nodes, unless
+  you choose Podbag as the pod runtime.
+
+**Podbag as the pod runtime (experimental)**
+
+- Choose **Podbag** under **Pod runtime** in the form, in the TUI, or use
+  `podbag kube create --runtime podbag`. containerd stays the default.
+- Each node of the stock Kind node image gets four read-only mounts: the podbag program,
+  a systemd unit that runs `podbag cri serve`, a kubelet setting that starts it, and an
+  empty unit file that turns containerd off. The kubelet then uses podbag's CRI socket.
+  No node image is built.
+- It needs the Podbag VM on macOS, or the rootful Linux Podbag provider above. On Linux
+  the nodes run your podbag program, which must be the static podbag CLI of the release
+  files (`podbag-<arch>-linux`). Set `PODBAG_BIN` to it if Desktop finds another one.
+- Each creation and reset downloads the system images (about 560 MB), because the node
+  image keeps them in containerd's store only. The creation needs the network.
+- Reset keeps the runtime. `podbag kube status` shows it as `runtime`, and
+  `kubectl get nodes -o wide` shows `podbag://` as the container runtime.
 
 #### Image security analysis
 

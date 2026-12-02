@@ -29,6 +29,13 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  - src: ${KIND_BIN}
+    dst: /usr/lib/podbag-desktop/podbag-kind
+    expand: true
+    file_info:
+      mode: 0755
+  - src: desktop/kind/LICENSE
+    dst: /usr/share/doc/podbag-desktop/kind-LICENSE
   - src: /usr/lib/podbag-desktop/podbag-desktop
     dst: /usr/bin/podbag-desktop
     type: symlink

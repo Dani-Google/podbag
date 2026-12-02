@@ -79,6 +79,12 @@ pub enum Cmd {
     Images,
     /// Find programs in an image that cannot run (wrong C library or CPU)
     CheckImage { image: String },
+    /// Show information about the podbag engine and its containers and images
+    Info {
+        /// Print the full engine report as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Check that this system can run podbag containers
     Check {
         /// Print the AppArmor profile that lets podbag use user namespaces

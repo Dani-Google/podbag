@@ -21,6 +21,10 @@ pub fn route(req: &Request, ctx: &Ctx, rest: &str) -> Option<Reply> {
         ("GET", "search") => search(req),
         ("POST", "load") => load(),
         ("GET", "get") => save(req.query.all("names")),
+        ("GET", r) if r.ends_with("/layer-changes") => {
+            layer_changes(ctx, &r[..r.len() - "/layer-changes".len()])
+        }
+        ("GET", r) if r.ends_with("/files") => files(ctx, &r[..r.len() - "/files".len()]),
         ("GET", r) if r.ends_with("/json") => inspect(ctx, &r[..r.len() - "/json".len()]),
         ("GET", r) if r.ends_with("/get") => save(vec![&r[..r.len() - "/get".len()]]),
         ("GET", r) if r.ends_with("/history") => history(ctx, &r[..r.len() - "/history".len()]),
@@ -146,6 +150,43 @@ fn send(out: &mut impl Write, messages: Vec<Value>) {
         let _ = out.write_all(&line);
     }
     let _ = out.flush();
+}
+
+/// Podbag's file-object sharing report for an image's merged filesystem.
+fn files(ctx: &Ctx, name: &str) -> Reply {
+    let Some(store) = Store::open_existing(&ctx.dirs) else {
+        return message(404, format!("No such image: {name}"));
+    };
+    match store.image_files(name) {
+        Ok(mut report) => {
+            for image in &mut report.images {
+                for name in &mut image.names {
+                    *name = docker_image_name(name);
+                }
+            }
+            file_report(report)
+        }
+        Err(e) => reply_error(&e),
+    }
+}
+
+fn layer_changes(ctx: &Ctx, name: &str) -> Reply {
+    let Some(store) = Store::open_existing(&ctx.dirs) else {
+        return message(404, format!("No such image: {name}"));
+    };
+    match store.image_layer_changes(name) {
+        Ok(report) => file_report(report),
+        Err(e) => reply_error(&e),
+    }
+}
+
+fn file_report(report: impl serde::Serialize + Send + 'static) -> Reply {
+    Reply::Chunked {
+        content_type: "application/json",
+        body: Box::new(move |writer| {
+            serde_json::to_writer(writer, &report).map_err(std::io::Error::other)
+        }),
+    }
 }
 
 /// `GET /images/{name}/history`: newest entry first.
@@ -521,7 +562,10 @@ fn repo_names(names: &[String], digest: &str) -> (Vec<String>, Vec<String>) {
         .collect();
     let mut digests: Vec<String> = names
         .iter()
-        .map(|n| format!("{}@{digest}", docker_repo(n)))
+        .map(|n| {
+            let pinned = n.split_once('@').map_or(digest, |(_, pinned)| pinned);
+            format!("{}@{pinned}", docker_repo(n))
+        })
         .collect();
     digests.sort();
     digests.dedup();
@@ -925,6 +969,10 @@ mod tests {
         let (tags, digests) = repo_names(&names, DIGEST);
         assert_eq!(tags, vec!["alpine:3.22", "alpine:latest"]);
         assert_eq!(digests, vec![format!("alpine@{DIGEST}")]);
+        let pinned = format!("docker.io/kindest/node@{DIGEST}");
+        let (tags, digests) = repo_names(&[pinned], "sha256:local-image-id");
+        assert!(tags.is_empty());
+        assert_eq!(digests, [format!("kindest/node@{DIGEST}")]);
     }
 
     #[test]

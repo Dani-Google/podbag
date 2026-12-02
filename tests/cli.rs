@@ -49,6 +49,81 @@ fn version_prints_package_version() {
 }
 
 #[test]
+fn info_help_lists_the_json_option() {
+    let out = Command::new(BIN).args(["info", "--help"]).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("--json"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn info_reports_local_state_without_an_api_service() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let run = |args: &[&str]| {
+        Command::new(BIN)
+            .arg("info")
+            .args(args)
+            .env("PODBAG_DATA_DIR", &data)
+            .env("PODBAG_RUNTIME_DIR", tmp.path().join("run"))
+            .env("PODBAG_CONFIG_DIR", tmp.path().join("config"))
+            .output()
+            .unwrap()
+    };
+    let out = run(&["--json"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let info: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(info["ServerVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(info["DockerRootDir"], data.to_str().unwrap());
+    assert_eq!(info["OSType"], "linux");
+    for key in [
+        "Containers",
+        "ContainersRunning",
+        "ContainersPaused",
+        "ContainersStopped",
+        "Images",
+    ] {
+        assert_eq!(info[key], 0, "{key}");
+    }
+
+    let out = run(&[]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    for expected in [
+        "Containers: 0",
+        "  Running: 0",
+        "  Paused: 0",
+        "  Stopped: 0",
+        "Images: 0",
+    ] {
+        assert!(text.lines().any(|line| line == expected), "{text}");
+    }
+    assert!(
+        text.lines()
+            .any(|line| line == format!("Data Directory: {}", data.display()))
+    );
+
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("containers"), []).unwrap();
+    let out = run(&["--json"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot list containers"));
+}
+
+#[test]
 fn unknown_argument_exits_2() {
     let out = Command::new(BIN).arg("no-such-command").output().unwrap();
     assert_eq!(out.status.code(), Some(2));

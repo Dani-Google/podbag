@@ -8,14 +8,14 @@
 
 pub mod autostart;
 pub mod backend;
-pub mod builders;
+pub use podbag::dashboard::{builders, folders};
 pub mod compression;
 pub mod desktop;
 pub mod dockercmd;
 pub mod engine;
 pub mod events;
-pub mod extensions;
-pub mod image_analysis;
+pub use podbag::dashboard::extensions;
+pub use podbag::dashboard::image_analysis;
 pub mod images;
 pub mod kubernetes;
 pub mod migration;
@@ -23,9 +23,9 @@ pub mod migration;
 pub mod mock;
 #[cfg(feature = "mock")]
 mod mock_training;
-pub mod model_runner;
+pub use podbag::dashboard::model_runner;
 pub mod network_settings;
-pub mod run;
+pub use podbag::dashboard::run;
 pub mod session;
 pub mod settings;
 pub mod shell;
@@ -50,13 +50,16 @@ pub use network_settings::NetworkSettings;
 /// The engine's types, as the API gives them.
 pub use podbag::client::{
     CompressionSizes, ContainerSummary, Features, ImageSummary, Kind, NetworkSummary, Port, Pruned,
-    PublishedPort, RESTART_POLICIES, RunSpec, SearchResult, VolumeMount, VolumeSummary,
+    PublishedPort, RESTART_POLICIES, RunSpec, SearchResult, VolumeMount, VolumeSummary, split_tag,
 };
 pub use podbag::config::{DnsFilter, Document as ConfigDocument, Edit as ConfigEdit};
 pub use podbag::dashboard::cli::{EngineConfigRequest, VmStorageEdit};
 pub use podbag::dashboard::lab;
 pub use podbag::image::proxy::{Mode as RegistryProxyMode, Settings as RegistryProxySettings};
 pub use podbag::network::NetworkPreferences;
+pub use podbag::store::files::{
+    ChangedFile, FileChange, FileImage, FileLayer, ImageFile, ImageFiles, LayerChanges,
+};
 pub use podbag::vm::DiskStorage;
 
 use std::sync::{Mutex, MutexGuard};

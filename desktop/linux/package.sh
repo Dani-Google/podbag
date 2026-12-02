@@ -12,7 +12,11 @@ metadata=$(cargo metadata --locked --no-deps --format-version 1)
 VERSION=$(printf '%s\n' "$metadata" | jq -er '.packages[] | select(.name == "podbag-desktop") | .version')
 target=$(printf '%s\n' "$metadata" | jq -er '.target_directory')
 BIN_DIR=$target/release
-export ARCH VERSION BIN_DIR
+mkdir -p "$BIN_DIR"
+KIND_BIN=$(mktemp "$BIN_DIR/podbag-kind.XXXXXX")
+trap 'rm -f "$KIND_BIN"' EXIT
+sh desktop/kind/fetch.sh linux "$ARCH" "$KIND_BIN"
+export ARCH VERSION BIN_DIR KIND_BIN
 
 # The tray item builds on GTK 3 (libgtk-3-dev).
 cargo build --locked --release -p podbag -p podbag-desktop --features podbag-desktop/linux-tray

@@ -20,7 +20,9 @@ use crate::dockercmd::DockerCommand;
 use crate::engine::{EngineStatus, engine_kind};
 use crate::events::{Event, Events};
 use crate::images::{self, ImportImage, LocationInfo, Search};
-use crate::kubernetes::{LocalAction, LocalCluster, Provider, Resource, Snapshot, route_url};
+use crate::kubernetes::{
+    LocalAction, LocalCluster, Provider, Resource, Runtime, Snapshot, route_url,
+};
 use crate::lock;
 use crate::migration::{self, Listing, Request};
 use crate::model_runner::{self, Failure, Generation, Model, Reply};
@@ -83,6 +85,8 @@ pub enum Scenario {
     /// podbag on macOS, the VM running, sample data.
     #[default]
     Default,
+    /// Repository aliases, version tags and a digest-only image.
+    ImageTags,
     /// No containers and no volumes.
     Empty,
     /// The VM is stopped.
@@ -97,6 +101,7 @@ impl Scenario {
     pub fn parse(s: &str) -> Option<Scenario> {
         Some(match s {
             "default" | "" => Scenario::Default,
+            "image-tags" => Scenario::ImageTags,
             "empty" => Scenario::Empty,
             "vm" => Scenario::VmStopped,
             "offline" => Scenario::Offline,
@@ -480,6 +485,7 @@ fn sample_images(now: i64) -> Vec<ImageSummary> {
     let i = |id: &str, tag: &str, days: i64, size: i64, containers: i64| ImageSummary {
         id: id.into(),
         repo_tags: vec![tag.into()],
+        repo_digests: Vec::new(),
         created: now - 86400 * days,
         size,
         containers,
@@ -711,6 +717,8 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         endpoint: "unix:///Users/me/.podbag/run/docker.sock".into(),
         shell: true,
         reachable: !matches!(scenario, Scenario::Offline | Scenario::VmStopped),
+        image_files: false,
+        image_layer_changes: false,
         vm: Some(if scenario == Scenario::VmStopped { "stopped" } else { "running" }.into()),
         version: Some("podbag 0.1.0 (API 1.47)".into()),
         error: match scenario {
@@ -749,6 +757,8 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         e.vm = None;
         e.version = Some(selected.into());
     }
+    e.image_files = e.engine == "podbag" && e.reachable;
+    e.image_layer_changes = e.image_files;
     e
 }
 
@@ -838,9 +848,20 @@ impl Mock {
             volumes.clear();
         }
         let engine = engine_info(scenario, opts.platform, "");
+        let mut images = sample_images(now);
+        if scenario == Scenario::ImageTags {
+            images[0]
+                .repo_tags
+                .extend(["nginx-site:1".into(), "nginx-site:stable".into()]);
+            images.push(ImageSummary {
+                id: "sha256:6a3345f517a7".into(),
+                repo_digests: vec!["kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5".into()],
+                created: now - 43200, size: 926_500_000, ..ImageSummary::default()
+            });
+        }
         let state = State {
             containers,
-            images: sample_images(now),
+            images,
             volumes,
             networks: sample_networks(),
             kube: sample_kube(),
@@ -1103,6 +1124,87 @@ impl Api for Mock {
         Ok(self.st().networks.clone())
     }
 
+    fn image_files(&self, session: u64, id: &str) -> Result<crate::ImageFiles, String> {
+        use crate::{FileImage, FileLayer, ImageFile, ImageFiles};
+        let state = self.st();
+        if state.token != session {
+            return Err("The engine changed.".into());
+        }
+        let selected = state
+            .images
+            .iter()
+            .find(|i| i.id == id)
+            .ok_or("Image not found")?;
+        let images: Vec<_> = std::iter::once(selected)
+            .chain(state.images.iter().filter(|i| i.id != id).take(1))
+            .map(|i| FileImage {
+                digest: i.id.clone(),
+                names: i.repo_tags.clone(),
+            })
+            .collect();
+        Ok(ImageFiles {
+            layers: vec![
+                FileLayer {
+                    diff_id: format!("sha256:{}", "1a".repeat(32)),
+                    created_by: "COPY rootfs /".into(),
+                },
+                FileLayer {
+                    diff_id: format!("sha256:{}", "b9".repeat(32)),
+                    created_by: "COPY os-release /etc/os-release".into(),
+                },
+            ],
+            files: vec![
+                ImageFile {
+                    path: "/bin/sh".into(),
+                    size: 8192,
+                    owners: 0,
+                    layer: 0,
+                },
+                ImageFile {
+                    path: "/etc/os-release".into(),
+                    size: 128,
+                    owners: 1,
+                    layer: 1,
+                },
+            ],
+            owner_groups: vec![(0..images.len()).collect(), vec![0]],
+            shared_bytes: if images.len() > 1 { 8192 } else { 0 },
+            total_bytes: 8320,
+            images,
+        })
+    }
+
+    fn image_layer_changes(
+        &self,
+        session: u64,
+        id: &str,
+    ) -> Result<Vec<crate::LayerChanges>, String> {
+        use crate::{ChangedFile, FileChange, LayerChanges};
+        let report = self.image_files(session, id)?;
+        let changes = [
+            vec![
+                ("/bin/sh", FileChange::Added),
+                ("/etc/os-release", FileChange::Added),
+            ],
+            vec![("/etc/os-release", FileChange::Modified)],
+        ];
+        Ok(report
+            .layers
+            .into_iter()
+            .zip(changes)
+            .map(|(layer, changes)| LayerChanges {
+                layer,
+                files: changes
+                    .into_iter()
+                    .map(|(path, change)| ChangedFile {
+                        path: path.into(),
+                        change,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
     /// A sample, whatever the object.
     fn inspect(&self, kind: Kind, id: &str) -> Result<Value, String> {
         Ok(json!({
@@ -1350,6 +1452,7 @@ impl Api for Mock {
             s.images.push(ImageSummary {
                 id: format!("sha256:4e3d2c1b{n:08x}"),
                 repo_tags: vec![tag.clone()],
+                repo_digests: Vec::new(),
                 created: self.now,
                 size: 9_000_000,
                 containers: 0,
@@ -1508,6 +1611,7 @@ impl Api for Mock {
                 s.images.push(ImageSummary {
                     id: format!("sha256:{:016x}", 0x4c0f_fee0_0000_0000u64 + n),
                     repo_tags: vec![tag],
+                    repo_digests: Vec::new(),
                     created: self.now - 86400,
                     size: 31_400_000,
                     containers: 0,
@@ -1979,10 +2083,15 @@ impl Api for Mock {
                 version,
                 nodes,
                 managed_vm,
+                runtime,
             } => {
                 self.opts.calls.push(format!(
-                    "local_kube_create {managed_vm} {nodes} {}",
-                    version.as_deref().unwrap_or("-")
+                    "local_kube_create {managed_vm} {nodes} {} {}",
+                    version.as_deref().unwrap_or("-"),
+                    match runtime {
+                        Runtime::Containerd => "containerd",
+                        Runtime::Podbag => "podbag",
+                    }
                 ));
                 if state.local_cluster.is_some() {
                     return Err("Podbag already has a local cluster".into());
@@ -1994,12 +2103,16 @@ impl Api for Mock {
                 } else {
                     Provider::Docker
                 };
+                if runtime == Runtime::Podbag && provider != Provider::PodbagVm {
+                    return Err("The Podbag pod runtime needs the Podbag VM on macOS, or a rootful Podbag engine with PODBAG_KUBERNETES_NATIVE=1 on Linux".into());
+                }
                 let ready = !self.opts.local_kube_incomplete;
                 state.local_cluster = Some(LocalCluster {
                     context: "kind-podbag-test".into(),
                     version,
                     nodes,
                     provider,
+                    runtime,
                     ready,
                 });
                 if !ready {

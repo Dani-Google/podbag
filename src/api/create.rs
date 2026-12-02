@@ -537,12 +537,24 @@ pub fn bind_sources(body: &Value) -> Result<Vec<String>> {
     Ok(sources)
 }
 
-/// A VM's Kind nodes need its own kernel mounts. They remain separate from Mac
+/// A VM's Kind nodes need its own kernel mounts, and, for the Podbag pod runtime, the
+/// files the guest writes in [`crate::kind_node::VM_DIR`]. They remain separate from Mac
 /// folder sharing, with fixed source and target paths and read-only access.
 pub(super) fn check_container_binds(
     body: &Value,
     roots: &[std::path::PathBuf],
     kind_node_binds: bool,
+) -> std::result::Result<(), super::router::Reply> {
+    let node_dir = std::path::Path::new(crate::kind_node::VM_DIR);
+    check_container_binds_in(body, roots, kind_node_binds, node_dir)
+}
+
+/// [`check_container_binds`] with the node files in `node_dir`.
+fn check_container_binds_in(
+    body: &Value,
+    roots: &[std::path::PathBuf],
+    kind_node_binds: bool,
+    node_dir: &std::path::Path,
 ) -> std::result::Result<(), super::router::Reply> {
     let labels = &body["Labels"];
     let kind_node = kind_node_binds
@@ -565,7 +577,21 @@ pub(super) fn check_container_binds(
             && access == Access::ReadOnly
             && source == target
             && matches!(source.as_str(), "/lib/modules" | "/dev/kmsg");
-        if !guest_kernel {
+        let node_file = kind_node
+            && access == Access::ReadOnly
+            && crate::kind_node::FILES.iter().any(|(name, path)| {
+                source == format!("{}/{name}", node_dir.display()) && target == *path
+            });
+        // A missing file would become a folder (as Docker makes a missing bind source).
+        if node_file && !std::path::Path::new(&source).is_file() {
+            return Err(super::router::message(
+                400,
+                format!(
+                    "{source} is missing: the Podbag VM guest could not prepare the Podbag pod runtime; restart the VM and try again"
+                ),
+            ));
+        }
+        if !guest_kernel && !node_file {
             check_shared_bind(&source, roots)?;
         }
     }
@@ -1004,6 +1030,57 @@ mod tests {
         body["HostConfig"]["Privileged"] = true.into();
         body["Labels"]["io.x-k8s.kind.cluster"] = "".into();
         assert!(check_container_binds(&body, &[], true).is_err());
+    }
+
+    #[test]
+    fn kind_nodes_bind_the_podbag_node_files_read_only() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("kind-node");
+        crate::kind_node::write(&dir, &std::env::current_exe().unwrap()).unwrap();
+        let check = |body: &Value, kind| check_container_binds_in(body, &[], kind, &dir);
+        let dir = dir.display();
+        let node = |binds: Vec<String>| {
+            json!({
+                "Labels": {
+                    "io.x-k8s.kind.role": "worker",
+                    "io.x-k8s.kind.cluster": "podbag-test"
+                },
+                "HostConfig": {"Privileged": true, "Binds": binds}
+            })
+        };
+        let all = crate::kind_node::FILES
+            .iter()
+            .map(|(name, path)| format!("{dir}/{name}:{path}:ro"))
+            .collect::<Vec<_>>();
+        assert!(check(&node(all.clone()), true).is_ok());
+        assert!(check(&node(all), false).is_err());
+        for bind in [
+            format!("{dir}/podbag:/usr/local/bin/podbag:rw"),
+            format!("{dir}/podbag:/usr/local/bin/podbag"),
+            format!("{dir}/podbag:/usr/bin/podbag:ro"),
+            format!("{dir}/podbag-cri.service:/usr/local/bin/podbag:ro"),
+            format!("{dir}/other:/usr/local/bin/podbag:ro"),
+            format!("{dir}/../podbag:/usr/local/bin/podbag:ro"),
+            format!("{dir}:/usr/local/bin:ro"),
+        ] {
+            assert!(check(&node(vec![bind.clone()]), true).is_err(), "{bind}");
+        }
+        let mut plain = node(vec![format!("{dir}/podbag:/usr/local/bin/podbag:ro")]);
+        plain["Labels"] = json!({});
+        assert!(check(&plain, true).is_err());
+        // The guest could not write its files: a clear refusal, not a folder.
+        std::fs::remove_file(temp.path().join("kind-node/podbag")).unwrap();
+        let missing = node(vec![format!("{dir}/podbag:/usr/local/bin/podbag:ro")]);
+        let Err(super::super::router::Reply::Json(400, reply)) = check(&missing, true) else {
+            panic!("a missing node file is refused");
+        };
+        assert!(
+            reply["message"]
+                .as_str()
+                .is_some_and(|m| m.contains("could not prepare the Podbag pod runtime")),
+            "{reply}"
+        );
+        assert!(!temp.path().join("kind-node/podbag").exists());
     }
 
     #[test]

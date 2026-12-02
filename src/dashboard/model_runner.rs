@@ -3,7 +3,7 @@
 //! Only [`Action::Start`] starts a backend, and only [`Action::Pull`] downloads. The
 //! models are kept in the app's data folder; the process stops with the app.
 
-use podbag::client::choice::find_tool;
+use crate::client::choice::find_tool;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -13,7 +13,9 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::lock;
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poison| poison.into_inner())
+}
 
 const PROBE: Duration = Duration::from_secs(2);
 const REQUEST: Duration = Duration::from_secs(12);
