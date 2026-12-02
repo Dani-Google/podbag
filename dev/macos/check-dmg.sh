@@ -16,6 +16,8 @@ trap 'hdiutil detach -quiet "$mnt" || hdiutil detach -quiet -force "$mnt"; rmdir
   exit 1
 }
 codesign --verify --strict --deep "$mnt/podbag.app"
+"$mnt/podbag.app/Contents/MacOS/podbag-kind" version | grep -F "kind $(cat "$(dirname "$0")/../../desktop/kind/version") "
+test -f "$mnt/podbag.app/Contents/Resources/kind-LICENSE"
 codesign -d --entitlements - "$mnt/podbag.app/Contents/MacOS/podbag" 2> /dev/null |
   grep -F com.apple.security.virtualization > /dev/null || {
   echo "$dmg: the app's podbag has no virtualization entitlement" >&2

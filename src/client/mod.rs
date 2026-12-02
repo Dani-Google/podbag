@@ -179,6 +179,8 @@ pub struct ImageSummary {
     pub id: String,
     #[serde(deserialize_with = "nullable")]
     pub repo_tags: Vec<String>,
+    #[serde(deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
+    pub repo_digests: Vec<String>,
     pub created: i64,
     pub size: i64,
     pub containers: i64,

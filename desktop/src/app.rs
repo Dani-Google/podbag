@@ -296,6 +296,7 @@ pub struct Desktop {
     pub busy: HashSet<String>,
     pub search: [TextInput; 4],
     pub tables: [VirtualList; 4],
+    pub(crate) image_rows: views::image_tags::ImageRows,
     pub logs: LogView,
     pub logs_generation: u64,
     pub logs_error: Option<String>,
@@ -409,7 +410,13 @@ impl Desktop {
             features_asked: false,
             busy: HashSet::new(),
             search: std::array::from_fn(|i| input(Id::of(("search", i)), &placeholder)),
-            tables: std::array::from_fn(|i| VirtualList::new(if i == 0 { 58. } else { 44. }, 40.)),
+            tables: [
+                VirtualList::new(58., 40.),
+                VirtualList::variable(44., 40.),
+                VirtualList::new(44., 40.),
+                VirtualList::new(44., 40.),
+            ],
+            image_rows: Default::default(),
             logs: LogView::default(),
             logs_generation: 0,
             logs_error: None,
@@ -479,8 +486,7 @@ impl Desktop {
             settings,
         };
         d.load_updates();
-        d.refresh_kube_counts();
-        d.refresh_kube_openshift();
+        views::local_kubernetes::refresh(&mut d);
         views::training::start(&mut d);
         views::entered(&mut d);
         d.remember();
@@ -654,6 +660,7 @@ impl Desktop {
         take!(volumes, volumes, 2);
         take!(networks, networks, 3);
         l.index();
+        self.image_rows = Default::default();
         self.loaded = ok;
         if !ok && let Some(e) = &mut self.engine {
             e.reachable = false;
@@ -1017,9 +1024,20 @@ impl Desktop {
 
     // ---- Kubernetes ----
 
+    pub fn kube_resources_enabled(&self) -> bool {
+        self.kube.browse_existing
+            || self
+                .local_kube
+                .cluster()
+                .is_some_and(|cluster| cluster.ready)
+    }
+
     pub fn refresh_kube_counts(&mut self) {
         self.kube_counts_generation += 1;
         self.kube_counts.clear();
+        if !self.kube_resources_enabled() {
+            return;
+        }
         let generation = self.kube_counts_generation;
         let (context, all) = (self.kube.context.clone(), self.kube.all_namespaces);
         self.jobs.run(move |api| Done::KubeCounts {
@@ -1032,6 +1050,11 @@ impl Desktop {
     /// show.
     pub fn refresh_kube_openshift(&mut self) {
         self.kube.openshift_generation += 1;
+        if !self.kube_resources_enabled() {
+            self.kube.openshift = false;
+            self.kube.load_after_openshift = false;
+            return;
+        }
         let generation = self.kube.openshift_generation;
         let context = self.kube.context.clone();
         self.jobs.run(move |api| Done::KubeOpenShift {
@@ -1069,6 +1092,7 @@ impl Desktop {
 
     /// Use another cluster context (None: the current one).
     pub fn set_kube_context(&mut self, context: Option<String>) {
+        self.kube.browse_existing = true;
         self.kube.context = context;
         self.refresh_kube_counts();
         self.refresh_kube_openshift();
@@ -1095,6 +1119,10 @@ impl Desktop {
     /// The list of the chosen resource.
     pub fn kube_load(&mut self) {
         self.kube_clear();
+        if !self.kube_resources_enabled() {
+            self.kube.loading = false;
+            return;
+        }
         let generation = self.kube.generation;
         let (kind, all, context) = (
             self.kube.kind.resource(),
@@ -1111,7 +1139,9 @@ impl Desktop {
     pub fn kube_reload(&mut self) {
         self.refresh_kube_counts();
         self.refresh_kube_openshift();
-        self.jobs.run(|api| Done::KubeContexts(api.kube_contexts()));
+        if self.kube_resources_enabled() {
+            self.jobs.run(|api| Done::KubeContexts(api.kube_contexts()));
+        }
         self.kube_load();
     }
 
@@ -1135,6 +1165,7 @@ impl Desktop {
         if page == Page::Kubernetes {
             self.kube_expanded = true;
             if fresh {
+                views::local_kubernetes::refresh(self);
                 self.kube.search.set_content("");
                 self.kube_reload();
             }
@@ -1152,6 +1183,7 @@ impl Desktop {
         self.kube_expanded = true;
         if self.page != Page::Kubernetes {
             self.page = Page::Kubernetes;
+            views::local_kubernetes::refresh(self);
             self.kube.search.set_content("");
             self.kube_reload();
         } else if changed {
@@ -1816,7 +1848,11 @@ impl Desktop {
         match self.page {
             Page::Settings => Some(self.settings_search.input.id),
             Page::Training if self.training.view.is_none() => Some(self.training.search.id),
-            Page::Kubernetes if self.kube.error.is_none() && !self.kube.loading => {
+            Page::Kubernetes
+                if self.kube_resources_enabled()
+                    && self.kube.error.is_none()
+                    && !self.kube.loading =>
+            {
                 Some(self.kube.search.id)
             }
             p => {

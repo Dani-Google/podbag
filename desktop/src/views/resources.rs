@@ -7,7 +7,7 @@ use podbag_ui::focus::FocusKind;
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::{self, IconKind, Kind as ButtonKind};
 use podbag_ui::widgets::layout::Row;
-use podbag_ui::widgets::table::{Column, Width, table};
+use podbag_ui::widgets::table::{self, Column, Width};
 use podbag_ui::widgets::text_field::text_field;
 use podbag_ui::{Id, Rect, TextStyle, VirtualList};
 
@@ -20,9 +20,29 @@ use crate::views::{TOOLBAR_H, badge, centered, chip, code_line, compression, run
 pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect, kind: Kind) {
     let mut r = r;
     let bar = r.cut_top(TOOLBAR_H);
-    toolbar(d, ui, bar, kind);
-    let content = r.inset(20., 8., 20., 0.);
+    let toolbar_summary = toolbar(d, ui, bar, kind);
+    let mut content = r.inset(20., 8., 20., 0.);
+    let summary = (kind == Kind::Images && d.loaded && d.lists.errors[kind_index(kind)].is_none())
+        .then(|| {
+            toolbar_summary.unwrap_or_else(|| content.cut_bottom(28.).inset(10., 0., 10., 0.))
+        });
     list(d, ui, content, kind);
+    if let Some(rect) = summary {
+        let count = d
+            .lists
+            .filter(kind, d.search[kind_index(kind)].content())
+            .len();
+        let refs = if count == 0 {
+            0
+        } else {
+            d.image_rows.references
+        };
+        let text = d.tv(
+            "images.listCounts",
+            &[("images", &count.to_string()), ("refs", &refs.to_string())],
+        );
+        ui.label(rect, &text, ui.style().with_size(12.), ui.theme.muted);
+    }
 }
 
 /// The id of a list's table (its rows are `table_id(kind).with(("row", i))`).
@@ -34,7 +54,7 @@ pub fn search_id(kind: Kind) -> Id {
     Id::of(("search", kind_index(kind)))
 }
 
-fn toolbar(d: &mut Desktop, ui: &mut Ui, bar: Rect, kind: Kind) {
+fn toolbar(d: &mut Desktop, ui: &mut Ui, bar: Rect, kind: Kind) -> Option<Rect> {
     let t = ui.theme;
     let title = d.t(&format!("nav.{}", kind.segment()));
     let title_right = title_bar(ui, bar, &title);
@@ -71,6 +91,8 @@ fn toolbar(d: &mut Desktop, ui: &mut Ui, bar: Rect, kind: Kind) {
     let live = row.right_h(lw + 14., 20.);
     // The search box, after the title.
     let x = title_right + 12.;
+    let summary =
+        (kind == Kind::Images && row.rest().right() - x >= 320.).then(|| row.right_h(164., 28.));
     let w = (row.rest().right() - x - 12.).clamp(0., 280.);
     if w >= 120. {
         let search = Rect::new(x, bar.y + 15., w, 32.);
@@ -133,11 +155,17 @@ fn toolbar(d: &mut Desktop, ui: &mut Ui, bar: Rect, kind: Kind) {
     ) {
         d.refresh();
     }
+    summary
 }
 
 /// The columns of a list. `compressed`: an image shown has compressed files, whose Size
 /// cell has a second line that needs a wider column.
-fn columns(kind: Kind, window_w: f32, compressed: bool) -> Vec<(&'static str, Width)> {
+fn columns(
+    kind: Kind,
+    window_w: f32,
+    table_w: f32,
+    compressed: bool,
+) -> Vec<(&'static str, Width)> {
     let narrow = window_w < 880.;
     let mid = window_w < 1060.;
     match kind {
@@ -157,15 +185,20 @@ fn columns(kind: Kind, window_w: f32, compressed: bool) -> Vec<(&'static str, Wi
             v
         }
         Kind::Images => {
-            let mut v = vec![("col.name", Width::Flex(1.))];
-            if !narrow {
-                v.push(("col.id", Width::Px(130.)));
+            let mut v = vec![
+                ("col.name", Width::Flex(1.25)),
+                ("detail.tags", Width::Flex(1.)),
+            ];
+            if table_w >= 650. {
+                v.push(("col.id", Width::Px(120.)));
             }
-            v.extend([
-                ("col.size", Width::Px(if compressed { 190. } else { 110. })),
-                ("col.created", Width::Px(150.)),
-                ("col.actions", Width::Px(76.)),
-            ]);
+            if table_w >= 440. {
+                v.push(("col.size", Width::Px(if compressed { 190. } else { 84. })));
+            }
+            if table_w >= 820. {
+                v.push(("col.created", Width::Px(108.)));
+            }
+            v.push(("col.actions", Width::Px(76.)));
             v
         }
         Kind::Volumes => vec![
@@ -235,7 +268,7 @@ fn list(d: &mut Desktop, ui: &mut Ui, r: Rect, kind: Kind) {
             let sizes = d.lists.images[i].podbag_compression.as_ref();
             compression::of(sizes).is_some()
         });
-    let cols = columns(kind, ui.bounds().w, compressed);
+    let cols = columns(kind, ui.bounds().w, r.w, compressed);
     let labels: Vec<String> = cols
         .iter()
         .map(|(k, _)| {
@@ -257,16 +290,34 @@ fn list(d: &mut Desktop, ui: &mut Ui, r: Rect, kind: Kind) {
     let keys: Vec<&'static str> = cols.iter().map(|(k, _)| *k).collect();
     let id = table_id(kind);
     let mut rows = std::mem::replace(&mut d.tables[i], VirtualList::new(1., 1.));
-    let clicked = table(
+    let body = table::header(ui, id, r, &table_cols, &mut rows);
+    if kind == Kind::Images {
+        let tag_width = table::cells(&table_cols, body)[1].w;
+        if d.image_rows
+            .prepare(ui, &d.lists.images, &shown, &q, tag_width)
+        {
+            rows.invalidate();
+        }
+        rows.layout_measured(body, shown.len(), false, |i| d.image_rows.rows[i].height);
+    } else {
+        rows.layout(body, shown.len());
+    }
+    let clicked = table::rows(
         ui,
         id,
-        r,
+        body,
         &table_cols,
-        shown.len(),
         &mut rows,
         |ui, row, col, cell| {
             let row_id = id.with(("row", row));
-            paint_cell(d, ui, kind, shown[row], keys[col], cell, row_id);
+            match (kind, keys[col]) {
+                (Kind::Images, "col.name") => {
+                    d.image_rows.rows[row].paint_names(ui, cell);
+                    ui.focusable(row_id, FocusKind::Activate, cell, 4.);
+                }
+                (Kind::Images, "detail.tags") => d.image_rows.rows[row].paint_tags(ui, cell),
+                _ => paint_cell(d, ui, kind, shown[row], keys[col], cell, row_id),
+            }
         },
     );
     d.tables[i] = rows;
@@ -331,7 +382,7 @@ fn paint_cell(
             let text = d.ago(d.lists.containers[i].created);
             ui.label(cell, &text, base, t.ink2);
         }
-        (Kind::Images, "col.name") | (Kind::Volumes, "col.name") => {
+        (Kind::Volumes, "col.name") => {
             let name = d.lists.name(kind, i);
             let w = ui.p.layout(&name, primary, None).width.min(cell.w);
             ui.label(cell, &name, primary, t.ink);

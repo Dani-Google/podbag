@@ -62,8 +62,15 @@ pub fn table(
     cols: &[Column],
     count: usize,
     list: &mut VirtualList,
-    mut cell: impl FnMut(&mut Ui, usize, usize, Rect),
+    cell: impl FnMut(&mut Ui, usize, usize, Rect),
 ) -> Option<usize> {
+    let body = header(ui, id, rect, cols, list);
+    list.layout(body, count);
+    rows(ui, id, body, cols, list, cell)
+}
+
+/// Paint the header and apply wheel input before laying out the body.
+pub fn header(ui: &mut Ui, id: Id, rect: Rect, cols: &[Column], list: &mut VirtualList) -> Rect {
     let t = ui.theme;
     let mut body = rect;
     let header = body.cut_top(HEADER_H);
@@ -76,8 +83,20 @@ pub fn table(
     if dy != 0. {
         list.scroll_px(dy);
     }
-    list.layout(body, count);
     ui.p.scroll_region(body, id);
+    body
+}
+
+/// Paint the visible rows after their fixed or measured layout.
+pub fn rows(
+    ui: &mut Ui,
+    id: Id,
+    body: Rect,
+    cols: &[Column],
+    list: &mut VirtualList,
+    mut cell: impl FnMut(&mut Ui, usize, usize, Rect),
+) -> Option<usize> {
+    let t = ui.theme;
     let mut clicked = None;
     ui.clip(body, |ui| {
         for i in list.visible() {

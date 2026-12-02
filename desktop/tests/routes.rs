@@ -26,6 +26,7 @@ fn window(calls: &Calls) -> H {
     let (backend, events) = Backend::mock(opts, || {});
     let app = Desktop::new(backend, events, Options::inline());
     let mut h = Harness::with_fonts(UiView::new(app), 1200., 900., load_fonts());
+    h.view_mut().app.set_kube_context(None);
     h.view_mut().app.go(Page::Kubernetes);
     wake(&mut h);
     h

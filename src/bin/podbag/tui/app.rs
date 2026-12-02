@@ -1162,7 +1162,7 @@ pub mod tests {
                 size: 8_000_000,
                 created: 1_700_000_000,
                 containers: 1,
-                podbag_compression: None,
+                ..ImageSummary::default()
             }],
             volumes: vec![VolumeSummary {
                 name: "pgdata".into(),

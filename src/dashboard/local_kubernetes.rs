@@ -35,7 +35,7 @@ struct Record {
     ready: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalCluster {
     pub context: String,
@@ -71,6 +71,33 @@ pub(super) fn kubeconfig() -> Option<PathBuf> {
 
 pub fn status() -> Result<Option<LocalCluster>, String> {
     Ok(read(&directory()?)?.map(LocalCluster::from))
+}
+
+pub enum LocalAction {
+    Create {
+        version: Option<String>,
+        nodes: u8,
+        managed_vm: bool,
+    },
+    Reset(String),
+    Remove(String),
+}
+
+pub fn change(action: LocalAction) -> Result<Option<LocalCluster>, String> {
+    match action {
+        LocalAction::Create {
+            version,
+            nodes,
+            managed_vm: true,
+        } => create_on_vm(version, nodes).map(Some),
+        LocalAction::Create {
+            version,
+            nodes,
+            managed_vm: false,
+        } => create(version, nodes).map(Some),
+        LocalAction::Reset(context) => reset_context(&context).map(Some),
+        LocalAction::Remove(context) => remove_context(&context).map(|()| None),
+    }
 }
 
 pub fn create(version: Option<String>, nodes: u8) -> Result<LocalCluster, String> {
@@ -508,7 +535,7 @@ fn engine(
     })
 }
 
-fn docker_command(program: &str, host: &str) -> Result<Command, String> {
+fn docker_command(program: impl AsRef<std::ffi::OsStr>, host: &str) -> Result<Command, String> {
     let mut command = host_command(program)?;
     command.env("DOCKER_HOST", host);
     for var in [
@@ -524,14 +551,28 @@ fn docker_command(program: &str, host: &str) -> Result<Command, String> {
 }
 
 fn kind(host: &str) -> Result<Command, String> {
-    let mut command = docker_command("kind", host)?;
+    let exe = std::env::current_exe()
+        .and_then(fs::canonicalize)
+        .map_err(|e| e.to_string())?;
+    let bundled = exe.with_file_name(format!("podbag-kind{}", std::env::consts::EXE_SUFFIX));
+    let program = if bundled.is_file() {
+        bundled.as_os_str()
+    } else {
+        std::ffi::OsStr::new("kind")
+    };
+    let mut command = docker_command(program, host)?;
     command.env("KIND_EXPERIMENTAL_PROVIDER", "docker");
     command.env_remove("KIND_EXPERIMENTAL_DOCKER_NETWORK");
     Ok(command)
 }
 
 fn run(command: &mut Command) -> Result<String, String> {
-    let program = command.get_program().to_string_lossy().into_owned();
+    let program = command.get_program();
+    let program = Path::new(program)
+        .file_name()
+        .unwrap_or(program)
+        .to_string_lossy()
+        .into_owned();
     let output = command.output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             format!("Install {program} on the desktop host and try again")
@@ -1143,6 +1184,15 @@ mod tests {
     #[test]
     #[ignore = "boots an isolated Podbag VM and needs kind, kubectl, and the Docker CLI"]
     fn macos_desktop_manages_kind_in_its_private_vm() {
+        let kind = kind(TEST_HOST).unwrap();
+        assert_eq!(
+            kind.get_program(),
+            std::env::current_exe()
+                .and_then(fs::canonicalize)
+                .unwrap()
+                .with_file_name("podbag-kind")
+                .as_os_str()
+        );
         let home =
             PathBuf::from(std::env::var_os("PODBAG_MAC_HOME").expect("use a private VM home"));
         let standard_home = PathBuf::from(std::env::var_os("HOME").unwrap()).join(".podbag");
