@@ -1785,6 +1785,14 @@ impl Desktop {
         Some(t)
     }
 
+    fn schedule_next_tick(&self, cx: &mut Cx) {
+        if self.quit {
+            cx.quit();
+        } else if let Some(at) = self.next_due() {
+            cx.wake_at(at);
+        }
+    }
+
     // ---- keys ----
 
     pub fn in_dialog(&self) -> bool {
@@ -2018,15 +2026,12 @@ impl UiApp for Desktop {
                 cx.notify();
             }
         }
+        self.schedule_next_tick(cx);
     }
 
     fn tick(&mut self, cx: &mut Cx) -> bool {
         let changed = self.pump();
-        if self.quit {
-            cx.quit();
-        } else if let Some(at) = self.next_due() {
-            cx.wake_at(at);
-        }
+        self.schedule_next_tick(cx);
         changed || self.toasts.popups.expire()
     }
 
