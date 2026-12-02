@@ -43,7 +43,8 @@ esac
             + "printf '%s' '" + json.dumps(report) + "' > \"$2\"\n")
     # The runner deliberately clears PATH and chooses a private port and model store.
     program(root / "ollama", f"#!{sys.executable}\n" + r"""
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
+from socketserver import TCPServer
 import os, json
 class Handler(BaseHTTPRequestHandler):
     def reply(self, obj):
@@ -63,7 +64,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"status":"success"})
         self.reply({"done":True,"response":"Fixture reply"})
 host, port = os.environ["OLLAMA_HOST"].split(":")
-server = HTTPServer((host,int(port)), Handler)
+# The loopback fixture only needs a listener. HTTPServer also looks up the hostname.
+server = TCPServer((host, int(port)), Handler)
 server.have = False
 server.serve_forever()
 """)
@@ -166,7 +168,8 @@ def exercise(root, engine, action, setting, wait, enter, keys):
     action("Models")
     wait("Start runner")
     keys("Enter")
-    wait("Pull model")
+    # The runner itself allows 12 seconds for startup before requesting model status.
+    wait("Pull model", timeout=30)
     enter("Pull model")
     wait("Ollama model name")
     enter("demo")

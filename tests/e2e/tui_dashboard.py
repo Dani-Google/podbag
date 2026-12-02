@@ -192,8 +192,8 @@ esac
         tmux("send-keys", "-t", "audit", "-l", text)
         keys("Enter")
 
-    def wait(text):
-        deadline = time.monotonic() + 8
+    def wait(text, timeout=8):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             view = tmux("capture-pane", "-p", "-t", "audit")
             if text in view:
