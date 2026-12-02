@@ -130,6 +130,7 @@ impl<M: Send + 'static> App<M> {
     pub fn run<V: View<Message = M>>(self, opts: WindowOptions, build: impl FnOnce() -> V) {
         self.event_loop.set_control_flow(ControlFlow::Wait);
         let mut runner = Runner {
+            normal_size: LogicalSize::new(opts.width, opts.height),
             opts,
             build: Some(build),
             fonts: Some(self.fonts),
@@ -154,6 +155,8 @@ struct Runner<V: View, B> {
     // The host processes tray messages and timers even without a Wayland window.
     host: Option<Host<V>>,
     live: Option<Live>,
+    // The size to restore after leaving maximized mode, including after a tray reopen.
+    normal_size: LogicalSize<f64>,
     maximized: bool,
 }
 
@@ -173,12 +176,7 @@ impl<V: View, B: FnOnce() -> V> Runner<V, B> {
     fn open_window(&mut self, el: &ActiveEventLoop) {
         let t = Instant::now();
         let o = &self.opts;
-        let size = self
-            .host
-            .as_ref()
-            .map_or(LogicalSize::new(o.width, o.height), |host| {
-                LogicalSize::new(host.size.0 as f64, host.size.1 as f64)
-            });
+        let size = self.normal_size;
         let mut attrs = Window::default_attributes()
             .with_title(o.title.clone())
             .with_inner_size(size)
@@ -388,6 +386,13 @@ impl<V: View, B: FnOnce() -> V> ApplicationHandler<UserEvent<V::Message>> for Ru
         match event {
             WindowEvent::CloseRequested => host.close_requested(),
             WindowEvent::Resized(size) => {
+                if size.width > 0
+                    && size.height > 0
+                    && !live.window.is_maximized()
+                    && live.window.fullscreen().is_none()
+                {
+                    self.normal_size = size.to_logical(live.window.scale_factor());
+                }
                 live.gpu.resize(size.width, size.height);
                 host.size = (
                     size.width as f32 / host.scale,
