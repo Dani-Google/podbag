@@ -1095,7 +1095,10 @@ mod network_tests {
         assert_eq!(
             network_facts(&p),
             [
-                ("PODBAG_VM_NETWORK".to_string(), "192.168.64.0/24".to_string()),
+                (
+                    "PODBAG_VM_NETWORK".to_string(),
+                    "192.168.64.0/24".to_string()
+                ),
                 (
                     "PODBAG_VM_NETWORK_CONFLICT".to_string(),
                     "192.168.64.0/24 is also a network of the Mac (en0, 192.168.64.4/24): \
