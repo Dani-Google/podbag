@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use super::vmnet;
 use crate::vm::shares;
 
 /// What the VM is made of.
@@ -35,12 +36,16 @@ pub struct VmSpec {
     /// The network device's address: the same for every VM of a home, so the Mac's DHCP
     /// server gives it its address again.
     pub mac: [u8; 6],
+    /// A network of the VM's own on this subnet, instead of the one macOS shares.
+    pub subnet: Option<(std::net::Ipv4Addr, u8)>,
 }
 
 /// A started VM.
 pub struct Vm {
     queue: DispatchRetained<DispatchQueue>,
     vm: Shared<VZVirtualMachine>,
+    /// The VM's own network: its subnet stays reserved while the VM lives.
+    _network: Option<vmnet::Network>,
 }
 
 /// An Objective-C object handed between threads. Only the VM's queue touches it; other
@@ -71,8 +76,20 @@ fn url(path: &Path) -> Retained<NSURL> {
     NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
-/// The configuration, checked by the framework.
-fn configuration(spec: &VmSpec) -> Result<Retained<VZVirtualMachineConfiguration>, String> {
+/// The configuration, checked by the framework, and the VM's own network when it has one.
+fn configuration(
+    spec: &VmSpec,
+) -> Result<
+    (
+        Retained<VZVirtualMachineConfiguration>,
+        Option<vmnet::Network>,
+    ),
+    String,
+> {
+    let network = spec
+        .subnet
+        .map(|(subnet, prefix)| vmnet::Network::create(subnet, prefix))
+        .transpose()?;
     // SAFETY: plain object creation and property setting on objects we own.
     unsafe {
         let boot =
@@ -108,7 +125,13 @@ fn configuration(spec: &VmSpec) -> Result<Retained<VZVirtualMachineConfiguration
         )]));
 
         let net = VZVirtioNetworkDeviceConfiguration::new();
-        net.setAttachment(Some(&VZNATNetworkDeviceAttachment::new()));
+        match &network {
+            Some(own) => {
+                let attachment = own.attachment()?;
+                net.setAttachment(Some(&attachment));
+            }
+            None => net.setAttachment(Some(&VZNATNetworkDeviceAttachment::new())),
+        }
         let mac = spec.mac.map(|b| format!("{b:02x}")).join(":");
         if let Some(mac) =
             VZMACAddress::initWithString(VZMACAddress::alloc(), &NSString::from_str(&mac))
@@ -197,14 +220,15 @@ fn configuration(spec: &VmSpec) -> Result<Retained<VZVirtualMachineConfiguration
         config
             .validateWithError()
             .map_err(|e| e.localizedDescription().to_string())?;
-        Ok(config)
+        Ok((config, network))
     }
 }
 
 impl Vm {
     /// Make the VM and start it; returns once the framework says it runs.
     pub fn start(spec: &VmSpec) -> Result<Vm, String> {
-        let config = Shared(configuration(spec)?);
+        let (config, network) = configuration(spec)?;
+        let config = Shared(config);
         let queue = DispatchQueue::new("dev.podbag.vm", None);
         let (made, take) = mpsc::channel();
         let on_queue = queue.clone();
@@ -238,7 +262,11 @@ impl Vm {
         });
         wait.recv_timeout(Duration::from_secs(30))
             .map_err(|_| "the VM did not start within 30 seconds".to_string())??;
-        Ok(Vm { queue, vm })
+        Ok(Vm {
+            queue,
+            vm,
+            _network: network,
+        })
     }
 
     /// Whether the VM still runs (or is starting). When its queue does not answer in time,
