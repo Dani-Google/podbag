@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::views::notifications::Notifications;
 use podbag_desktop_core::dockercmd::DockerCommand;
-use podbag_desktop_core::kubernetes::Resource;
+use podbag_desktop_core::kubernetes::{Resource, unreachable};
 use podbag_desktop_core::updates::{Check, Updates};
 use podbag_desktop_core::vm::{VmSettings, VmStatus};
 use podbag_desktop_core::{
@@ -28,7 +28,7 @@ use crate::jobs::{Done, Fetched, Jobs};
 use crate::lists::{Lists, is_up, kind_index};
 use crate::tr::Tr;
 use crate::views;
-use crate::views::kubernetes::KubeState;
+use crate::views::kubernetes::{KubeState, Reach};
 use crate::views::pull::PullPanel;
 
 pub const SIDEBAR_WIDTH: f32 = 216.;
@@ -1100,6 +1100,7 @@ impl Desktop {
 
     /// Use another cluster context (None: the current one).
     pub fn set_kube_context(&mut self, context: Option<String>) {
+        self.kube.overview = false;
         self.kube.browse_existing = true;
         self.kube.context = context;
         self.refresh_kube_counts();
@@ -1147,10 +1148,60 @@ impl Desktop {
     pub fn kube_reload(&mut self) {
         self.refresh_kube_counts();
         self.refresh_kube_openshift();
-        if self.kube_resources_enabled() {
-            self.jobs.run(|api| Done::KubeContexts(api.kube_contexts()));
-        }
+        self.refresh_kube_contexts();
         self.kube_load();
+    }
+
+    /// The contexts of the kubeconfig: no cluster is asked for them. On the cluster list,
+    /// each one's server is asked whether it answers when they come.
+    pub fn refresh_kube_contexts(&mut self) {
+        self.jobs.run(|api| Done::KubeContexts {
+            names: api.kube_contexts(),
+            current: api.kube_current_context(),
+        });
+    }
+
+    fn probe_kube_contexts(&mut self) {
+        for context in self.kube.contexts.clone() {
+            self.kube.reach.insert(context.clone(), Reach::Checking);
+            self.jobs.run(move |api| Done::KubeReach {
+                result: api.kube_reach(&context),
+                context,
+            });
+        }
+    }
+
+    /// The resources of a cluster of the list. The page keeps following Podbag's own
+    /// cluster; a context of the kubeconfig is the user's choice.
+    pub fn open_kube_cluster(&mut self, name: &str, local: bool) {
+        self.kube.overview = false;
+        self.kube.search.set_content("");
+        if local {
+            self.kube.browse_existing = false;
+            self.kube.context = Some(name.to_owned());
+            self.kube_reload();
+        } else {
+            self.set_kube_context(Some(name.to_owned()));
+        }
+        self.remember();
+    }
+
+    /// The resources of the chosen context, from the cluster list or another page.
+    pub fn show_kube_resources(&mut self) {
+        if self.page == Page::Kubernetes {
+            self.kube.overview = false;
+            self.kube_reload();
+            self.remember();
+        } else {
+            self.go_kube(self.kube.kind);
+        }
+    }
+
+    /// The cluster list, from the resources.
+    pub fn show_kube_clusters(&mut self) {
+        self.kube.overview = true;
+        self.refresh_kube_contexts();
+        self.remember();
     }
 
     // ---- updates ----
@@ -1171,11 +1222,15 @@ impl Desktop {
             self.settings_search.input.set_content("");
         }
         if page == Page::Kubernetes {
+            // The sidebar item shows the clusters; its resources have their own items.
+            self.kube.overview = true;
             self.kube_expanded = true;
             if fresh {
                 views::local_kubernetes::refresh(self);
                 self.kube.search.set_content("");
                 self.kube_reload();
+            } else {
+                self.refresh_kube_contexts();
             }
         }
         views::entered(self);
@@ -1188,6 +1243,7 @@ impl Desktop {
         }
         let changed = kind != self.kube.kind;
         self.kube.kind = kind;
+        self.kube.overview = false;
         self.kube_expanded = true;
         if self.page != Page::Kubernetes {
             self.page = Page::Kubernetes;
@@ -1291,7 +1347,7 @@ impl Desktop {
         Entry {
             page: self.page,
             detail: self.detail.as_ref().map(|d| (d.kind, d.id.clone(), d.tab)),
-            kube: (self.page == Page::Kubernetes).then_some(self.kube.kind),
+            kube: (self.page == Page::Kubernetes && !self.kube.overview).then_some(self.kube.kind),
             training: (self.page == Page::Training)
                 .then(|| self.training.view.clone())
                 .flatten(),
@@ -1325,6 +1381,13 @@ impl Desktop {
         self.close_detail_quiet();
         let fresh = self.page != e.page;
         self.page = e.page;
+        if e.page == Page::Kubernetes {
+            self.kube.overview = e.kube.is_none();
+            if self.kube.overview && fresh {
+                views::local_kubernetes::refresh(self);
+                self.kube_reload();
+            }
+        }
         if let Some(kind) = e.kube {
             let kind = if self.kube_kinds().contains(&kind) {
                 kind
@@ -1693,17 +1756,39 @@ impl Desktop {
                 self.kube.loading = false;
                 match result {
                     Ok(list) => {
+                        self.kube
+                            .reach
+                            .insert(list.context.clone(), Reach::Connected);
                         self.kube.items = list.items;
                         self.kube.shown_context = list.context;
                         self.kube.namespace = list.namespace;
                     }
-                    Err(e) => self.kube.error = Some(e),
+                    Err(e) => {
+                        let asked = self.kube.context.clone().or(self.kube.current.clone());
+                        if let Some(context) = asked.filter(|_| unreachable(&e)) {
+                            self.kube
+                                .reach
+                                .insert(context, Reach::Unreachable(e.clone()));
+                        }
+                        self.kube.error = Some(e);
+                    }
                 }
             }
-            Done::KubeContexts(result) => {
-                if let Ok(names) = result {
-                    self.kube.contexts = names;
+            Done::KubeContexts { names, current } => {
+                self.kube.current = current;
+                match names {
+                    Ok(names) => {
+                        self.kube.contexts = names;
+                        self.kube.contexts_error = None;
+                    }
+                    Err(e) => self.kube.contexts_error = Some(e),
                 }
+                if self.page == Page::Kubernetes && self.kube.overview {
+                    self.probe_kube_contexts();
+                }
+            }
+            Done::KubeReach { context, result } => {
+                self.kube.reach.insert(context, Reach::of(result));
             }
             Done::KubeCounts { generation, result } => {
                 if generation == self.kube_counts_generation
@@ -1868,6 +1953,7 @@ impl Desktop {
             Page::Training if self.training.view.is_none() => Some(self.training.search.id),
             Page::Kubernetes
                 if self.kube_resources_enabled()
+                    && !self.kube.overview
                     && self.kube.error.is_none()
                     && !self.kube.loading =>
             {

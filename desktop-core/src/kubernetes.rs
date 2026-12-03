@@ -3,7 +3,7 @@
 use podbag::dashboard::kubernetes;
 use std::collections::BTreeMap;
 
-pub use podbag::dashboard::kubernetes::{Resource, Snapshot, route_url};
+pub use podbag::dashboard::kubernetes::{Resource, Snapshot, route_url, unreachable};
 pub use podbag::dashboard::local_kubernetes::{
     LocalAction, LocalCluster, Provider, Runtime, change as local_change, podbag_runtime_possible,
     status as local_status,
@@ -12,6 +12,18 @@ pub use podbag::dashboard::local_kubernetes::{
 /// The contexts of the kubeconfig.
 pub fn contexts() -> Result<Vec<String>, String> {
     kubernetes::kube_contexts()
+}
+
+/// The current context of the kubeconfig, if it names one. kubectl reads only the file.
+pub fn current_context() -> Option<String> {
+    kubernetes::kube_scope(None, None)
+        .ok()
+        .map(|(context, _)| context)
+}
+
+/// Whether the context's server answers.
+pub fn reach(context: &str) -> Result<(), String> {
+    kubernetes::kube_reach(context)
 }
 
 /// The objects of `kind` in the context (None: the current one).

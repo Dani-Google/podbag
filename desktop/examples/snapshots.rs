@@ -276,6 +276,13 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         &["kube-context ocp", "nav kubernetes", "kube routes"],
         1200.,
     ),
+    // The clusters; in these pictures the staging cluster does not answer.
+    ("kubernetes-clusters", &["nav kubernetes"], 1200.),
+    (
+        "kubernetes-unreachable",
+        &["nav kubernetes", "kube-context staging"],
+        1200.,
+    ),
     (
         "training-search",
         &["training", "training search logs"],
@@ -496,6 +503,7 @@ fn views(out: &Path, filter: &str, scale: f32) {
                 instant: true,
                 all_features: true,
                 scenario,
+                kube_unreachable: Some("staging"),
                 ..MockOptions::default()
             };
             let (backend, events) = Backend::mock(opts, || {});

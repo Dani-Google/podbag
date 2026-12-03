@@ -1622,7 +1622,11 @@ whether routine messages appear. Errors always appear.
   step, for example **In progress · 2/10**. The window checks every minute, and every
   5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
-- To browse a host kubeconfig, open **Kubernetes**. Close the installer if it opens, then select **Use an existing cluster** and choose a **Cluster context**.
+- Open **Kubernetes** to see the **Clusters**: Podbag's local cluster and the contexts of
+  the host kubeconfig. **State** tells whether each cluster's server answers
+  (**Connected** or **Not reachable**). Select a cluster to browse its resources, and
+  select **Kubernetes** in the sidebar to return to the list. A cluster that does not
+  answer shows kubectl's message and a **Clusters** button back to the list.
   **Current context** follows the active kubectl context. The selector applies only to
   Podbag and works while the selected container engine is offline.
 - Install `kubectl` on the desktop host. Browse Pods, Services, Deployments and
@@ -1669,9 +1673,9 @@ whether routine messages appear. Errors always appear.
   from a Cargo build, install `kind` on your PATH. Install `kubectl` and the Docker CLI on
   the desktop host. To use a separate Docker engine, select a local Docker context that
   runs Linux containers.
-- Open **Kubernetes**. On the first visit without a ready local cluster, Desktop opens
-  **Install local Kubernetes**. You can reopen the installer from the page or from
-  **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
+- Open **Kubernetes** and select **Add cluster** to open **Install local Kubernetes**.
+  With a local cluster, the button reads **Manage local cluster**. The installer also
+  opens from **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
   Choose the node count and select **Create cluster**. The first node is the control
   plane, and the remaining nodes are workers. The installer shows progress until creation finishes.
   You can close it and reopen it while the cluster is being created.

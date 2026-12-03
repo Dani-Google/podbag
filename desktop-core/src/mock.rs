@@ -139,6 +139,8 @@ pub struct Options {
     pub sync_share: bool,
     /// Creation leaves an owned but incomplete local Kubernetes cluster.
     pub local_kube_incomplete: bool,
+    /// The cluster of this context refuses connections.
+    pub kube_unreachable: Option<&'static str>,
     /// Where the mock notes the calls a test checks.
     pub calls: Calls,
 }
@@ -1039,6 +1041,11 @@ impl Mock {
         all: bool,
         context: Option<&str>,
     ) -> Result<Vec<Value>, String> {
+        if let Some(context) = context.filter(|c| self.opts.kube_unreachable == Some(*c)) {
+            return Err(format!(
+                "{context}: kubectl (exit status: 1): The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?"
+            ));
+        }
         if matches!(kind, Resource::Routes) && !mock_openshift(context) {
             return Err(
                 "kubectl (exit status: 1): error: the server doesn't have a resource type \"routes\""
@@ -2147,6 +2154,22 @@ impl Api for Mock {
             names.push(cluster.context.clone());
         }
         Ok(names)
+    }
+
+    /// `dev`: the context a list without one reads.
+    fn kube_current_context(&self) -> Option<String> {
+        Some("dev".into())
+    }
+
+    fn kube_reach(&self, context: &str) -> Result<(), String> {
+        self.opts.calls.push(format!("kube_reach {context}"));
+        if self.opts.kube_unreachable == Some(context) {
+            return Err(
+                "kubectl (exit status: 1): The connection to the server 127.0.0.1:6443 was refused - did you specify the right host or port?"
+                    .into(),
+            );
+        }
+        Ok(())
     }
 
     /// Routes count only on OpenShift (`ocp`).

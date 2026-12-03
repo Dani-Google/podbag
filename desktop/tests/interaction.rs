@@ -86,8 +86,8 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
         h.click_id(shell::nav_id(page));
         assert_eq!(app(&h).page, page, "{page:?}");
         if page == Page::Kubernetes {
-            h.click_id(dialogs::CANCEL);
-            h.click_id(podbag_desktop::views::local_kubernetes::EXISTING);
+            // The clusters: the first opens its resources.
+            h.click_id(podbag_desktop::views::kubernetes::cluster_row(0));
         }
     }
     // Kubernetes and its resources.
@@ -102,8 +102,9 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
     h.click_id(shell::NAV_BACK);
     assert_eq!(app(&h).page, Page::Kubernetes);
     assert_eq!(app(&h).kube.kind, KubeKind::Services);
+    // The sidebar item showed the clusters.
     h.click_id(shell::NAV_BACK);
-    assert_eq!(app(&h).kube.kind, KubeKind::Pods);
+    assert!(app(&h).kube.overview);
     h.click_id(shell::NAV_FORWARD);
     assert_eq!(app(&h).kube.kind, KubeKind::Services);
     // The keyboard: Cmd/Ctrl+[ or Alt+Left goes back too.
@@ -113,7 +114,7 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
         KeyPress::named(NamedKey::ArrowLeft).with_mods(ModifiersState::ALT)
     };
     h.press_key(back);
-    assert_eq!(app(&h).kube.kind, KubeKind::Pods);
+    assert!(app(&h).kube.overview);
 }
 
 #[test]

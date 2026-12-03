@@ -13,7 +13,7 @@ use podbag_ui::widgets::select::{Item, select};
 use podbag_ui::widgets::text_field::text_field;
 use podbag_ui::{Id, Rect, TextInput};
 
-use crate::app::{Desktop, Page};
+use crate::app::Desktop;
 use crate::dialogs::{Dialog, Then};
 use crate::icons::Icon;
 use crate::views::blocks::{Buttons, heading, input, small, spawn};
@@ -27,7 +27,6 @@ pub const NODES: Id = Id(0x6b75_6265_1003);
 pub const CREATE: Id = Id(0x6b75_6265_1004);
 pub const RESET: Id = Id(0x6b75_6265_1005);
 pub const REMOVE: Id = Id(0x6b75_6265_1006);
-pub const EXISTING: Id = Id(0x6b75_6265_1008);
 pub const REFRESH: Id = Id(0x6b75_6265_1007);
 pub const RUNTIME: Id = Id(0x6b75_6265_1009);
 
@@ -35,7 +34,6 @@ type Status = Result<Option<LocalCluster>, String>;
 
 pub struct State {
     status: Option<Status>,
-    installer_seen: bool,
     busy: Option<&'static str>,
     creation_started: Option<Instant>,
     error: Option<String>,
@@ -52,7 +50,6 @@ impl Default for State {
         nodes.set_content("1");
         Self {
             status: None,
-            installer_seen: false,
             busy: None,
             creation_started: None,
             error: None,
@@ -67,6 +64,11 @@ impl Default for State {
 impl State {
     pub fn cluster(&self) -> Option<&LocalCluster> {
         self.status.as_ref()?.as_ref().ok()?.as_ref()
+    }
+
+    /// The label of the change that runs (creation, reset, removal), not of a status check.
+    pub fn change_running(&self) -> Option<&'static str> {
+        self.busy.filter(|key| *key != "engine.checking")
     }
 }
 
@@ -156,8 +158,6 @@ pub fn change(d: &mut Desktop, action: LocalAction) {
                         d.kube.context = None;
                         d.kube.browse_existing = false;
                     }
-                    d.local_kube.installer_seen =
-                        matches!(d.dialog, Some(Dialog::LocalInstaller(_)));
                 } else if creating || !d.kube.browse_existing {
                     d.kube.browse_existing = false;
                     d.kube.context = d.local_kube.cluster().map(|c| c.context.clone());
@@ -294,58 +294,23 @@ fn cluster_actions(d: &mut Desktop, ui: &mut Ui, r: Rect, context: &str, install
 
 pub fn open_installer(d: &mut Desktop) {
     refresh(d);
-    d.local_kube.installer_seen = true;
     d.open_dialog(Dialog::LocalInstaller(ScrollState::default()));
 }
 
-/// First visit stays local until the user explicitly chooses an existing cluster.
-pub fn landing(d: &mut Desktop, ui: &mut Ui, r: Rect) {
-    if d.local_kube.status.is_none() {
-        small(
-            ui,
-            r.x + 24.,
-            r.y + 24.,
-            r.w - 48.,
-            &d.t("engine.checking"),
-            ui.theme.ink2,
-        );
-        return;
+/// The label of the cluster list's button, and whether it adds a cluster: Podbag keeps
+/// one local cluster, so with one the button manages it. A running change shows instead.
+pub fn open_label(d: &Desktop) -> (String, bool) {
+    match d.local_kube.change_running() {
+        Some(progress) => (d.t(progress), false),
+        None if d.local_kube.cluster().is_some() => (d.t("kube.manageLocal"), false),
+        None => (d.t("kube.add"), true),
     }
-    if !d.local_kube.installer_seen
-        && d.dialog.is_none()
-        && d.local_kube.busy != Some("engine.checking")
-    {
-        open_installer(d);
-    }
-    let area = r.inset(24., 28., 24., 0.);
-    let mut row = Buttons::new(area.x, area.y, area.w);
-    let key = if let Some(progress) = d.local_kube.busy {
-        progress
-    } else if d.local_kube.cluster().is_some() {
-        "kube.manageLocal"
-    } else {
-        "kube.installTitle"
-    };
-    if row.add(
-        ui,
-        OPEN,
-        &d.t(key),
-        Some(Icon::Kubernetes),
-        Kind::Primary,
-        true,
-    ) {
-        open_installer(d);
-    }
-    if row.add(
-        ui,
-        EXISTING,
-        &d.t("kube.useExisting"),
-        None,
-        Kind::Normal,
-        true,
-    ) {
-        d.kube.browse_existing = true;
-        d.kube_reload();
+}
+
+/// Ask for the status once, when none is known.
+pub fn ensure_status(d: &mut Desktop) {
+    if d.local_kube.status.is_none() && d.local_kube.busy.is_none() {
+        refresh(d);
     }
 }
 
@@ -510,11 +475,7 @@ pub fn installer(d: &mut Desktop, ui: &mut Ui, scroll: &mut ScrollState) -> bool
                             ) {
                                 d.kube.context = Some(cluster.context.clone());
                                 d.kube.browse_existing = false;
-                                if d.page == Page::Kubernetes {
-                                    d.kube_reload();
-                                } else {
-                                    d.go(Page::Kubernetes);
-                                }
+                                d.show_kube_resources();
                                 close = true;
                             }
                             y += row.height(y) + 8.;
@@ -674,7 +635,7 @@ fn harbor(ui: &mut Ui, r: Rect, seconds: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Msg, Options, dialogs};
+    use crate::{Msg, Options, Page, dialogs};
     use podbag_desktop_core::{Backend, mock};
     use podbag_ui::testing::Harness;
     use podbag_ui::ui::UiView;
@@ -693,6 +654,9 @@ mod tests {
         let mut app = Desktop::new(backend, events, Options::inline());
         app.go(Page::Kubernetes);
         let mut w = Harness::new(UiView::new(app), 1000., 740.);
+        w.message(Msg::Wake);
+        w.repaint();
+        w.click_id(OPEN);
         w.message(Msg::Wake);
         w.repaint();
         assert!(w.hitbox(CREATE).is_some());

@@ -72,7 +72,14 @@ pub enum Done {
         generation: u64,
         result: Result<Snapshot, String>,
     },
-    KubeContexts(Result<Vec<String>, String>),
+    KubeContexts {
+        names: Result<Vec<String>, String>,
+        current: Option<String>,
+    },
+    KubeReach {
+        context: String,
+        result: Result<(), String>,
+    },
     KubeCounts {
         generation: u64,
         result: Result<BTreeMap<String, usize>, String>,

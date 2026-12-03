@@ -52,6 +52,7 @@ fn macos_lifecycle_defaults_to_the_podbag_vm_and_maintains_contexts() {
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
     assert_eq!(app(&w).page, Page::Kubernetes);
+    open_installer(&mut w);
     assert!(w.shows("Install local Kubernetes"));
     assert!(calls.of("kube_list").is_empty());
     write(&mut w, local::VERSION, "v1.35.8");
@@ -102,6 +103,12 @@ fn macos_lifecycle_defaults_to_the_podbag_vm_and_maintains_contexts() {
     assert!(app(&w).kube.contexts.iter().any(|c| c == "staging"));
 }
 
+/// Open the local cluster window with the page's button.
+fn open_installer(w: &mut Window) {
+    w.click_id(local::OPEN);
+    settle(w);
+}
+
 /// Choose item `n` of the select `id`.
 fn choose(w: &mut Window, id: Id, n: usize) {
     w.click_id(id);
@@ -114,6 +121,7 @@ fn macos_runtime_select_creates_a_podbag_cluster() {
     let mut w = window("macos", &calls, false);
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
+    open_installer(&mut w);
     assert!(w.hitbox(local::RUNTIME).is_some());
     assert!(!w.shows("Experimental. Each creation downloads the system images (about 560 MB)."));
     choose(&mut w, local::RUNTIME, 1);
@@ -143,6 +151,7 @@ fn macos_runtime_select_needs_the_vm() {
     let mut w = window("macos", &calls, false);
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
+    open_installer(&mut w);
     choose(&mut w, local::RUNTIME, 1);
     settle(&mut w);
     choose(&mut w, local::PROVIDER, 1);
@@ -194,6 +203,7 @@ fn failed_creation_shows_owned_incomplete_cluster_and_allows_reset() {
     let mut w = window("linux", &calls, true);
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
+    open_installer(&mut w);
     w.click_id(local::CREATE);
     settle(&mut w);
     let cluster = app(&w).local_kube.cluster().unwrap();
@@ -218,22 +228,18 @@ fn failed_creation_shows_owned_incomplete_cluster_and_allows_reset() {
 }
 
 #[test]
-fn closing_the_installer_leaves_setup_available_without_querying_the_current_cluster() {
+fn closing_the_installer_leaves_setup_available_without_listing_resources() {
     let calls = Calls::default();
     let mut w = window("macos", &calls, false);
     w.view_mut().app.go(Page::Kubernetes);
     settle(&mut w);
+    assert!(w.view().app.dialog.is_none());
+    open_installer(&mut w);
+    assert!(w.hitbox(local::CREATE).is_some());
     w.click_id(dialogs::CANCEL);
     settle(&mut w);
     assert!(w.hitbox(local::OPEN).is_some());
     assert!(calls.of("kube_list").is_empty());
-    w.click_id(local::OPEN);
-    settle(&mut w);
-    assert!(w.hitbox(local::CREATE).is_some());
-    w.click_id(dialogs::CANCEL);
-    w.click_id(local::EXISTING);
-    settle(&mut w);
-    assert!(!calls.of("kube_list").is_empty());
     assert!(app(&w).kube.contexts.iter().any(|c| c == "staging"));
 }
 
