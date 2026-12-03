@@ -3012,6 +3012,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tray-icon",
+ "zeno",
 ]
 
 [[package]]

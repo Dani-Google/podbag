@@ -72,6 +72,8 @@
 - On macOS, the VM's console log shows what the kernel recorded when a signal ended the
   VM's agent: the fault's address, instruction and file.
 - Desktop Settings scrolls to the selected search result.
+- On macOS, Service addresses and cluster DNS work in a local Kubernetes cluster in the
+  Podbag VM. The VM's kernel now has what kube-proxy needs to write its rules.
 - On macOS, registry login can use the account's Keychain from an isolated configuration.
   Custom registry accounts are matched by host.
 - On macOS, the Edit menu and its shortcuts cut, copy, paste and select all in Desktop
