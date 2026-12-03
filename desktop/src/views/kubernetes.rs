@@ -1,8 +1,12 @@
-//! The Kubernetes page: resource tabs (Routes only on OpenShift), the all-namespaces
+//! The Kubernetes page. First the clusters: Podbag's local cluster and the contexts of
+//! the kubeconfig, each with whether its server answers, and Add for a local cluster.
+//! A cluster opens its resources: tabs (Routes only on OpenShift), the all-namespaces
 //! toggle, the cluster context, and a table of the chosen resource. A row opens its
 //! JSON; a Route's host opens its address in the browser.
 
-use podbag_desktop_core::kubernetes::route_url;
+use std::collections::HashMap;
+
+use podbag_desktop_core::kubernetes::{route_url, unreachable};
 use podbag_ui::focus::FocusKind;
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::{self, IconKind};
@@ -19,13 +23,46 @@ use serde_json::Value;
 use crate::app::{Desktop, KubeKind, pretty};
 use crate::dialogs::Dialog;
 use crate::icons::Icon;
-use crate::views::blocks::spawn;
+use crate::views::blocks::{heading, small, spawn};
 use crate::views::{TOOLBAR_H, centered, title_bar};
 
 pub const SEARCH: Id = Id(0x006b_7562_6501);
 pub const TABLE: Id = Id(0x006b_7562_6502);
+/// The table of clusters.
+pub const CLUSTERS: Id = Id(0x006b_7562_6503);
+/// From a cluster's resources back to the clusters.
+pub const BACK: Id = Id(0x006b_7562_6504);
+
+/// Whether a context's server answers, as last seen.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Reach {
+    Checking,
+    Connected,
+    /// No server answered: kubectl's message.
+    Unreachable(String),
+    /// The server could not be asked (credentials, kubeconfig): kubectl's message.
+    Failed(String),
+}
+
+impl Reach {
+    pub fn of(result: Result<(), String>) -> Self {
+        match result {
+            Ok(()) => Self::Connected,
+            Err(e) if unreachable(&e) => Self::Unreachable(e),
+            Err(e) => Self::Failed(e),
+        }
+    }
+}
 
 pub struct KubeState {
+    /// The cluster list shows instead of a cluster's resources.
+    pub overview: bool,
+    /// The kubeconfig's current context.
+    pub current: Option<String>,
+    /// Why the kubeconfig's contexts could not be read.
+    pub contexts_error: Option<String>,
+    pub reach: HashMap<String, Reach>,
+    pub clusters_table: VirtualList,
     pub browse_existing: bool,
     pub kind: KubeKind,
     pub all_namespaces: bool,
@@ -52,6 +89,11 @@ pub struct KubeState {
 impl KubeState {
     pub fn new(placeholder: &str) -> Self {
         Self {
+            overview: true,
+            current: None,
+            contexts_error: None,
+            reach: HashMap::new(),
+            clusters_table: VirtualList::new(48., 40.),
             browse_existing: false,
             kind: KubeKind::Pods,
             all_namespaces: false,
@@ -188,8 +230,8 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     let bar = r.cut_top(TOOLBAR_H);
     let title = d.t("nav.kubernetes");
     let title_right = title_bar(ui, bar, &title);
-    if !d.kube_resources_enabled() {
-        super::local_kubernetes::landing(d, ui, r);
+    if d.kube.overview || !d.kube_resources_enabled() {
+        overview(d, ui, bar, r);
         return;
     }
     let mut row = Row::new(bar.inset(20., 14., 20., 15.), 8.);
@@ -325,6 +367,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         return;
     }
     if let Some(err) = d.kube.error.clone() {
+        let no_answer = unreachable(&err);
         let message = if err == "kubectl-missing" {
             d.t("kube.missing")
         } else {
@@ -334,15 +377,33 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         let mut y = content.y + 48.;
         let h2 = ui.style().with_size(18.).weight(700);
         y += centered(ui, cx, y, content.w - 40., &d.t("kube.error"), h2, t.ink) + 8.;
+        if no_answer {
+            let hint = d.t("kube.unreachableHint");
+            y += centered(ui, cx, y, content.w - 40., &hint, ui.style(), t.ink2) + 8.;
+        }
         let mono = TextStyle::new(12.5).mono().line_height(18.);
         y += centered(ui, cx, y, content.w - 40., &message, mono, t.red) + 14.;
-        let label = d.t("action.retry");
-        let w = button::width(ui, &label, Some(Icon::Refresh.id()), false);
+        let back = d.t("kube.clusters");
+        let retry = d.t("action.retry");
+        let bw = button::width(ui, &back, Some(Icon::Back.id()), false);
+        let rw = button::width(ui, &retry, Some(Icon::Refresh.id()), false);
+        let x = cx - (bw + 8. + rw) / 2.;
+        if button::button(
+            ui,
+            BACK,
+            Rect::new(x, y, bw, 32.),
+            &back,
+            Some(Icon::Back.id()),
+            button::Kind::Normal,
+            true,
+        ) {
+            d.show_kube_clusters();
+        }
         if button::button(
             ui,
             Id::of("kube-retry"),
-            Rect::new(cx - w / 2., y, w, 32.),
-            &label,
+            Rect::new(x + bw + 8., y, rw, 32.),
+            &retry,
             Some(Icon::Refresh.id()),
             button::Kind::Primary,
             true,
@@ -469,6 +530,235 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, r: Rect) {
             context,
             lines,
         });
+    }
+}
+
+/// How a cluster's state reads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tone {
+    Good,
+    Bad,
+    Warn,
+    Quiet,
+}
+
+/// A row of the cluster list.
+pub struct Cluster {
+    pub name: String,
+    /// Podbag's own cluster.
+    pub local: bool,
+    /// The kubeconfig's current context.
+    pub current: bool,
+    /// Podbag's cluster has its resources (its setup is complete).
+    pub ready: bool,
+    /// The Type column.
+    pub kind: String,
+    /// The State column.
+    pub state: String,
+    pub tone: Tone,
+    /// Why the server did not answer (the row's tooltip).
+    pub detail: String,
+}
+
+/// Podbag's cluster first, then the kubeconfig's other contexts in its order.
+pub fn clusters(d: &Desktop) -> Vec<Cluster> {
+    let local = d.local_kube.cluster();
+    let current = |name: &str| d.kube.current.as_deref() == Some(name);
+    let mut out = Vec::new();
+    if let Some(c) = local {
+        let (state, tone, detail) = match d.local_kube.change_running() {
+            Some(key) => (d.t(key), Tone::Quiet, String::new()),
+            None if !c.ready => (d.t("kube.localIncomplete"), Tone::Warn, String::new()),
+            None => reach(d, &c.context),
+        };
+        out.push(Cluster {
+            name: c.context.clone(),
+            local: true,
+            current: current(&c.context),
+            ready: c.ready,
+            kind: d.t("kube.localTitle"),
+            state,
+            tone,
+            detail,
+        });
+    }
+    for name in &d.kube.contexts {
+        if local.is_some_and(|c| &c.context == name) {
+            continue;
+        }
+        let (state, tone, detail) = reach(d, name);
+        out.push(Cluster {
+            name: name.clone(),
+            local: false,
+            current: current(name),
+            ready: true,
+            kind: d.t("kube.kubeconfig"),
+            state,
+            tone,
+            detail,
+        });
+    }
+    out
+}
+
+fn reach(d: &Desktop, name: &str) -> (String, Tone, String) {
+    match d.kube.reach.get(name) {
+        None => ("—".into(), Tone::Quiet, String::new()),
+        Some(Reach::Checking) => (d.t("engine.checking"), Tone::Quiet, String::new()),
+        Some(Reach::Connected) => (d.t("kube.connected"), Tone::Good, String::new()),
+        Some(Reach::Unreachable(e)) => (d.t("kube.unreachable"), Tone::Bad, e.clone()),
+        Some(Reach::Failed(e)) => (d.t("kube.checkFailed"), Tone::Warn, e.clone()),
+    }
+}
+
+/// The id of a row of the cluster list.
+pub fn cluster_row(row: usize) -> Id {
+    CLUSTERS.with(("row", row))
+}
+
+/// The clusters, Add (or Manage for Podbag's one cluster) and Refresh.
+fn overview(d: &mut Desktop, ui: &mut Ui, bar: Rect, r: Rect) {
+    use super::local_kubernetes as local;
+    let t = ui.theme;
+    local::ensure_status(d);
+    let mut row = Row::new(bar.inset(20., 14., 20., 15.), 8.);
+    let refresh = row.right_h(30., 30.);
+    let (label, adds) = local::open_label(d);
+    let icon = adds.then(|| Icon::Plus.id());
+    let width = button::width(ui, &label, icon, false);
+    let kind = if adds {
+        button::Kind::Primary
+    } else {
+        button::Kind::Normal
+    };
+    if button::button(
+        ui,
+        local::OPEN,
+        row.right_h(width, 32.),
+        &label,
+        icon,
+        kind,
+        true,
+    ) {
+        local::open_installer(d);
+    }
+    let tip = d.t("action.refresh");
+    if button::icon_button(
+        ui,
+        Id::of("kube-refresh"),
+        refresh,
+        Icon::Refresh.id(),
+        &tip,
+        IconKind::Plain,
+        true,
+    ) {
+        local::refresh(d);
+        d.refresh_kube_contexts();
+    }
+
+    let area = r.inset(20., 22., 20., 0.);
+    let list = clusters(d);
+    let (x, w) = (area.x, area.w);
+    let mut y = area.y;
+    let title = d.t("kube.clusters");
+    let tw =
+        ui.p.layout(&title, ui.style().with_size(16.).weight(700), None)
+            .width;
+    heading(ui, x, y, w, &title, 16.);
+    let count = list.len().to_string();
+    ui.p.label(
+        Rect::new(x + tw + 8., y + 1., 60., 20.),
+        &count,
+        ui.style().with_size(13.),
+        t.ink2,
+    );
+    y += 26.;
+    y += small(ui, x, y, w, &d.t("kube.clustersHint"), t.ink2) + 10.;
+    if let Some(error) = &d.kube.contexts_error {
+        let text = if error == "kubectl-missing" {
+            d.t("kube.missing")
+        } else {
+            error.clone()
+        };
+        y += small(ui, x, y, w, &text, t.red) + 10.;
+    }
+    if list.is_empty() {
+        let text = d.t("kube.empty.clusters");
+        ui.paragraph(x + 10., y + 24., w - 20., &text, ui.style(), t.ink2);
+        return;
+    }
+    let labels = [d.t("col.name"), d.t("kube.type"), d.t("col.state")];
+    let cols: Vec<Column> = labels
+        .iter()
+        .zip([2.2, 1.3, 1.5])
+        .map(|(label, share)| Column {
+            label,
+            width: Width::Flex(share),
+        })
+        .collect();
+    let current = d.t("kube.current");
+    let base = ui.style();
+    let mut table_state = std::mem::replace(&mut d.kube.clusters_table, VirtualList::new(48., 40.));
+    let clicked = table(
+        ui,
+        CLUSTERS,
+        Rect::new(x, y, w, (area.bottom() - y).max(0.)),
+        &cols,
+        list.len(),
+        &mut table_state,
+        |ui, row, col, cell| {
+            let c = &list[row];
+            match col {
+                0 => {
+                    let style = base.weight(600);
+                    let name_w = ui.p.layout(&c.name, style, None).width;
+                    let pill = ui.style().with_size(11.5).weight(600);
+                    let pill_w = ui.p.layout(&current, pill, None).width + 14.;
+                    let room = if c.current {
+                        cell.w - pill_w - 8.
+                    } else {
+                        cell.w
+                    };
+                    ui.label(cell.with_w(room.max(0.)), &c.name, style, t.ink);
+                    if c.current {
+                        let px = cell.x + name_w.min(room) + 8.;
+                        let pr = Rect::new(px, cell.y + (cell.h - 20.) / 2., pill_w, 20.);
+                        ui.p.rounded(pr, 10., t.accent_soft);
+                        ui.label(pr.inset(7., 0., 7., 0.), &current, pill, t.accent_text);
+                    }
+                    ui.focusable(
+                        cluster_row(row),
+                        podbag_ui::focus::FocusKind::Activate,
+                        cell.center_v(20.).with_w(name_w.min(cell.w)),
+                        4.,
+                    );
+                }
+                1 => {
+                    ui.label(cell, &c.kind, base, t.ink2);
+                }
+                _ => {
+                    let color = match c.tone {
+                        Tone::Good => t.green,
+                        Tone::Bad => t.red,
+                        Tone::Warn => t.amber,
+                        Tone::Quiet => t.muted,
+                    };
+                    let dot = Rect::new(cell.x, cell.y + cell.h / 2. - 4., 8., 8.);
+                    ui.p.rounded(dot, 4., color);
+                    ui.label(cell.inset(16., 0., 0., 0.), &c.state, base, t.ink);
+                    ui.tooltip(cluster_row(row), cell, &c.detail);
+                }
+            }
+        },
+    );
+    d.kube.clusters_table = table_state;
+    if let Some(row) = clicked {
+        let c = &list[row];
+        if c.local && !c.ready {
+            local::open_installer(d);
+        } else {
+            d.open_kube_cluster(&c.name, c.local);
+        }
     }
 }
 

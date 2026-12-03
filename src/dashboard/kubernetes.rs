@@ -97,9 +97,56 @@ fn kubectl(args: &[&str]) -> Result<Vec<u8>, String> {
         })?;
     if !out.status.success() {
         let error = String::from_utf8_lossy(&out.stderr);
-        return Err(format!("kubectl ({}): {}", out.status, error.trim()));
+        return Err(format!("kubectl ({}): {}", out.status, message(&error)));
     }
     Ok(out.stdout)
+}
+
+/// What kubectl reports, without the log lines of its client library (`E1203 12:42:40.788342
+/// 67850 memcache.go:265] …`): for a server that refuses connections, kubectl logs one such
+/// line for each attempt before the line that tells the failure. Output of only log lines
+/// stays, each line once.
+fn message(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let mut kept: Vec<&str> = lines.iter().copied().filter(|l| !log_line(l)).collect();
+    if kept.is_empty() {
+        for line in lines {
+            let text = line.split_once("] ").map_or(line, |(_, text)| text);
+            if !kept.contains(&text) {
+                kept.push(text);
+            }
+        }
+    }
+    kept.join("\n")
+}
+
+/// Whether a kubectl failure tells that no server answered (it is off, or its address
+/// or network is wrong), not that the server refused the request.
+pub fn unreachable(error: &str) -> bool {
+    error.contains("The connection to the server")
+        || error.contains("Unable to connect to the server")
+}
+
+/// A klog line: severity and date (`E1203`), time, process id, then `file.go:line]`.
+fn log_line(line: &str) -> bool {
+    let mut words = line.split_whitespace();
+    let (Some(head), Some(time), Some(pid), Some(place)) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return false;
+    };
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    head.len() == 5
+        && head.starts_with(['I', 'W', 'E', 'F'])
+        && digits(&head[1..])
+        && time.split([':', '.']).count() == 4
+        && time.split([':', '.']).all(digits)
+        && digits(pid)
+        && place.ends_with(']')
 }
 
 pub fn kube_contexts() -> Result<Vec<String>, String> {
@@ -108,6 +155,19 @@ pub fn kube_contexts() -> Result<Vec<String>, String> {
         .lines()
         .map(str::to_owned)
         .collect())
+}
+
+/// Whether the context's server answers. `/version` is open to every client, so any
+/// answer counts; the error tells why none came (see [`unreachable`]).
+pub fn kube_reach(context: &str) -> Result<(), String> {
+    kubectl(&[
+        "get",
+        "--raw=/version",
+        "--request-timeout=5s",
+        "--context",
+        context,
+    ])
+    .map(|_| ())
 }
 
 /// Whether the context's API serves OpenShift Routes.
@@ -343,6 +403,32 @@ fn counts(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_reports_kubectl_s_message_without_its_log_lines() {
+        let log = "E1203 12:42:40.788342   67850 memcache.go:265] \"Unhandled Error\" err=\"couldn't get current server API group list: Get \\\"https://127.0.0.1:26443/api?timeout=10s\\\": dial tcp 127.0.0.1:26443: connect: connection refused\"\n";
+        let refused = "The connection to the server 127.0.0.1:26443 was refused - did you specify the right host or port?";
+        assert_eq!(message(&format!("{}{refused}\n", log.repeat(5))), refused);
+        // Only log lines: each stays once, without its prefix.
+        assert_eq!(
+            message(&log.repeat(3)),
+            "\"Unhandled Error\" err=\"couldn't get current server API group list: Get \\\"https://127.0.0.1:26443/api?timeout=10s\\\": dial tcp 127.0.0.1:26443: connect: connection refused\""
+        );
+        // Other messages stay whole.
+        let two =
+            "Error from server (NotFound): pods \"web\" not found\nerror: E1203 is not a log line";
+        assert_eq!(message(&format!("  {two}\n")), two);
+        assert_eq!(message(""), "");
+        assert!(unreachable(&format!(
+            "orbstack: kubectl (exit status: 1): {refused}"
+        )));
+        assert!(unreachable(
+            "kubectl (exit status: 1): Unable to connect to the server: dial tcp 10.0.0.1:443: i/o timeout"
+        ));
+        assert!(!unreachable(
+            "kubectl (exit status: 1): Error from server (Forbidden): pods is forbidden"
+        ));
+    }
 
     #[test]
     fn scopes_requests_to_the_context_and_resource() {

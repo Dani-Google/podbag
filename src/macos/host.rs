@@ -11,8 +11,9 @@
 //! on SIGTERM, SIGINT or SIGHUP (a logout), it powers the VM off and ends.
 
 use super::vm::{Vm, VmSpec};
-use super::{disk, settings};
+use super::{disk, network, settings, vmnet};
 use crate::network::Proto;
+use crate::vm::network::GuestNetwork;
 use crate::vm::proto::{API_PORT, CLI_PORT, CliRequest, FORWARD_PORT, Frame};
 use crate::vm::{shares, udp};
 use std::io::{Read, Write};
@@ -445,8 +446,10 @@ fn serve_vm(p: &Paths, lock: &std::fs::File, inherited: Option<&Inherited>) -> R
         share_config: config.as_ref().map(|dir| dir.path().to_owned()),
         shared_paths: shared_paths.clone(),
         mac: mac_address(&p.home),
+        subnet: None,
     };
-    let vm = Arc::new(Vm::start(&spec).map_err(start_error)?);
+    let (vm, fix) = start_on_a_free_network(spec, env(network::VARIABLE).as_deref())?;
+    let vm = Arc::new(vm);
     let started = Instant::now();
     if let Err(e) = wait_ready(&vm, p) {
         power_off(&vm);
@@ -457,12 +460,19 @@ fn serve_vm(p: &Paths, lock: &std::fs::File, inherited: Option<&Inherited>) -> R
         resources.cpus,
         settings::memory_text(resources.memory_mib)
     ));
+    let guest = guest_network(&vm);
+    let conflict = guest.and_then(|guest| network::Mac::this().conflict(&guest, fix.clone()));
+    if let Some(conflict) = &conflict {
+        note(&conflict.detail());
+    }
     let monitor = Arc::new(Monitor {
         file: p.running.clone(),
         seen: Mutex::new(settings::Running {
             started: now.as_secs(),
             resources: Some(resources),
             shared_paths: Some(shared_paths),
+            network: guest.map(|guest| guest.cidr()),
+            network_conflict: conflict,
             ..Default::default()
         }),
     });
@@ -495,7 +505,7 @@ fn serve_vm(p: &Paths, lock: &std::fs::File, inherited: Option<&Inherited>) -> R
     }
     {
         let (vm, monitor) = (vm.clone(), monitor.clone());
-        std::thread::spawn(move || watch_use(&vm, &monitor));
+        std::thread::spawn(move || watch_use(&vm, &monitor, guest.map(|guest| (guest, fix))));
     }
     // 0: the VM never powers off by itself.
     let idle = (resources.idle_seconds > 0).then(|| Duration::from_secs(resources.idle_seconds));
@@ -654,10 +664,30 @@ impl Monitor {
     }
 }
 
-/// The guest's CPU and memory use, every 2 seconds while the VM runs.
-fn watch_use(vm: &Arc<Vm>, monitor: &Monitor) {
+/// How many 2-second rounds pass between two looks at the Mac's routes.
+const NETWORK_ROUNDS: u32 = 10;
+
+/// The guest's CPU and memory use, every 2 seconds while the VM runs. Every 20 seconds
+/// it also looks whether the Mac still routes the VM's network to the VM: a Mac that
+/// joins another network may take it over.
+fn watch_use(vm: &Arc<Vm>, monitor: &Monitor, guest: Option<(GuestNetwork, String)>) {
     let mut last: Option<(u64, u64)> = None;
+    let mut round = 0u32;
     while vm.running() {
+        round += 1;
+        if let Some((guest, fix)) = guest.as_ref().filter(|_| round % NETWORK_ROUNDS == 0) {
+            let conflict = network::Mac::this().conflict(guest, fix.clone());
+            let mut changed = false;
+            monitor.update(|r| {
+                changed = r.network_conflict != conflict;
+                r.network_conflict = conflict.clone();
+            });
+            match conflict {
+                Some(conflict) if changed => note(&conflict.detail()),
+                None if changed => note(&format!("{} reaches the internet again", guest.cidr())),
+                _ => {}
+            }
+        }
         if let Ok((0, text)) = guest_command(vm, "__vm-stats")
             && let Ok(v) = serde_json::from_str::<serde_json::Value>(text.trim())
         {
@@ -691,6 +721,50 @@ fn cpu_percent(before: (u64, u64), after: (u64, u64)) -> Option<f64> {
     }
     let busy = total.saturating_sub(idle) as f64 / total as f64 * 100.0;
     Some((busy * 10.0).round() / 10.0)
+}
+
+/// Start the VM on a network the Mac does not have itself. Returns the VM and what ends
+/// a conflict on its network (see [`network::Plan::fix`]).
+fn start_on_a_free_network(
+    mut spec: VmSpec,
+    setting: Option<&str>,
+) -> Result<(Vm, String), String> {
+    let mac = network::Mac::this();
+    let plan = network::plan(setting, &mac, vmnet::available())?;
+    if let Some(text) = &plan.note {
+        note(text);
+    }
+    // Another VM may take a free subnet first: then the next one, a few times.
+    let mut moves = if plan.moved { 8 } else { 0 };
+    spec.subnet = plan.subnet();
+    loop {
+        match Vm::start(&spec) {
+            Ok(vm) => return Ok((vm, plan.fix())),
+            Err(why) if moves > 0 && vmnet::refused(&why) => {
+                moves -= 1;
+                spec.subnet = spec
+                    .subnet
+                    .filter(|_| moves > 0)
+                    .and_then(|(subnet, _)| mac.free_subnet_after(subnet));
+                match spec.subnet {
+                    Some((subnet, prefix)) => note(&format!("{why}: trying {subnet}/{prefix}")),
+                    None => {
+                        moves = 0;
+                        note(&format!("{why}: the VM uses the network macOS shares"));
+                    }
+                }
+            }
+            Err(why) => return Err(start_error(why)),
+        }
+    }
+}
+
+/// The guest's own network (None from a guest that cannot tell).
+fn guest_network(vm: &Vm) -> Option<GuestNetwork> {
+    match guest_command(vm, "__vm-network") {
+        Ok((0, text)) => serde_json::from_str(text.trim()).ok(),
+        _ => None,
+    }
 }
 
 fn start_error(why: String) -> String {

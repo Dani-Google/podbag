@@ -23,6 +23,16 @@ pub enum Cmd {
     },
     /// Run a command in a new container
     Run(RunArgs),
+    /// Run Docker Compose against Podbag
+    ///
+    /// Requires the Docker CLI with the Compose plugin. Run `podbag compose --help`
+    /// for Compose options.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[command(disable_help_flag = true)]
+    Compose {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Create a container without starting it
     Create(RunArgs),
     /// Start created or stopped containers
@@ -847,6 +857,9 @@ pub struct RunArgs {
     /// Map a device as root on Linux (HOST[:CONTAINER][:rwm])
     #[arg(long = "device", value_name = "DEVICE")]
     pub devices: Vec<podbag::spec::Device>,
+    /// Allow devices by type and number as root on Linux ('c 189:* rmw')
+    #[arg(long = "device-cgroup-rule", value_name = "RULE")]
+    pub device_cgroup_rules: Vec<podbag::spec::DeviceRule>,
     /// Select Linux GPUs as root (all, COUNT, device=ID, or driver=nvidia,SELECTION)
     #[arg(long, value_name = "GPUS")]
     pub gpus: Vec<podbag::gpu::Request>,

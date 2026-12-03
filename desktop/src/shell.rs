@@ -414,7 +414,7 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
         Icon::Kubernetes,
         &label,
         total,
-        active && (!resources || !d.kube_expanded),
+        active && (d.kube.overview || !resources || !d.kube_expanded),
         collapsed,
     ) {
         d.go(Page::Kubernetes);
@@ -454,7 +454,7 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
             };
             let r = item(&mut y, 30.).inset(sub_x, 0., 0., 0.);
             let label = d.t(&format!("kube.{}", kind.key()));
-            let current = active && d.kube.kind == kind;
+            let current = active && !d.kube.overview && d.kube.kind == kind;
             let count = d.kube_counts.get(kind.key()).copied();
             if nav_item(
                 ui,

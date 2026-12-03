@@ -171,6 +171,7 @@ pub fn vm_command(args: &[String]) -> i32 {
         Some("start") => match start() {
             0 => {
                 println!("running");
+                warn_of_network_conflict();
                 Ok(())
             }
             _ => return 1,
@@ -186,7 +187,10 @@ pub fn vm_command(args: &[String]) -> i32 {
         Some("stop") => stop(),
         Some("restart") => {
             let yes = rest.iter().any(|a| a == "--yes" || a == "-y");
-            restart(yes).map(|()| println!("running"))
+            restart(yes).map(|()| {
+                println!("running");
+                warn_of_network_conflict();
+            })
         }
         Some("set") => set(rest),
         Some("logs") => paths().and_then(|p| {
@@ -301,6 +305,37 @@ pub fn state(p: &Paths) -> &'static str {
     }
 }
 
+/// Say so when the Mac routes the running VM's network somewhere else than to the VM.
+fn warn_of_network_conflict() {
+    if let Some(conflict) = paths().ok().and_then(|p| network_conflict(&p)) {
+        eprintln!("podbag: {}", conflict.message());
+    }
+}
+
+/// The conflict the running VM's host last saw between the VM's network and the Mac's.
+fn network_conflict(p: &Paths) -> Option<super::network::Conflict> {
+    running_info(p)?.network_conflict
+}
+
+/// What tells the VM's `podbag check` about the VM's network: only the Mac knows whether
+/// it routes that network to the VM.
+fn network_facts(p: &Paths) -> Vec<(String, String)> {
+    let Some(info) = running_info(p) else {
+        return Vec::new();
+    };
+    let mut facts = Vec::new();
+    if let Some(network) = info.network {
+        facts.push((crate::envcheck::VM_NETWORK.to_string(), network));
+    }
+    if let Some(conflict) = info.network_conflict {
+        facts.push((
+            crate::envcheck::VM_NETWORK_CONFLICT.to_string(),
+            format!("{}\t{}", conflict.detail(), conflict.fix),
+        ));
+    }
+    facts
+}
+
 /// What the running VM's host wrote (None when no VM runs).
 fn running_info(p: &Paths) -> Option<settings::Running> {
     if state(p) != "running" {
@@ -362,6 +397,8 @@ pub fn status_json(p: &Paths) -> serde_json::Value {
         "cpuPercent": info.as_ref().and_then(|i| i.cpu_percent),
         "memoryUsedMiB": info.as_ref().and_then(|i| i.memory_used_mib),
         "memoryTotalMiB": info.as_ref().and_then(|i| i.memory_total_mib),
+        "network": info.as_ref().and_then(|i| i.network.clone()),
+        "networkConflict": info.as_ref().and_then(|i| i.network_conflict.clone()),
         "disk": disk,
     })
 }
@@ -704,7 +741,12 @@ pub fn forward(f: Forward) -> i32 {
             .map_err(Failed::Error)
             .and_then(|stream| run_remote(stream, &f, tty, &real, &p));
         match result {
-            Ok(code) => return code,
+            Ok(ended) => {
+                if ended.unreachable {
+                    warn_of_network_conflict();
+                }
+                return ended.code;
+            }
             Err(Failed::NotTaken) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -789,13 +831,20 @@ impl Out {
 #[derive(Default)]
 struct Window(Mutex<u64>, Condvar);
 
+/// How a command in the VM ended.
+struct Ended {
+    code: i32,
+    /// It could not reach a registry.
+    unreachable: bool,
+}
+
 fn run_remote(
     mut stream: UnixStream,
     f: &Forward,
     tty: bool,
     cwd: &Path,
     p: &Paths,
-) -> Result<i32, Failed> {
+) -> Result<Ended, Failed> {
     // A host that is stopping closes without `OK`: the command never reached its VM. One
     // whose VM cannot start says why (`ERR …`).
     stream
@@ -834,6 +883,13 @@ fn run_remote(
         env: std::env::vars()
             .filter(|(k, _)| SETTINGS.contains(&k.as_str()))
             .chain(f.env.iter().cloned())
+            .chain(
+                f.argv
+                    .first()
+                    .filter(|command| *command == "check")
+                    .map(|_| network_facts(p))
+                    .unwrap_or_default(),
+            )
             .collect(),
         cwd: cwd.to_string_lossy().into_owned(),
         paths: f.paths.clone(),
@@ -906,27 +962,44 @@ fn send_input(out: &Out, window: &Window) {
     }
 }
 
+/// Whether the end of a command's error output says that it could not reach a registry.
+fn unreachable_registry(tail: &[u8]) -> bool {
+    String::from_utf8_lossy(tail).contains(crate::image::registry::CHECK_THE_NETWORK)
+}
+
+/// How much of the error output's end is kept to recognize a registry that was not
+/// reached.
+const ERROR_TAIL: usize = 512;
+
 /// The command's output and exit code. A reader that went away (`| head`) ends this
 /// command as it would end a local one: exit code 141, as from SIGPIPE.
-fn take_output(stream: &mut UnixStream, window: &Window) -> Result<i32, Failed> {
+fn take_output(stream: &mut UnixStream, window: &Window) -> Result<Ended, Failed> {
     let mut out = std::io::stdout().lock();
     let mut err = std::io::stderr();
+    let mut tail: Vec<u8> = Vec::new();
+    let ended = |code, tail: &[u8]| Ended {
+        code,
+        unreachable: code != 0 && unreachable_registry(tail),
+    };
     loop {
         match Frame::read_from(stream) {
             Ok(Some(Frame::Stdout(d))) => {
                 if out.write_all(&d).and_then(|()| out.flush()).is_err() {
-                    return Ok(128 + libc::SIGPIPE);
+                    return Ok(ended(128 + libc::SIGPIPE, &[]));
                 }
             }
             Ok(Some(Frame::Stderr(d))) => {
                 let _ = err.write_all(&d);
+                tail.extend_from_slice(&d);
+                let extra = tail.len().saturating_sub(ERROR_TAIL);
+                tail.drain(..extra);
             }
             Ok(Some(Frame::StdinTaken(n))) => {
                 let mut ahead = window.0.lock().unwrap_or_else(|p| p.into_inner());
                 *ahead = ahead.saturating_sub(u64::from(n));
                 window.1.notify_all();
             }
-            Ok(Some(Frame::Exit(code))) => return Ok(code),
+            Ok(Some(Frame::Exit(code))) => return Ok(ended(code, &tail)),
             Ok(Some(_)) => {}
             Ok(None) | Err(_) => {
                 return Err(Failed::Error(
@@ -992,6 +1065,71 @@ mod tests {
         assert!(check_paths(&paths, dir.path(), &shares::defaults()).is_err());
         let paths = vec![dir.path().join("new/deeper").display().to_string()];
         assert!(check_paths(&paths, dir.path(), &shares::defaults()).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    #[test]
+    fn a_registry_that_was_not_reached_is_known_by_the_end_of_the_errors() {
+        // What the VM's `podbag pull` printed on the runner of issue 224.
+        let pull = b"podbag: cannot reach registry mirror.gcr.io\n  cause: io: Network \
+                     unreachable (os error 101)\n  fix:   check the network connection\n";
+        assert!(unreachable_registry(pull));
+        assert!(!unreachable_registry(b"podbag: no such image: alpine\n"));
+        assert!(!unreachable_registry(b""));
+    }
+
+    #[test]
+    fn check_gets_the_network_and_its_conflict_from_the_running_vm() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = super::super::host::paths_in(dir.path().to_path_buf());
+        // No VM runs: nothing to say.
+        assert!(network_facts(&p).is_empty());
+        assert!(network_conflict(&p).is_none());
+
+        // A running VM: its host holds the lock and wrote what it saw.
+        std::fs::create_dir_all(&p.run).unwrap();
+        let lock = std::fs::File::create(&p.lock).unwrap();
+        // SAFETY: flock on our own descriptor.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX) }, 0);
+        std::fs::write(&p.state, "running").unwrap();
+        let seen = settings::Running {
+            network: Some("192.168.64.0/24".into()),
+            network_conflict: Some(super::super::network::Conflict {
+                network: "192.168.64.0/24".into(),
+                via: "en0, 192.168.64.4/24".into(),
+                fix: "podbag vm restart".into(),
+            }),
+            ..Default::default()
+        };
+        std::fs::write(&p.running, serde_json::to_string(&seen).unwrap()).unwrap();
+        assert_eq!(
+            network_facts(&p),
+            [
+                (
+                    "PODBAG_VM_NETWORK".to_string(),
+                    "192.168.64.0/24".to_string()
+                ),
+                (
+                    "PODBAG_VM_NETWORK_CONFLICT".to_string(),
+                    "192.168.64.0/24 is also a network of the Mac (en0, 192.168.64.4/24): \
+                     the VM cannot reach the internet\tpodbag vm restart"
+                        .to_string()
+                ),
+            ]
+        );
+        let json = status_json(&p);
+        assert_eq!(json["network"], "192.168.64.0/24");
+        assert_eq!(json["networkConflict"]["via"], "en0, 192.168.64.4/24");
+        assert!(
+            network_conflict(&p)
+                .unwrap()
+                .message()
+                .starts_with("the VM cannot reach the internet\n  cause: its network")
+        );
     }
 }
 

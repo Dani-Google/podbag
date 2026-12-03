@@ -196,6 +196,10 @@ pub trait Api: Send + Sync {
     fn local_kube_status(&self) -> Result<Option<LocalCluster>, String>;
     fn local_kube_change(&self, action: LocalAction) -> Result<Option<LocalCluster>, String>;
     fn kube_contexts(&self) -> Result<Vec<String>, String>;
+    /// The kubeconfig's current context. No cluster is asked.
+    fn kube_current_context(&self) -> Option<String>;
+    /// Whether the context's server answers.
+    fn kube_reach(&self, context: &str) -> Result<(), String>;
     fn kube_counts(
         &self,
         context: Option<&str>,
@@ -576,6 +580,14 @@ impl Api for Desktop {
 
     fn kube_contexts(&self) -> Result<Vec<String>, String> {
         kubernetes::contexts()
+    }
+
+    fn kube_current_context(&self) -> Option<String> {
+        kubernetes::current_context()
+    }
+
+    fn kube_reach(&self, context: &str) -> Result<(), String> {
+        kubernetes::reach(context)
     }
 
     fn kube_counts(

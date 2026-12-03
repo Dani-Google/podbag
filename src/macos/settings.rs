@@ -321,6 +321,10 @@ pub struct Running {
     pub memory_used_mib: Option<u64>,
     #[serde(rename = "memoryTotalMiB")]
     pub memory_total_mib: Option<u64>,
+    /// The VM's IPv4 network, like `192.168.64.0/24`.
+    pub network: Option<String>,
+    /// Set while the Mac routes that network somewhere else than to the VM.
+    pub network_conflict: Option<super::network::Conflict>,
 }
 
 #[cfg(test)]

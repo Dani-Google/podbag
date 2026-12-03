@@ -768,12 +768,16 @@ pub fn digest_mismatch(r: &Reference, digest: &str) -> Error {
     )
 }
 
+/// What to do about a registry that was not reached. The Mac's front end knows the
+/// error by it, and adds what it knows about the VM's network.
+pub(crate) const CHECK_THE_NETWORK: &str = "check the network connection";
+
 fn unreachable_registry(host: &str, e: ureq::Error) -> Error {
     Error::new(
         ErrorKind::Runtime,
         format!("cannot reach registry {host}"),
         e.to_string(),
-        "check the network connection",
+        CHECK_THE_NETWORK,
     )
 }
 

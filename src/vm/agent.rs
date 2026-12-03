@@ -258,6 +258,18 @@ fn serve_cli(stream: UnixStream, shares: &[std::path::PathBuf]) -> std::io::Resu
                     1
                 }
             },
+            Some("__vm-network") => match super::network::read() {
+                Ok(network) => {
+                    out.send(Frame::Stdout(
+                        format!("{}\n", serde_json::json!(network)).into_bytes(),
+                    ))?;
+                    0
+                }
+                Err(e) => {
+                    out.send(Frame::Stderr(format!("podbag: {e}\n").into_bytes()))?;
+                    1
+                }
+            },
             Some("__vm-busy") => i32::from(!busy()),
             Some("__vm-stats") => {
                 out.send(Frame::Stdout(format!("{}\n", stats()).into_bytes()))?;

@@ -35,6 +35,36 @@ pub struct Facts {
     pub composefs: Option<Result<(), String>>,
     /// The `keeper` setting.
     pub keeper: bool,
+    /// In podbag's macOS VM: what the Mac says about the VM's network. None elsewhere.
+    pub vm_network: Option<VmNetwork>,
+}
+
+/// The macOS VM's network, as the Mac's `podbag check` passes it with the command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VmNetwork {
+    /// Like `192.168.64.0/24`.
+    pub network: String,
+    /// Why the VM cannot reach the internet, and what to do: the Mac routes this network
+    /// somewhere else.
+    pub conflict: Option<(String, String)>,
+}
+
+/// The VM's network, from the Mac.
+pub const VM_NETWORK: &str = "PODBAG_VM_NETWORK";
+/// What is wrong with it and what to do, separated by a tab, from the Mac.
+pub const VM_NETWORK_CONFLICT: &str = "PODBAG_VM_NETWORK_CONFLICT";
+
+impl VmNetwork {
+    /// From the values of [`VM_NETWORK`] and [`VM_NETWORK_CONFLICT`].
+    pub fn from_values(network: Option<String>, conflict: Option<String>) -> Option<VmNetwork> {
+        Some(VmNetwork {
+            network: network?,
+            conflict: conflict.map(|text| match text.split_once('\t') {
+                Some((why, fix)) => (why.to_string(), fix.to_string()),
+                None => (text, "podbag vm restart".to_string()),
+            }),
+        })
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +110,18 @@ fn item(name: &str, level: Level, detail: impl Into<String>, fix: Option<&str>) 
 
 /// The verdict for each item, in the order shown.
 pub fn evaluate(f: &Facts) -> Vec<Item> {
+    let mut items = evaluate_linux(f);
+    if let Some(vm) = &f.vm_network {
+        items.push(match &vm.conflict {
+            Some((why, fix)) => item("VM network", Level::Warn, why.as_str(), Some(fix.as_str())),
+            None => item("VM network", Level::Ok, vm.network.as_str(), None),
+        });
+    }
+    items
+}
+
+/// The items of every Linux system.
+fn evaluate_linux(f: &Facts) -> Vec<Item> {
     use Level::*;
     let mut items = Vec::new();
     let (major, minor) = f.kernel;
@@ -346,6 +388,10 @@ pub fn gather() -> Facts {
         image_mount: config.as_ref().map(|c| c.image_mount).unwrap_or_default(),
         composefs: root.then(composefs_support),
         keeper: config.map_or(crate::config::KEEPER_DEFAULT, |c| c.keeper),
+        vm_network: VmNetwork::from_values(
+            std::env::var(VM_NETWORK).ok(),
+            std::env::var(VM_NETWORK_CONFLICT).ok(),
+        ),
     }
 }
 
@@ -385,7 +431,36 @@ mod tests {
             image_mount: crate::config::ImageMount::Auto,
             composefs: None,
             keeper: true,
+            vm_network: None,
         }
+    }
+
+    #[test]
+    fn the_macs_vm_shows_its_network_and_a_conflict_with_the_macs() {
+        assert!(
+            evaluate(&good_rootless())
+                .iter()
+                .all(|i| i.name != "VM network")
+        );
+        let network = Some("192.168.64.0/24".to_string());
+        let fine = evaluate(&Facts {
+            vm_network: VmNetwork::from_values(network.clone(), None),
+            ..good_rootless()
+        });
+        let i = item(&fine, "VM network");
+        assert_eq!((i.level, i.detail.as_str()), (Level::Ok, "192.168.64.0/24"));
+        let why = "192.168.64.0/24 is also a network of the Mac (en0, 192.168.64.4/24): \
+                   the VM cannot reach the internet";
+        let taken = evaluate(&Facts {
+            vm_network: VmNetwork::from_values(network, Some(format!("{why}\tpodbag vm restart"))),
+            ..good_rootless()
+        });
+        let i = item(&taken, "VM network");
+        assert_eq!((i.level, i.detail.as_str()), (Level::Warn, why));
+        assert_eq!(i.fix.as_deref(), Some("podbag vm restart"));
+        // Containers still run: the check does not fail.
+        assert_eq!(exit_code(&taken), 0);
+        assert_eq!(VmNetwork::from_values(None, Some("x".into())), None);
     }
 
     #[test]

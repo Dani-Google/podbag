@@ -8,6 +8,7 @@ pub mod dhcp;
 pub(crate) mod ext4;
 #[cfg(target_os = "linux")]
 pub mod guest;
+pub mod network;
 pub mod proto;
 #[cfg(unix)]
 pub(crate) mod shares;

@@ -119,7 +119,19 @@ pub fn renew() -> std::io::Result<u32> {
 
 /// eth0's IPv4 address.
 #[cfg(target_os = "linux")]
-fn eth0_address() -> std::io::Result<[u8; 4]> {
+pub(super) fn eth0_address() -> std::io::Result<[u8; 4]> {
+    eth0_ipv4(false)
+}
+
+/// eth0's IPv4 netmask.
+#[cfg(target_os = "linux")]
+pub(super) fn eth0_netmask() -> std::io::Result<[u8; 4]> {
+    eth0_ipv4(true)
+}
+
+/// eth0's IPv4 address, or its netmask.
+#[cfg(target_os = "linux")]
+fn eth0_ipv4(netmask: bool) -> std::io::Result<[u8; 4]> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
     // SAFETY: a new socket for the ioctl; ifreq is plain data filled by the kernel.
     unsafe {
@@ -132,7 +144,13 @@ fn eth0_address() -> std::io::Result<[u8; 4]> {
         for (d, s) in req.ifr_name.iter_mut().zip(b"eth0\0") {
             *d = *s as libc::c_char;
         }
-        if libc::ioctl(fd.as_raw_fd(), libc::SIOCGIFADDR as _, &mut req) != 0 {
+        // The request's type differs between C libraries: each call infers its own.
+        let failed = if netmask {
+            libc::ioctl(fd.as_raw_fd(), libc::SIOCGIFNETMASK as _, &mut req)
+        } else {
+            libc::ioctl(fd.as_raw_fd(), libc::SIOCGIFADDR as _, &mut req)
+        };
+        if failed != 0 {
             return Err(std::io::Error::last_os_error());
         }
         let sin = &*(&req.ifr_ifru.ifru_addr as *const libc::sockaddr).cast::<libc::sockaddr_in>();

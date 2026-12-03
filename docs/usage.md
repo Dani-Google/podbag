@@ -729,6 +729,7 @@ volumes using an external driver are outside this support.
 | `--security-opt seccomp=unconfined` | turn off the default seccomp filter |
 | `--read-only` | make the root filesystem read-only; volumes and tmpfs keep their own access |
 | `--device HOST[:TARGET][:rwm]` | map a host block or character device when the Linux engine runs as root |
+| `--device-cgroup-rule 'TYPE MAJOR:MINOR rwm'` | allow devices by type and number when the Linux engine runs as root |
 | `--gpus all\|COUNT\|device=ID` | map Linux DRM render devices when the engine runs as root |
 | `--gpus 'driver=nvidia,SELECTION'` | map selected NVIDIA devices and driver files |
 | `--privileged` | every capability, no seccomp filter, kernel files shown, writable `/sys` and cgroup, any device; host devices are not added to `/dev` |
@@ -736,6 +737,13 @@ volumes using an external driver are outside this support.
 The target of `--device` defaults to the host path. The access defaults to `rwm`: read,
 write, and make device nodes. Without `--privileged`, device access is enforced by the
 cgroup. In a VM, the source path names a device in the Linux guest.
+
+`--device-cgroup-rule` allows devices that have no node yet, for example a USB device
+that is connected later. `TYPE` is `c` (character), `b` (block) or `a` (both). `MAJOR`
+and `MINOR` are numbers, or `*` for any number: `--device-cgroup-rule 'c 189:* rmw'`
+allows every USB device. The rule adds no node to `/dev`; the container makes the node
+with `mknod`, or receives it in a mount. Without root, podbag refuses the rule, because
+the kernel gives a rootless container no device nodes.
 
 With no driver specified, `--gpus` selects Linux `/dev/dri/renderD*` nodes by count,
 zero-based index, or node name. The image supplies its userspace graphics libraries.
@@ -1017,7 +1025,7 @@ podbag system docker restore    # back to the context you had (Docker Desktop, �
 
 ### What does not work
 
-- Refused: GPU drivers other than Linux DRM or NVIDIA, custom device cgroup rules, `--pid host`,
+- Refused: GPU drivers other than Linux DRM or NVIDIA, `--pid host`,
   `--volumes-from`, `--link`, port ranges, and other network or volume drivers.
 - Accepted with a warning, because ignoring them is safe: ulimits, unsupported log drivers, fixed
   addresses.
@@ -1054,14 +1062,30 @@ podbag system docker restore    # back to the context you had (Docker Desktop, �
 
 ### Docker Compose
 
-- Works through the same socket: `up`, `down` (`-v`), `ps`, `logs`, `exec`, `run`.
+On Linux and macOS, `podbag compose` runs the Docker CLI with its Compose plugin.
+It sends requests to Podbag's default Docker API socket and leaves the current Docker
+context unchanged. Install the Docker CLI and Compose plugin first. On Linux, run
+`podbag system service --timeout 0` in another terminal or enable the systemd socket.
+On macOS, the Podbag VM or its standby provides the socket. Use `podbag vm start` if
+neither is running.
+
+```sh
+podbag compose version
+podbag compose -f compose.yaml up -d
+podbag compose -f compose.yaml ps
+podbag compose -f compose.yaml down -v
+```
+
+- Use `podbag compose --help` for Compose options. File discovery, project options and
+  environment files follow Docker Compose.
+- `up`, `down` (`-v`), `ps`, `logs`, `exec` and `run` work through the Docker API.
 - Supports the project's networks and volumes, several networks per service, service and
   container names, `depends_on` with `condition: service_healthy`, restart policies and
   health checks.
 - By default, names live in each container's `/etc/hosts`. When replicas share a name,
   the first one answers. The optional embedded DNS resolver returns every matching
   address for direct DNS queries.
-- `docker compose build` works with the classic builder (see below), or with a buildx
+- `podbag compose build` works with the classic builder (see below), or with a buildx
   builder (`--builder`).
 
 - Compose's `stop_grace_period` is saved in `Config.StopTimeout`. Stop and restart
@@ -1622,7 +1646,11 @@ whether routine messages appear. Errors always appear.
   step, for example **In progress · 2/10**. The window checks every minute, and every
   5 seconds on the Training and practice pages.
 - Open **Volumes → Create volume** to add a named volume on the selected engine.
-- To browse a host kubeconfig, open **Kubernetes**. Close the installer if it opens, then select **Use an existing cluster** and choose a **Cluster context**.
+- Open **Kubernetes** to see the **Clusters**: Podbag's local cluster and the contexts of
+  the host kubeconfig. **State** tells whether each cluster's server answers
+  (**Connected** or **Not reachable**). Select a cluster to browse its resources, and
+  select **Kubernetes** in the sidebar to return to the list. A cluster that does not
+  answer shows kubectl's message and a **Clusters** button back to the list.
   **Current context** follows the active kubectl context. The selector applies only to
   Podbag and works while the selected container engine is offline.
 - Install `kubectl` on the desktop host. Browse Pods, Services, Deployments and
@@ -1669,9 +1697,9 @@ whether routine messages appear. Errors always appear.
   from a Cargo build, install `kind` on your PATH. Install `kubectl` and the Docker CLI on
   the desktop host. To use a separate Docker engine, select a local Docker context that
   runs Linux containers.
-- Open **Kubernetes**. On the first visit without a ready local cluster, Desktop opens
-  **Install local Kubernetes**. You can reopen the installer from the page or from
-  **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
+- Open **Kubernetes** and select **Add cluster** to open **Install local Kubernetes**.
+  With a local cluster, the button reads **Manage local cluster**. The installer also
+  opens from **Settings → Local cluster**. Enter a Kubernetes release tag supported by Kind or keep the default.
   Choose the node count and select **Create cluster**. The first node is the control
   plane, and the remaining nodes are workers. The installer shows progress until creation finishes.
   You can close it and reopen it while the cluster is being created.
@@ -2564,7 +2592,8 @@ podbag vm set --memory 4096M --restart     # apply now
 - `podbag vm status --json` is for apps. It has the state (`running`, `standby` for the
   sleep mode, `starting`, `stopped`), the settings in use and those of the next start,
   this Mac's limits, the uptime, the disk use and, while the VM runs, the running
-  containers and the VM's CPU and memory use. It reads files only, so it wakes no VM.
+  containers, the VM's CPU and memory use and [its network](#the-vms-network). It reads
+  files only, so it wakes no VM.
 - The disk use is what the sparse disk takes on the Mac (`allocatedBytes`), and its size
   (64 GiB).
 - `podbag vm resources [CPUS MEMORY_MIB]` reads or updates the same CPU and memory
@@ -2572,6 +2601,26 @@ podbag vm set --memory 4096M --restart     # apply now
 - Containers get 1048576 open files and `vm.max_map_count` 262144, as in Docker Desktop.
 - A container that needs more memory than the VM has is stopped with exit code 137. The VM
   keeps running.
+
+### The VM's network
+
+- The VM uses the network macOS shares between its VMs. Its first subnet is
+  `192.168.64.0/24`.
+- When that subnet is also a network of the Mac, the VM cannot reach the internet. The Mac
+  sends the answers for the VM out of its own interface. Name lookups still work, and a
+  pull fails with `cannot reach registry`.
+- This happens when the Mac is a VM itself and its host uses the same subnet, or when its
+  Wi-Fi or VPN does.
+- On macOS 26 or later, podbag looks at the Mac's routes before it starts the VM. When the
+  Mac has the shared subnet already, the VM gets a network of its own on the first free
+  `192.168.N.0/24`. `~/.podbag/run/host.log` names it.
+- macOS 15 chooses a free subnet for the shared network itself.
+- podbag also looks after the start, and every 20 seconds while the VM runs. A conflict
+  shows in `podbag vm start`, in `podbag check` (`VM network`), in
+  `podbag vm status --json` (`networkConflict`) and after a command that cannot reach
+  its registry. `podbag vm restart` ends it.
+- `PODBAG_VM_SUBNET=192.168.80.0/24` chooses the VM's subnet (macOS 26 or later).
+  `PODBAG_VM_SUBNET=shared` keeps the shared network.
 
 ### docker CLI, Compose and buildx
 

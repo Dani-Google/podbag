@@ -535,6 +535,34 @@ jobs:
             target/release-files/podbag-desktop-x86_64-macos.dmg
           if-no-files-found: error
 
+  # A Mac that has the subnet macOS shares with its VMs: this runner is a VM on
+  # 192.168.64.0/24 itself, and macOS 26 leaves the shared network there too.
+  macos-26-intel-network:
+    name: macOS 26 Intel VM network
+    needs: macos-intel
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    env:
+      PODBAG_MAC_HOME: ${{ github.workspace }}/target/mac-home
+      PODBAG_VM_CPUS: 2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: podbag-x86_64-macos
+          path: target/release-files
+      - name: Reach a registry from a VM whose default network the Mac has
+        run: |
+          chmod +x target/release-files/podbag-x86_64-macos
+          codesign --verify --strict target/release-files/podbag-x86_64-macos
+          dev/ci/macos-vm-network.sh target/release-files/podbag-x86_64-macos
+      - name: VM logs
+        if: failure()
+        run: |
+          for f in "$PODBAG_MAC_HOME/console.log" "$PODBAG_MAC_HOME/run/host.log"; do
+            echo "== $f"; cat "$f" || true
+          done
+
   # Run Kind on a fresh Intel runner so generic VM tests cannot block the lifecycle.
   macos-intel-kubernetes:
     name: macOS Intel Kubernetes VM (${{ matrix.runtime }})

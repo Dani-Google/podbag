@@ -476,6 +476,44 @@ fn saved_resources_apply_on_the_next_boot() {
     check(2, 1024);
 }
 
+/// A Mac that has macOS's shared VM subnet itself (issue 224: a macOS 26 runner that is a
+/// VM) needs the VM on another one: macOS 26 and later give it the subnet podbag names.
+#[test]
+fn the_vm_takes_the_subnet_it_is_given() {
+    if !enabled() {
+        return;
+    }
+    let mac = Mac::bare(30);
+    let subnet = "192.168.211.0/24";
+    let start = mac
+        .cmd(&["vm", "start"])
+        .env("PODBAG_VM_SUBNET", subnet)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&start.stderr);
+    if said.contains("macOS 26 or later") {
+        eprintln!("this macOS chooses the VM's network itself: skipped");
+        return;
+    }
+    assert!(start.status.success(), "{said}");
+    let status: serde_json::Value =
+        serde_json::from_str(&mac.ok(&["vm", "status", "--json"])).unwrap();
+    assert_eq!(status["network"], subnet, "{status}");
+    assert!(status["networkConflict"].is_null(), "{status}");
+    let log = std::fs::read_to_string(mac.home.path().join("run/host.log")).unwrap();
+    assert!(
+        log.contains("the VM's network is 192.168.211.0/24 (PODBAG_VM_SUBNET)"),
+        "{log}"
+    );
+    // The VM's own check shows what the Mac told it.
+    let check = mac.ok(&["check"]);
+    let row = check
+        .lines()
+        .find(|line| line.contains("VM network"))
+        .unwrap_or_else(|| panic!("{check}"));
+    assert!(row.starts_with("ok") && row.ends_with(subnet), "{row}");
+}
+
 #[test]
 fn commands_run_in_the_vm() {
     if !enabled() {
