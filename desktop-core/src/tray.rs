@@ -13,6 +13,8 @@ pub enum EngineState {
     Ready,
     Down,
     VmRunning,
+    /// The sleep mode: the VM powered off when idle, and the next command starts it.
+    VmSleeping,
     VmStopped,
 }
 
@@ -21,6 +23,7 @@ impl EngineState {
     pub fn of(status: &EngineStatus) -> EngineState {
         match (status.vm.as_deref(), status.reachable) {
             (Some("running"), _) => EngineState::VmRunning,
+            (Some("standby"), false) => EngineState::VmSleeping,
             (Some(_), false) => EngineState::VmStopped,
             (_, true) => EngineState::Ready,
             (_, false) => EngineState::Down,
@@ -84,10 +87,13 @@ impl TrayModel {
             EngineState::Ready => t("tray.engineRunning"),
             EngineState::Down => t("tray.engineDown"),
             EngineState::VmRunning => t("tray.vmRunning"),
+            EngineState::VmSleeping => t("tray.vmSleeping"),
             EngineState::VmStopped => t("tray.vmStopped"),
         };
         let running = match (engine, input.running) {
-            (EngineState::VmStopped, _) => strings::text(lang, "tray.running", Some(0)),
+            (EngineState::VmSleeping | EngineState::VmStopped, _) => {
+                strings::text(lang, "tray.running", Some(0))
+            }
             (_, Some(n)) => strings::text(lang, "tray.running", Some(n)),
             (_, None) => t("tray.runningUnknown"),
         };
@@ -160,6 +166,10 @@ mod tests {
             EngineState::VmRunning
         );
         assert_eq!(
+            EngineState::of(&status(Some("standby"), false)),
+            EngineState::VmSleeping
+        );
+        assert_eq!(
             EngineState::of(&status(Some("stopped"), false)),
             EngineState::VmStopped
         );
@@ -181,6 +191,25 @@ mod tests {
         assert!(!m.vm_enabled);
         assert_eq!(m.docker_switch, None);
         assert_eq!(m.docker, strings::text("en", "tray.dockerMissing", None));
+    }
+
+    #[test]
+    fn a_sleeping_vm_says_so_and_offers_to_start() {
+        let m = TrayModel::new(&TrayInput {
+            engine: EngineState::VmSleeping,
+            running: Some(4),
+            ..input()
+        });
+        assert_eq!(m.status, "VM: sleep mode");
+        assert_eq!(m.running, "Running: 0");
+        assert!(m.vm_enabled);
+        assert_eq!(m.vm, strings::text("en", "tray.startVm", None));
+        let ko = TrayModel::new(&TrayInput {
+            language: "ko",
+            engine: EngineState::VmSleeping,
+            ..input()
+        });
+        assert_eq!(ko.status, "VM: 수면 모드");
     }
 
     #[test]

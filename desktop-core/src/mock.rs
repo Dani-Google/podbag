@@ -91,6 +91,8 @@ pub enum Scenario {
     Empty,
     /// The VM is stopped.
     VmStopped,
+    /// The VM sleeps (`standby`): it powered off when idle, and the next command starts it.
+    VmSleeping,
     /// The engine does not answer, on Linux.
     Offline,
     /// Docker Desktop is the engine.
@@ -104,6 +106,7 @@ impl Scenario {
             "image-tags" => Scenario::ImageTags,
             "empty" => Scenario::Empty,
             "vm" => Scenario::VmStopped,
+            "sleep" => Scenario::VmSleeping,
             "offline" => Scenario::Offline,
             "docker" => Scenario::Docker,
             _ => return None,
@@ -707,6 +710,14 @@ fn stopped_vm() -> VmStatus {
     }
 }
 
+/// The VM in its sleep mode: off, as a stopped one, and the sockets wait.
+fn sleeping_vm() -> VmStatus {
+    VmStatus {
+        state: "standby".into(),
+        ..stopped_vm()
+    }
+}
+
 /// The engine's state for a scenario, a platform other than macOS and the engine chosen.
 fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &str) -> EngineStatus {
     let docker = scenario == Scenario::Docker;
@@ -716,10 +727,20 @@ fn engine_info(scenario: Scenario, platform: Option<&'static str>, selected: &st
         engine_name: if docker { "Docker" } else { "podbag" }.into(),
         endpoint: "unix:///Users/me/.podbag/run/docker.sock".into(),
         shell: true,
-        reachable: !matches!(scenario, Scenario::Offline | Scenario::VmStopped),
+        reachable: !matches!(
+            scenario,
+            Scenario::Offline | Scenario::VmStopped | Scenario::VmSleeping
+        ),
         image_files: false,
         image_layer_changes: false,
-        vm: Some(if scenario == Scenario::VmStopped { "stopped" } else { "running" }.into()),
+        vm: Some(
+            match scenario {
+                Scenario::VmStopped => "stopped",
+                Scenario::VmSleeping => "standby",
+                _ => "running",
+            }
+            .into(),
+        ),
         version: Some("podbag 0.1.0 (API 1.47)".into()),
         error: match scenario {
             Scenario::VmStopped => Some("vm-stopped".into()),
@@ -872,6 +893,8 @@ impl Mock {
                 windows_vm()
             } else if scenario == Scenario::VmStopped {
                 stopped_vm()
+            } else if scenario == Scenario::VmSleeping {
+                sleeping_vm()
             } else {
                 running_vm()
             },
@@ -1087,7 +1110,7 @@ impl Api for Mock {
     fn engine(&self, start: bool) -> EngineStatus {
         let status = {
             let mut s = self.st();
-            if start && s.engine.vm.as_deref() == Some("stopped") {
+            if start && matches!(s.engine.vm.as_deref(), Some("stopped" | "standby")) {
                 Mock::set_vm_running(&mut s, true);
             }
             s.engine.clone()
@@ -1757,7 +1780,7 @@ impl Api for Mock {
                 s.compression.mode = Some(mode);
             }
             // The command runs in the VM, as the engine's does.
-            let started = s.engine.vm.as_deref() == Some("stopped");
+            let started = matches!(s.engine.vm.as_deref(), Some("stopped" | "standby"));
             if started {
                 Mock::set_vm_running(&mut s, true);
             }

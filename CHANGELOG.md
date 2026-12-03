@@ -49,6 +49,14 @@
   own, as runc does, instead of the host's `/sys` with all its mounts. This applies to
   the Docker API too.
 
+### Desktop
+
+- On macOS, a VM that powered off when idle shows **Sleep mode** instead of **Standby**,
+  in Podbag Desktop and in the terminal dashboard, in all eight languages. The tray menu
+  and the sidebar no longer call it stopped. Settings and the page of a view that needs
+  the engine say that the next container command starts the VM again, and the sidebar
+  and Settings offer **Start VM** for it.
+
 ## v0.4.1 (2026-11-30)
 
 ### Desktop

@@ -619,6 +619,11 @@ fn vm_body(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, vm: &VmStatus)
     let label_w = 132f32;
     pill(ui, x + label_w, y + 11., &state, fg, bg, w - label_w);
     y += 32.;
+    if vm.state == "standby" {
+        // The sleep mode is a powered-off VM: say what wakes it.
+        let note = d.t("settings.vmSleepNote");
+        y += ui.paragraph(x, y, w, &note, ui.style().with_size(12.5), t.muted) + 10.;
+    }
     let mut rows = Vec::new();
     if let Some(u) = vm.in_use {
         let idle = match u.idle_seconds {
@@ -661,8 +666,8 @@ fn vm_body(d: &mut Desktop, ui: &mut Ui, x: f32, y0: f32, w: f32, vm: &VmStatus)
             "start",
             Icon::Start,
             "action.startVm",
-            !stoppable && vm.state != "not set up",
-            !stoppable,
+            !stoppable && vm.state != "not set up" || vm.state == "standby",
+            !stoppable || vm.state == "standby",
         ),
         ("stop", Icon::Stop, "action.stopVm", stoppable, false),
         ("restart", Icon::Restart, "action.restartVm", running, false),

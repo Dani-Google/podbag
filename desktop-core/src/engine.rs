@@ -44,13 +44,14 @@ pub fn platform() -> &'static str {
     }
 }
 
-/// The VM's state without waking it: `podbag vm status` (macOS reads files; Windows asks
-/// WSL). None on Linux.
+/// The VM's state without waking it: `running` or `stopped`, and on macOS also `standby`
+/// (the sleep mode: the VM powered off when idle, and the next command starts it). macOS
+/// reads files; Windows asks WSL with `podbag vm status`. None on Linux.
 pub fn vm_status(podbag: &Path) -> Option<String> {
     #[cfg(target_os = "macos")]
     {
         let _ = podbag;
-        podbag::macos::cli::vm_status().ok().map(str::to_string)
+        podbag::macos::cli::vm_state().ok().map(str::to_string)
     }
     #[cfg(windows)]
     {

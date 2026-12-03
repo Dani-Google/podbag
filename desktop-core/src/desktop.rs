@@ -576,6 +576,7 @@ impl Desktop {
         };
         let engine = match vm.as_deref() {
             Some("running") => EngineState::VmRunning,
+            Some("standby") => EngineState::VmSleeping,
             Some(_) => EngineState::VmStopped,
             None if ask_api => {
                 if session.client.ping().is_ok() {

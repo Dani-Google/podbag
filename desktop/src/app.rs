@@ -1537,7 +1537,8 @@ impl Desktop {
             return;
         }
         e.vm = Some(state.clone());
-        if state == "stopped" {
+        // Off: stopped, or asleep (`standby`). A connection would wake a sleeping VM.
+        if state != "running" {
             e.reachable = false;
             self.loaded = false;
             self.refresh_at = None;

@@ -561,6 +561,20 @@ pub fn vm_status() -> Result<&'static str, String> {
     paths().map(|p| status(&p))
 }
 
+/// What an app shows of the VM: `running`, `standby` (the sleep mode: the VM is off, and
+/// the sockets wait for the next command) or `stopped`. A VM that starts is not up yet:
+/// `stopped`, as `podbag vm status` says. It does not connect, so it wakes no VM.
+pub fn vm_state() -> Result<&'static str, String> {
+    paths().map(|p| shown_state(state(&p)))
+}
+
+fn shown_state(state: &'static str) -> &'static str {
+    match state {
+        "starting" => "stopped",
+        state => state,
+    }
+}
+
 /// `running` or `stopped`, from the host's state file and its lock: without connecting,
 /// since a connection keeps the VM up.
 fn status(p: &Paths) -> &'static str {
@@ -984,6 +998,14 @@ mod tests {
 #[cfg(test)]
 mod pid_tests {
     use super::*;
+
+    #[test]
+    fn an_app_sees_the_sleep_mode_and_no_starting_vm() {
+        assert_eq!(shown_state("running"), "running");
+        assert_eq!(shown_state("standby"), "standby");
+        assert_eq!(shown_state("starting"), "stopped");
+        assert_eq!(shown_state("stopped"), "stopped");
+    }
 
     #[test]
     fn a_pid_file_names_one_process() {

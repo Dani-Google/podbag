@@ -528,7 +528,7 @@
   "vm.memory": ["Memory", "메모리", "メモリ", "内存", "Memory", "Memoria", "Bộ nhớ", "Память"],
   "vm.state.notSetUp": ["Not set up", "설정 안 됨", "未設定", "未设置", "Hindi pa naka-set up", "Sin configurar", "Chưa cài đặt", "Не настроена"],
   "vm.state.running": ["Running", "실행 중", "実行中", "运行中", "Tumatakbo", "En marcha", "Đang chạy", "Работает"],
-  "vm.state.standby": ["Standby", "대기", "待機中", "待机", "Standby", "En espera", "Chờ", "Ожидание"],
+  "vm.state.standby": ["Sleep mode", "수면 모드", "スリープモード", "睡眠模式", "Sleep mode", "Modo de reposo", "Chế độ ngủ", "Спящий режим"],
   "vm.state.starting": ["Starting", "시작 중", "起動中", "启动中", "Nagsisimula", "Iniciando", "Đang khởi động", "Запускается"],
   "vm.state.stopped": ["Stopped", "중지됨", "停止", "已停止", "Nakahinto", "Detenida", "Đã dừng", "Остановлена"],
   "vm.state.unknown": ["Unknown", "알 수 없음", "不明", "未知", "Hindi alam", "Desconocido", "Không rõ", "Неизвестно"],

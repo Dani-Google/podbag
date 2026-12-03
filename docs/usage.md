@@ -1486,7 +1486,7 @@ podbag lab remove container-network
   seconds.
 - It fits a terminal of 80×24.
 - The top line shows the engine. On macOS, with podbag, it also shows the VM's state
-  (running, standby, starting or stopped). It reads the state from files, so it never
+  (running, sleep mode, starting or stopped). It reads the state from files, so it never
   wakes the VM.
 - The top line also shows where the `docker` command goes, for example
   `docker → Docker Desktop`. It is hidden when the docker CLI is not installed.
@@ -1863,6 +1863,8 @@ in each Desktop session.
 - Virtual machine (podbag on macOS): the state, the settings in use, uptime and disk use.
   Start, Stop and Restart. CPUs, memory and the idle power-off time (0 = never). Apply
   saves them with `podbag vm set`.
+  - The state is **Sleep mode** after the VM powered off when idle. The sidebar, the
+    tray menu and the page of a view that needs the engine say so too.
   - When the VM runs, Apply asks: Restart now (it says how many containers stop) or At
     the next start.
   - When an environment variable (`PODBAG_VM_CPUS`, …) sets a value, the app says so.
@@ -2419,6 +2421,9 @@ spec:
 - The VM powers off 60 seconds after the last container. `podbag vm set --idle` changes
   this.
 - With no container, only a small standby process runs (under 2 MiB).
+- This is the VM's sleep mode. The VM is powered off, not suspended: it keeps no memory,
+  and the next container command starts it again. Podbag Desktop and the terminal
+  dashboard show **Sleep mode**.
 - With the VM running, `podbag run --rm --network none alpine true` takes about 8 ms, and
   the same `docker run` about 15 ms.
 
@@ -2556,10 +2561,10 @@ podbag vm set --memory 4096M --restart     # apply now
   a terminal they need `--yes`.
 - `PODBAG_VM_CPUS`, `PODBAG_VM_MEMORY` (MiB) and `PODBAG_VM_IDLE` (seconds) still win over
   the saved values. `vm set` says so when one is set.
-- `podbag vm status --json` is for apps. It has the state (`running`, `standby`,
-  `starting`, `stopped`), the settings in use and those of the next start, this Mac's
-  limits, the uptime, the disk use and, while the VM runs, the running containers and the
-  VM's CPU and memory use. It reads files only, so it wakes no VM.
+- `podbag vm status --json` is for apps. It has the state (`running`, `standby` for the
+  sleep mode, `starting`, `stopped`), the settings in use and those of the next start,
+  this Mac's limits, the uptime, the disk use and, while the VM runs, the running
+  containers and the VM's CPU and memory use. It reads files only, so it wakes no VM.
 - The disk use is what the sparse disk takes on the Mac (`allocatedBytes`), and its size
   (64 GiB).
 - `podbag vm resources [CPUS MEMORY_MIB]` reads or updates the same CPU and memory

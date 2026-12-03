@@ -446,8 +446,14 @@ pub fn offline(d: &mut Desktop, ui: &mut Ui, r: Rect) {
     crate::images::draw_logo(ui, Rect::new(cx - 36., y - 4., 72., 72.));
     y += 80.;
     if vm_off {
-        y += centered(ui, cx, y, max_w, &d.t("offline.vmTitle"), h2, t.ink) + 8.;
-        y += centered(ui, cx, y, max_w, &d.t("offline.vmText"), body, t.ink2) + 14.;
+        // Asleep (`standby`): the VM powered off when idle, and the next command starts it.
+        let (title, text) = if e.vm.as_deref() == Some("standby") {
+            ("offline.vmSleepTitle", "offline.vmSleepText")
+        } else {
+            ("offline.vmTitle", "offline.vmText")
+        };
+        y += centered(ui, cx, y, max_w, &d.t(title), h2, t.ink) + 8.;
+        y += centered(ui, cx, y, max_w, &d.t(text), body, t.ink2) + 14.;
         let label = d.t("action.startVm");
         if center_button(
             ui,

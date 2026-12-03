@@ -287,6 +287,13 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         1200.,
     ),
     ("narrow", &["nav containers"], 700.),
+    // The VM in its sleep mode (`views-vm-sleeping-…`): the page and Settings.
+    ("vm-sleeping", &["nav containers"], 1200.),
+    (
+        "vm-sleeping-settings",
+        &["nav settings", "section vm"],
+        1200.,
+    ),
 ];
 
 const SHOTS: &[Shot] = &[
@@ -487,6 +494,8 @@ fn views(out: &Path, filter: &str, scale: f32) {
             // A `-offline` picture: the engine and podbag.dev do not answer.
             let scenario = if *shot == "settings-storage" {
                 Scenario::VmStopped
+            } else if shot.starts_with("vm-sleeping") {
+                Scenario::VmSleeping
             } else if shot.ends_with("-offline") {
                 Scenario::Offline
             } else {

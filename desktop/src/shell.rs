@@ -518,6 +518,7 @@ pub fn engine_state(d: &Desktop) -> (&'static str, String) {
     }
     match (e.vm.as_deref(), e.reachable) {
         (Some("running"), _) => ("ok", d.t("engine.vmRunning")),
+        (Some("standby"), false) => ("off", d.t("engine.vmSleeping")),
         (Some(_), false) => ("off", d.t("engine.vmStopped")),
         (_, true) => ("ok", d.t("engine.running")),
         _ => ("down", d.t("engine.down")),
@@ -618,7 +619,8 @@ fn paint_vm_card(d: &mut Desktop, ui: &mut Ui, r: Rect, collapsed: bool) {
     let t = ui.theme;
     let Some(vm) = d.vm.clone() else { return };
     let running = vm.state == "running";
-    let stoppable = running || vm.state == "standby" || vm.state == "starting";
+    // A sleeping VM (`standby`) is off: the card offers to start it.
+    let stoppable = running || vm.state == "starting";
     let state_text = d.t(&format!("vm.state.{}", vm_state_key(&vm.state)));
     let title = d.t("vm.title");
     if collapsed {
