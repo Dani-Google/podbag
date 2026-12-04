@@ -2827,7 +2827,11 @@ struct Counter {
     archive: PathBuf,
 }
 
-const COUNTER: &str = "rm /etc/motd; echo kept > /root/note; i=0; while :; do echo $i; echo $i > /tmp/count; i=$((i+1)); sleep 0.1; done";
+// A checkpoint can freeze the shell at any instruction. Publish each whole count
+// before logging it so the archive and a live reader always see a number.
+const COUNTER: &str = "rm /etc/motd; echo kept > /root/note; i=0; while :; do \
+    echo $i > /tmp/count.next && mv /tmp/count.next /tmp/count || exit 1; \
+    echo $i; i=$((i+1)); sleep 0.1; done";
 
 fn counter_config(
     image: &str,
