@@ -1718,6 +1718,13 @@ fn mounted(id: &str) -> bool {
         .any(|l| l.contains(id))
 }
 
+fn parent_cmdline(pid: &str) -> Option<String> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let (_, fields) = stat.rsplit_once(") ")?;
+    let ppid = fields.split_whitespace().nth(1)?;
+    std::fs::read_to_string(format!("/proc/{ppid}/cmdline")).ok()
+}
+
 /// Wait up to 10 s for `what`.
 fn wait_for(what: &dyn Fn() -> bool) -> bool {
     for _ in 0..100 {
@@ -1781,10 +1788,7 @@ fn crictl_runs_containers_with_an_oci_runtime() {
     assert_eq!(info["info"]["config"]["oci"]["handler"], "runc", "{info}");
     let pid = info["info"]["pid"].as_u64().unwrap();
     assert!(pid > 0);
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
-    let after_name = &stat[stat.rfind(')').unwrap() + 2..];
-    let ppid = after_name.split(' ').nth(1).unwrap();
-    let parent = std::fs::read_to_string(format!("/proc/{ppid}/cmdline")).unwrap();
+    let parent = parent_cmdline(&pid.to_string()).expect("the container has a parent");
     assert!(parent.contains("__keeper"), "{parent:?}");
 
     // 3. The runtime knows it.
@@ -1834,32 +1838,20 @@ fn crictl_runs_containers_with_an_oci_runtime() {
         let first = first.clone();
         std::thread::spawn(move || crictl(&socket, &["exec", "-s", &first, "sleep", "5"]))
     };
-    let mut sleeper = String::new();
-    for _ in 0..50 {
+    // runc starts the process before the exec helper adopts it.
+    let helper = format!("\0__exec\0{first}\0");
+    let adopted = wait_for(&|| {
         let found = Command::new("pgrep")
             .args(["-xf", "sleep 5"])
             .output()
             .unwrap();
-        sleeper = stdout(&found);
-        if !sleeper.is_empty() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    let sleeper = sleeper
-        .lines()
-        .next()
-        .expect("the exec's sleep 5 runs")
-        .to_string();
-    let stat = std::fs::read_to_string(format!("/proc/{sleeper}/stat")).unwrap();
-    let ppid = stat[stat.rfind(')').unwrap() + 2..]
-        .split(' ')
-        .nth(1)
-        .unwrap()
-        .to_string();
-    let parent = std::fs::read_to_string(format!("/proc/{ppid}/cmdline")).unwrap();
-    assert!(parent.contains("__exec"), "{parent:?}");
+        stdout(&found)
+            .lines()
+            .filter_map(parent_cmdline)
+            .any(|parent| parent.contains(&helper))
+    });
     ok(&slow.join().unwrap());
+    assert!(adopted, "the exec helper of {first} did not adopt sleep 5");
 
     // Resources: an update through the runtime; statistics from its cgroup.
     ok(&cri(&["update", "--memory", "67108864", &first]));
