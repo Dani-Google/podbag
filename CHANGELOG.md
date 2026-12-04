@@ -15,6 +15,8 @@
 
 - Create, inspect, reset and delete a local Kind cluster from Desktop, the CLI or the
   terminal dashboard. The Kubernetes page lists clusters and their state.
+- Local Kind clusters using containerd in the macOS VM give the scheduler and
+  controller manager more time to renew their leases when the VM is busy.
 - CRI exec and attach support WebSocket clients. After a node reboots, pods that were
   lost are reported as not ready.
 - Use `kubectl attach -it`, `kubectl run -it` and `crictl attach -it` with containers

@@ -612,6 +612,19 @@ fn node_config(nodes: u8, provider: Provider, runtime: Runtime, files: &str) -> 
             "  apiVersion: kubeadm.k8s.io/v1beta4\n  kind: InitConfiguration\n  timeouts:\n    controlPlaneComponentHealthCheck: {health}\n    kubernetesAPICall: {api}\n"
         ));
     }
+    // In a busy Mac VM, a slow API call can cost the controller and scheduler
+    // their leases while the worker is joining. Keep both running through that stall.
+    if provider == Provider::PodbagVm && runtime == Runtime::Containerd {
+        let election = concat!(
+            "    extraArgs:\n",
+            "      leader-elect-lease-duration: 60s\n",
+            "      leader-elect-renew-deadline: 40s\n",
+            "      leader-elect-retry-period: 5s\n",
+        );
+        patches.push(format!(
+            "  kind: ClusterConfiguration\n  controllerManager:\n{election}  scheduler:\n{election}"
+        ));
+    }
     if !patches.is_empty() {
         config.push_str("kubeadmConfigPatches:\n");
         for patch in patches {
@@ -965,7 +978,7 @@ mod tests {
     const KMSG: &str = "  extraMounts:\n  - hostPath: /dev/kmsg\n    containerPath: /dev/kmsg\n    readOnly: true\n";
 
     #[test]
-    fn containerd_configuration_is_unchanged() {
+    fn containerd_configuration_matches_the_provider() {
         let c = Runtime::Containerd;
         assert_eq!(
             node_config(1, Provider::Docker, c, "/x"),
@@ -977,11 +990,20 @@ mod tests {
                 "{HEADER}- role: control-plane\n{KMSG}- role: worker\n{KMSG}kubeadmConfigPatches:\n- |\n  kind: KubeletConfiguration\n  protectKernelDefaults: true\n"
             )
         );
+        let vm = node_config(2, Provider::PodbagVm, c, "/x");
+        let (bootstrap, cluster) = vm
+            .split_once("- |\n  kind: ClusterConfiguration\n")
+            .unwrap();
         assert_eq!(
-            node_config(2, Provider::PodbagVm, c, "/x"),
+            bootstrap,
             format!(
                 "{HEADER}- role: control-plane\n{KMSG}- role: worker\n{KMSG}kubeadmConfigPatches:\n- |\n  apiVersion: kubeadm.k8s.io/v1beta4\n  kind: InitConfiguration\n  timeouts:\n    controlPlaneComponentHealthCheck: 8m0s\n    kubernetesAPICall: 4m0s\n"
             )
+        );
+        let args = "    extraArgs:\n      leader-elect-lease-duration: 60s\n      leader-elect-renew-deadline: 40s\n      leader-elect-retry-period: 5s\n";
+        assert_eq!(
+            cluster,
+            format!("  controllerManager:\n{args}  scheduler:\n{args}")
         );
     }
 
@@ -1867,6 +1889,25 @@ mod tests {
                     return Err(format!("Kind skipped kubeadm setting `{setting}`"));
                 }
                 println!("Kind applied {setting}");
+            }
+            if runtime == Runtime::Containerd {
+                for component in ["kube-controller-manager", "kube-scheduler"] {
+                    let manifest = format!("/etc/kubernetes/manifests/{component}.yaml");
+                    let text = run(docker_command("docker", &socket.socket)?
+                        .args(["exec", &node, "cat", &manifest]))?;
+                    for flag in [
+                        "--leader-elect-lease-duration=60s",
+                        "--leader-elect-renew-deadline=40s",
+                        "--leader-elect-retry-period=5s",
+                    ] {
+                        if !text
+                            .lines()
+                            .any(|line| line.trim().strip_prefix("- ") == Some(flag))
+                        {
+                            return Err(format!("{component} is missing {flag}"));
+                        }
+                    }
+                }
             }
             verify(&created.context)?;
             println!("Desktop created the two-node cluster in its own VM.");
