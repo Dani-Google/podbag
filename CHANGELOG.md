@@ -1,9 +1,22 @@
 # Changelog
 
-## Unreleased
+## v0.5.0 (2026-12-04)
+
+### CLI and Swarm
+
+- On Linux and macOS, use `podbag compose` to run Docker Compose against the Podbag
+  socket. Install the Docker CLI and its Compose plugin first.
+- Use `podbag swarm` to create or join a mixed Podbag and Docker Swarm on Linux.
+  Manage nodes and services from the CLI. Tasks move to other workers when a worker is lost.
+- Use `podbag sandbox` to run a coding task in a container with its own copy of the workspace.
+- Inspect the engine with `podbag info` and generate shell completions with `podbag completions`.
 
 ### Kubernetes
 
+- Create, inspect, reset and delete a local Kind cluster from Desktop, the CLI or the
+  terminal dashboard. The Kubernetes page lists clusters and their state.
+- CRI exec and attach support WebSocket clients. After a node reboots, pods that were
+  lost are reported as not ready.
 - Use `kubectl attach -it`, `kubectl run -it` and `crictl attach -it` with containers
   that have a terminal (`tty: true`). Input and size changes reach the terminal, and its
   output comes as it is written. Leaving the session keeps the container running.
@@ -45,6 +58,12 @@
 
 ### Runtime
 
+- Set device access rules for containers with `--device-cgroup-rule`.
+- Podbag accepts device metadata from NVIDIA-generated CDI files.
+- `podbag cp` rejects writes to containers with a read-only root filesystem.
+- Pull an image by digest even when its platform differs from the host.
+- `podbag load` and `podbag pull` read images whose layers are uncompressed Docker
+  layers, such as the images that containerd exports from a Kind node.
 - Root containers on the host's network or on a pod's network mount a `/sys` of their
   own, as runc does, instead of the host's `/sys` with all its mounts. This applies to
   the Docker API too.
@@ -53,13 +72,30 @@
   Docker Desktop watches the events. That app stays connected while the VM sleeps, and
   does not start it again. A request on that connection starts the VM and gets its answer.
 
-### Desktop
+### Desktop and terminal dashboard
 
+- Desktop groups image names and tags by image ID. Inspect a file to see its source
+  layer, or select a layer to see which files changed.
+- In the terminal dashboard, run containers from images, browse tags and layers,
+  and open models, extensions and builders. Dashboard buttons support mouse input.
+- Desktop and the terminal dashboard now support Russian. On Wayland, closing the
+  Desktop window returns it to the tray.
 - On macOS, a VM that powered off when idle shows **Sleep mode** instead of **Standby**,
   in Podbag Desktop and in the terminal dashboard, in all eight languages. The tray menu
   and the sidebar no longer call it stopped. Settings and the page of a view that needs
   the engine say that the next container command starts the VM again, and the sidebar
   and Settings offer **Start VM** for it.
+
+### Platform fixes
+
+- On macOS, VM resource defaults scale to the host. The VM selects a network that
+  avoids conflicts with networks already in use on the Mac.
+- On macOS, Service addresses and cluster DNS work in a local Kubernetes cluster in the
+  Podbag VM. The VM's kernel now has what kube-proxy needs to write its rules.
+- On macOS, the VM's console log shows what the kernel recorded when a signal ended the
+  VM's agent: the fault's address, instruction and file.
+- On Windows, Podbag mounts Windows drives in WSL. Training accepts the Docker
+  commands shown in lessons on WSL distributions without a shell.
 
 ## v0.4.1 (2026-11-30)
 
@@ -81,17 +117,11 @@
   that a writable runtime directory has incorrect permissions.
 - Training practice pages show the name of each step's action button.
 - Migration resolves short names for local Podman images and containers that use them.
-- On macOS, the VM's console log shows what the kernel recorded when a signal ended the
-  VM's agent: the fault's address, instruction and file.
 - Desktop Settings scrolls to the selected search result.
-- On macOS, Service addresses and cluster DNS work in a local Kubernetes cluster in the
-  Podbag VM. The VM's kernel now has what kube-proxy needs to write its rules.
 - On macOS, registry login can use the account's Keychain from an isolated configuration.
   Custom registry accounts are matched by host.
 - On macOS, the Edit menu and its shortcuts cut, copy, paste and select all in Desktop
   text fields.
-- `podbag load` and `podbag pull` read images whose layers are uncompressed Docker
-  layers, such as the images that containerd exports from a Kind node.
 
 ## v0.4.0 (2026-11-28)
 
