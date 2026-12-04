@@ -1755,7 +1755,7 @@ fn a_long_pull_keeps_the_vm() {
     let (subnet, _) = status["network"].as_str().unwrap().split_once('/').unwrap();
     // macOS assigns the first host address of the VM subnet to the Mac.
     let gateway = Ipv4Addr::from(u32::from(subnet.parse::<Ipv4Addr>().unwrap()) + 1);
-    let registry = FakeRegistry::for_vm(gateway);
+    let (registry, address) = FakeRegistry::for_vm(gateway);
     let delay = Duration::from_secs(6);
     for tag in ["cli", "api"] {
         let image = TestImage {
@@ -1766,7 +1766,7 @@ fn a_long_pull_keeps_the_vm() {
         registry.delay_blob(&FakeRegistry::layer_digests(&image)[0], delay);
     }
     let proxy = serde_json::json!({
-        "mode": "manual", "url": format!("http://{}", registry.address()), "bypass": ""
+        "mode": "manual", "url": format!("http://{address}"), "bypass": ""
     });
     let saved = mac.input(
         &["system", "registry-proxy", "--set"],

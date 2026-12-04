@@ -89,11 +89,15 @@ pub struct FakeRegistry {
     /// "127.0.0.1:<port>"
     pub host: String,
     state: Arc<Mutex<State>>,
+    _vm_listener: Option<VmListener>,
+}
+
+struct VmListener {
     address: SocketAddr,
     stopped: Arc<AtomicBool>,
 }
 
-impl Drop for FakeRegistry {
+impl Drop for VmListener {
     fn drop(&mut self) {
         self.stopped.store(true, Ordering::Release);
         // Wake the accept loop so it releases the listening port.
@@ -111,20 +115,16 @@ impl FakeRegistry {
     }
 
     pub fn start_with(auth: Auth) -> FakeRegistry {
-        Self::listen(Ipv4Addr::LOCALHOST, auth, false)
+        Self::listen(Ipv4Addr::LOCALHOST, auth, false).0
     }
 
     /// The guest uses this listener as an HTTP CONNECT proxy for one loopback
     /// registry. It serves the requests itself and never forwards connections.
-    pub fn for_vm(gateway: Ipv4Addr) -> Self {
+    pub fn for_vm(gateway: Ipv4Addr) -> (Self, SocketAddr) {
         Self::listen(gateway, Auth::Open, true)
     }
 
-    pub fn address(&self) -> SocketAddr {
-        self.address
-    }
-
-    fn listen(ip: Ipv4Addr, auth: Auth, proxy: bool) -> Self {
+    fn listen(ip: Ipv4Addr, auth: Auth, proxy: bool) -> (Self, SocketAddr) {
         let listener = TcpListener::bind((ip, 0)).unwrap();
         let address = listener.local_addr().unwrap();
         let host = format!("127.0.0.1:{}", address.port());
@@ -163,12 +163,12 @@ impl FakeRegistry {
                 });
             }
         });
-        Self {
+        let registry = Self {
             host,
             state,
-            address,
-            stopped,
-        }
+            _vm_listener: proxy.then(|| VmListener { address, stopped }),
+        };
+        (registry, address)
     }
 
     pub fn delay_blob(&self, digest: &str, duration: Duration) {
