@@ -371,7 +371,9 @@ def local_settings(root, setting, wait, enter, keys):
     wait("a actions")
 
     setting("Synchronized shares")
+    wait("work · /Users/work")
     enter("work")
+    wait("Sync now")
     enter("Sync now")
     wait("Add synchronized share")
     assert (root / "synced").is_file()
