@@ -36,7 +36,7 @@ rm -f /tmp/k3s
 
 uname -r
 crictl --version
-critest --version 2>&1 | head -1
-k3s --version | head -1
-runc --version | head -1
-criu --version 2>/dev/null | head -1 || true
+critest --version
+k3s --version
+runc --version
+criu --version 2>/dev/null || true
