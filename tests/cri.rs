@@ -2889,6 +2889,24 @@ fn checkpointed_counter(setup: &Setup, pod: &str, extra: serde_json::Value) -> C
     }
 }
 
+/// The refusal tests only need a valid archive. A single sleeping process has no
+/// short-lived children for CRIU to catch while it freezes the container.
+fn checkpointed_sleeper(setup: &Setup) -> PathBuf {
+    let (pod, pod_json) = run_pod(setup, "source");
+    let data = setup.dir.join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    let config = serde_json::json!({
+        "metadata": {"name": "source"},
+        "image": {"image": setup.image},
+        "command": ["sleep", "300"],
+        "log_path": "source/0.log",
+        "mounts": [{"container_path": "/data", "host_path": data}]
+    });
+    let ctr = ok(&create(setup, &pod, &pod_json, config));
+    ok(&crictl(&setup.serve.socket, &["start", &ctr]));
+    checkpoint(setup, &ctr, "source")
+}
+
 /// The configuration of a counter restored from `archive`, with these mounts.
 fn restored_counter(archive: &Path, mounts: serde_json::Value) -> serde_json::Value {
     serde_json::json!({
@@ -3478,7 +3496,7 @@ fn crictl_refuses_checkpoints_with_an_oci_runtime() {
         return;
     };
     let socket = setup.serve.socket.clone();
-    let c = checkpointed_counter(&setup, "t", serde_json::json!({}));
+    let source_archive = checkpointed_sleeper(&setup);
     let (pod, pod_json) = pod_on(&setup, "runc", "oci-1", |c| {
         c["metadata"]["name"] = "oci".into();
     });
@@ -3511,7 +3529,7 @@ fn crictl_refuses_checkpoints_with_an_oci_runtime() {
         &pod,
         &pod_json,
         restored_counter(
-            &c.archive,
+            &source_archive,
             serde_json::json!([{"container_path": "/data", "host_path": setup.dir.join("data")}]),
         ),
     );
@@ -3531,7 +3549,7 @@ fn crictl_refuses_checkpoints_in_user_namespace_pods() {
     }
     let setup = start_userns(Sandbox::new(), &[]);
     let socket = setup.serve.socket.clone();
-    let c = checkpointed_counter(&setup, "t", serde_json::json!({}));
+    let source_archive = checkpointed_sleeper(&setup);
     std::fs::create_dir_all(setup.dir.join("logs/sleeper")).unwrap();
     // A PID namespace per container, as a checkpoint needs.
     let (out, pod_json) = runp_userns(&setup, "", "u", 1);
@@ -3569,7 +3587,7 @@ fn crictl_refuses_checkpoints_in_user_namespace_pods() {
         &pod,
         &pod_json,
         restored_counter(
-            &c.archive,
+            &source_archive,
             serde_json::json!([{"container_path": "/data", "host_path": setup.dir.join("data"),
                                 "uid_mappings": userns_range(), "gid_mappings": userns_range()}]),
         ),
