@@ -157,7 +157,7 @@ podbag engine list container                 # dashboard operations, as JSON
 podbag kube list pod --context dev           # Kubernetes resources, with kubectl
 podbag tutorial status                       # the volume and HTTP tutorial
 podbag system docker use                     # point the docker command at podbag
-podbag upgrade                               # install the latest release
+podbag upgrade                               # update the CLI and installed Desktop
 ```
 
 ## Coding task sandboxes
@@ -1913,7 +1913,7 @@ in each Desktop session.
   window opens, at most once a day. While the window is closed, it asks nothing.
   - Update podbag first updates a separate terminal podbag (for example from
     `install.sh`) with `podbag upgrade --yes --version <latest>`. When its folder needs
-    administrator rights, the app shows the command (`sudo <path> upgrade`) with Copy,
+    administrator rights, the app shows the CLI upgrade command with Copy,
     Open terminal and Update the app now.
   - Then an app from a release package installs its new package and starts again. The
     package carries the app's own podbag, so both change together.
@@ -2892,12 +2892,14 @@ podbag upgrade --version 0.1.0  # install this release; the only way to go back
 ```
 
 - `--yes` skips the question. Without a terminal, `upgrade` needs it.
-- `--check --json` prints `{"current", "latest", "newer"}`, for apps.
+- `--check --json` reports the CLI's `current` version, the release's `latest` version and
+  whether either component has a `newer` release. When Desktop is installed, `desktop`
+  gives its current version.
 
 ### How it works
 
 - It reads the latest release from GitHub's API, over HTTPS only.
-- It downloads this system's file and the release's `SHA256SUMS` next to podbag.
+- For a standalone CLI, it downloads this system's file and the release's `SHA256SUMS` next to podbag.
 - The file must match its SHA-256 sum. Nothing downloaded runs before that.
 - Then the new file must print the expected version (`podbag --version`). On macOS, it
   must also have a valid signature with the virtualization entitlement.
@@ -2910,12 +2912,25 @@ podbag upgrade --version 0.1.0  # install this release; the only way to go back
 - `install.sh` puts podbag in `/usr/local/bin`. Writing there needs root, so run
   `sudo podbag upgrade`. podbag says so, with the exact command (exit code 77).
 - On Windows, use an administrator terminal when podbag is in a protected folder.
-- The podbag inside a Podbag Desktop package (`podbag.app`, `/usr/lib/podbag-desktop`,
-  `Podbag Desktop` in Program Files) is not upgraded on its own: update the app in
-  Settings > Updates. `--check` still works.
-- The `podbag` command that Podbag Desktop installs runs the app's podbag: a link on
-  macOS and Linux, the app's folder in `Path` on Windows. So `podbag upgrade` there also
-  points to the app.
+- On Android ARM64, `podbag upgrade` updates the CLI using the Android release binary.
+- `podbag upgrade` also updates an installed Podbag Desktop release package. A separate
+  CLI and Desktop are checked independently. If one already has the target version, only
+  the other is downloaded. A CLI-only installation stays CLI-only.
+- When the terminal command comes from Desktop, updating the package also replaces its
+  bundled CLI. This works through the symlink installed on macOS and Linux.
+- Desktop packages are checked against the same release's `SHA256SUMS`. On Linux the
+  command runs the package manager with `sudo` when needed.
+- On macOS the CLI finds Podbag in Applications, including a renamed app. For a custom
+  installation, set `PODBAG_APP_DIR` to the directory containing the bundle, as with
+  `install.sh`. The CLI verifies the download and replaces the app in its existing location.
+- On Windows the CLI finds the installed MSI even in a custom folder. Windows on Arm
+  receives the ARM64 release, including when upgrading from an emulated x64 CLI.
+  A bundled Windows CLI starts
+  the installer after the command exits. Windows Installer supports in-place upgrades
+  to newer versions.
+- If a separate CLI updated successfully and the Desktop installation failed, rerun
+  `podbag upgrade` to retry the remaining update. Reopen a running Desktop to use the
+  updated app.
 
 ### After the update
 

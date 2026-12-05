@@ -1,4 +1,4 @@
-//! `podbag upgrade`: replace this program with a release from GitHub.
+//! Upgrade the CLI and an installed Podbag Desktop package from a GitHub release.
 //!
 //! The release is read from GitHub's API over HTTPS. This platform's file and the
 //! release's `SHA256SUMS` are downloaded next to the program; the file must match its
@@ -8,6 +8,12 @@
 //!
 //! `PODBAG_RELEASES_URL` (tests only) sets another API address; with it, plain HTTP to
 //! 127.0.0.1 is allowed, and `PODBAG_UPGRADE_FROM` pretends another current version.
+
+pub mod desktop;
+
+/// The dashboards update Desktop separately and use this when invoking a terminal CLI.
+/// Older CLI releases also accept the same command line.
+pub const CLI_ONLY_ENV: &str = "PODBAG_UPGRADE_CLI_ONLY";
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -135,10 +141,10 @@ pub fn current() -> Version {
         })
 }
 
-/// The release file for an operating system and CPU (Rust's names: `linux`, `macos`,
-/// `windows`; `x86_64`, `aarch64`).
+/// The CLI release file for an operating system and CPU, using Rust's target names.
 pub fn asset_name(os: &str, arch: &str) -> Option<String> {
     match (os, arch) {
+        ("android", "aarch64") => Some("podbag-aarch64-android".into()),
         ("linux", "x86_64" | "aarch64") => Some(format!("podbag-{arch}-linux")),
         ("macos", "x86_64" | "aarch64") => Some(format!("podbag-{arch}-macos")),
         ("windows", "x86_64" | "aarch64") => Some(format!("podbag-{arch}-windows.exe")),
@@ -146,11 +152,26 @@ pub fn asset_name(os: &str, arch: &str) -> Option<String> {
     }
 }
 
-/// This machine's CPU (Rust's names). On a Mac, its own: an Intel build that Rosetta runs
-/// on Apple silicon cannot start the VM, so updates bring the arm64 build.
+/// The host CPU, including when an x86_64 CLI is running under emulation on Arm.
 pub fn this_cpu() -> &'static str {
     #[cfg(target_os = "macos")]
     return crate::macos::cpu::mac();
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{
+            IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, IsWow64Process2};
+        let (mut process, mut native) = (0, 0);
+        // SAFETY: the pseudo-handle is valid and both outputs are writable machine codes.
+        if unsafe { IsWow64Process2(GetCurrentProcess(), &mut process, &mut native) } != 0 {
+            match native {
+                IMAGE_FILE_MACHINE_ARM64 => return "aarch64",
+                IMAGE_FILE_MACHINE_AMD64 => return "x86_64",
+                _ => {}
+            }
+        }
+    }
     #[cfg(not(target_os = "macos"))]
     std::env::consts::ARCH
 }
@@ -283,7 +304,10 @@ pub fn parse_release(text: &str) -> Result<Release, String> {
 pub struct Checked {
     pub current: String,
     pub latest: String,
-    /// The latest release is newer than this program.
+    /// Installed Desktop version when it was included in the check.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<String>,
+    /// The release is newer than at least one checked component.
     pub newer: bool,
 }
 
@@ -296,6 +320,7 @@ pub fn check() -> Result<Checked, String> {
         current: now.to_string(),
         latest: release.version.to_string(),
         newer: release.version > now,
+        desktop: None,
     })
 }
 
@@ -426,10 +451,16 @@ pub fn package_of(file: &Path) -> Option<Package> {
             return Some(Package::MacApp(app.to_path_buf()));
         }
     }
-    let windows_dir = dir
-        .file_name()
-        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("Podbag Desktop"));
-    (cfg!(windows) && windows_dir).then_some(Package::Windows)
+    #[cfg(windows)]
+    if desktop::windows::install_dir().is_some_and(|installed| {
+        installed == dir
+            || installed
+                .canonicalize()
+                .is_ok_and(|real| Some(real) == dir.canonicalize().ok())
+    }) {
+        return Some(Package::Windows);
+    }
+    None
 }
 
 /// Download the release's file `name` to `out` (a new file) and check it against the
@@ -506,7 +537,11 @@ pub enum StageError {
 fn stage(exe: &Path) -> Result<Staged, StageError> {
     let dir = exe.parent().unwrap_or(Path::new("."));
     let name = exe.file_name().unwrap_or_default().to_string_lossy();
-    let path = dir.join(format!(".{name}.upgrade-{}", std::process::id()));
+    let path = dir.join(format!(
+        ".{name}.upgrade-{}{}",
+        std::process::id(),
+        std::env::consts::EXE_SUFFIX
+    ));
     let _ = std::fs::remove_file(&path);
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -700,38 +735,102 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
         Some(v) => Some(Version::parse(v).ok_or_else(|| format!("{v:?} is not a version"))?),
         None => None,
     };
-    let now = current();
     let release = fetch_release(wanted.as_ref())?;
-    if wanted.is_none() {
-        save_check(&release.version);
+    let to = &release.version;
+    if wanted.as_ref().is_some_and(|v| v != to) {
+        return Err(format!("the requested release returned a different version (v{to})").into());
     }
-    let to = release.version.clone();
+    if wanted.is_none() {
+        save_check(to);
+    }
+    let exe = program_file()?;
+    let bundled = package_of(&exe).is_some();
+    let cli_only = std::env::var(CLI_ONLY_ENV).is_ok_and(|s| s == "1");
+    let desktop = if cli_only {
+        None
+    } else {
+        desktop::installed(&exe)?
+    };
+    let now = current();
     if opts.check {
         let checked = Checked {
             current: now.to_string(),
             latest: to.to_string(),
-            newer: to > now,
+            desktop: desktop.as_ref().map(|(_, v)| v.to_string()),
+            newer: to > &now || desktop.as_ref().is_some_and(|(_, v)| to > v),
         };
         if opts.json {
             println!("{}", serde_json::to_string(&checked).unwrap_or_default());
-        } else if checked.newer {
-            println!("podbag {to} is available (this is {now}). Run `podbag upgrade`.");
-        } else if wanted.is_some() {
-            println!("podbag {to} is a release (this is {now}).");
         } else {
-            println!("podbag {now} is up to date.");
+            if to > &now {
+                println!("podbag {to} is available (this is {now}). Run `podbag upgrade`.");
+            } else if wanted.is_some() {
+                println!("podbag {to} is a release (this is {now}).");
+            } else {
+                println!("podbag {now} is up to date.");
+            }
+            if let Some((_, version)) = &desktop {
+                if to > version {
+                    println!("Podbag Desktop {to} is available (installed: {version}).");
+                } else {
+                    println!("Podbag Desktop {version} is installed.");
+                }
+            }
         }
         return Ok(0);
     }
-    if to == now {
-        println!("podbag {now} is up to date.");
+    let needs_update = |v: &Version| to > v || (wanted.is_some() && to != v);
+    if bundled && needs_update(&now) && desktop.is_none() {
+        return Err(format!("this podbag ({}) comes with Podbag Desktop, but its package installer could not be found", exe.display()).into());
+    }
+    let update_cli = !bundled && needs_update(&now);
+    let update_desktop = desktop.filter(|(_, v)| needs_update(v));
+    if !update_cli && update_desktop.is_none() {
+        println!("podbag {now} is up to date (release {to}).");
         return Ok(0);
     }
-    // Going down only when asked for by version.
-    if to < now && wanted.is_none() {
-        println!("podbag {now} is up to date (the latest release is {to}).");
-        return Ok(0);
+    if !opts.yes {
+        let mut changes = Vec::new();
+        if update_cli {
+            changes.push(format!("podbag {now} to {to} ({})", exe.display()));
+        }
+        if let Some((_, version)) = &update_desktop {
+            changes.push(format!("Podbag Desktop {version} to {to}"));
+        }
+        let question = format!("Update {}?", changes.join(" and "));
+        if !interactive() {
+            return Err(format!("{question} Add --yes to do it without a question.").into());
+        }
+        if !ask(&question) {
+            println!("Nothing was changed.");
+            return Ok(1);
+        }
     }
+    if update_cli {
+        upgrade_cli(&exe, &release, &now)?;
+    }
+    if let Some((installer, version)) = update_desktop {
+        let asset = desktop::package_asset(&installer, this_cpu(), &release).ok_or_else(|| {
+            format!("release v{to} has no Podbag Desktop package for this system")
+        })?;
+        eprintln!("Updating Podbag Desktop {version} to {to} ({asset})");
+        desktop::install_from_cli(&installer, &release, &asset, &version, bundled)?;
+        if cfg!(windows) && bundled {
+            println!("Windows Installer will update Podbag Desktop after this command exits.");
+        } else {
+            println!(
+                "Upgraded Podbag Desktop {version} to {to}. Reopen Desktop to use the new version."
+            );
+            if bundled {
+                after_swap();
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn upgrade_cli(exe: &Path, release: &Release, now: &Version) -> Result<(), Failure> {
+    let to = &release.version;
     let asset = this_asset().ok_or("there is no podbag release for this system")?;
     let asset_url = release
         .asset(&asset)
@@ -741,29 +840,14 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
         .asset("SHA256SUMS")
         .ok_or_else(|| format!("release v{to} has no SHA256SUMS: it cannot be checked"))?
         .to_string();
-    let exe = program_file()?;
-    if package_of(&exe).is_some() {
-        return Err(format!(
-            "this podbag ({}) comes with Podbag Desktop: update the app in Settings > \
-             Updates, and the app updates its podbag too",
-            exe.display()
-        )
-        .into());
-    }
-    if !opts.yes {
-        let what = if to < now { "Go back" } else { "Upgrade" };
-        let question = format!("{what} from podbag {now} to {to} ({})?", exe.display());
-        if !interactive() {
-            return Err(format!("{question} Add --yes to do it without a question.").into());
-        }
-        if !ask(&question) {
-            println!("Nothing was changed.");
-            return Ok(1);
-        }
-    }
-    let mut staged = match stage(&exe) {
+    let mut staged = match stage(exe) {
         Ok(s) => s,
-        Err(StageError::Denied(dir)) => return Err(Failure::Denied { dir, exe }),
+        Err(StageError::Denied(dir)) => {
+            return Err(Failure::Denied {
+                dir,
+                exe: exe.to_owned(),
+            });
+        }
         Err(StageError::Other(e)) => return Err(e.into()),
     };
     eprintln!("Downloading {asset} (v{to})");
@@ -797,8 +881,8 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
             .map_err(|e| format!("{}: {e}", staged.path.display()))?;
     }
     check_signature(&staged.path)?;
-    check_runs(&staged.path, &to)?;
-    let old = replace(&exe, &staged.path)?;
+    check_runs(&staged.path, to)?;
+    let old = replace(exe, &staged.path)?;
     staged.keep = true;
     println!(
         "Upgraded podbag {now} to {to} ({}). The old one is {}.",
@@ -806,7 +890,7 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
         old.display()
     );
     after_swap();
-    Ok(0)
+    Ok(())
 }
 
 /// What the new program needs after the swap.
@@ -903,6 +987,11 @@ mod tests {
 
     #[test]
     fn each_platform_has_its_file() {
+        assert_eq!(
+            asset_name("android", "aarch64").as_deref(),
+            Some("podbag-aarch64-android")
+        );
+        assert_eq!(asset_name("android", "x86_64"), None);
         assert_eq!(
             asset_name("linux", "x86_64").unwrap(),
             "podbag-x86_64-linux"
@@ -1044,12 +1133,11 @@ mod tests {
         ] {
             assert_eq!(p(none), None, "{none}");
         }
-        let windows = p(r"C:\Program Files\Podbag Desktop\podbag.exe");
-        if cfg!(windows) {
-            assert_eq!(windows, Some(Package::Windows));
-        } else {
-            assert_eq!(windows, None);
-        }
+        let dir = tempfile::tempdir().unwrap();
+        let unrelated = dir.path().join("Podbag Desktop/podbag.exe");
+        std::fs::create_dir(unrelated.parent().unwrap()).unwrap();
+        std::fs::write(&unrelated, []).unwrap();
+        assert_eq!(package_of(&unrelated), None);
     }
 
     #[test]

@@ -6,6 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Installer,
     [Parameter(Mandatory)][ValidateSet('x86_64', 'aarch64')][string]$Arch,
     [string]$Previous,
+    # Also drive the upgrade through a standalone or bundled copy of this CLI.
+    [string]$UpgradeCli,
     # The podbag-desktop.exe that went into the .msi, to compare with the installed one.
     [string]$App = 'target/release/podbag-desktop.exe',
     [string]$Screenshot = "target/podbag-desktop-$Arch.png"
@@ -50,21 +52,36 @@ function Stop-Installed {
         }
 }
 
-if ($Previous) {
-    Invoke-Msi i (Resolve-Path $Previous).Path previous
-    $old = @(Get-RelatedProducts)
-    if ($old.Count -ne 1) { throw "The previous .msi installed $($old.Count) products" }
-    if (!(Test-Path $gui)) { throw "The previous .msi did not install $gui" }
-    $oldVersion = Get-ProductInfo $old[0] VersionString
-    Write-Output "Installed the previous Podbag Desktop $oldVersion ($($old[0]))."
-}
-
-Invoke-Msi i $msi install
+$upgradeTest = Join-Path $PSScriptRoot 'test-upgrade.py'
 try {
+    if ($Previous) {
+        $previousMsi = (Resolve-Path $Previous).Path
+        $modes = if ($UpgradeCli) { 'both', 'bundled' } else { 'installer' }
+        foreach ($mode in $modes) {
+            Invoke-Msi i $previousMsi "previous-$mode"
+            $old = @(Get-RelatedProducts)
+            if ($old.Count -ne 1) { throw "The previous .msi installed $($old.Count) products" }
+            if (!(Test-Path $gui)) { throw "The previous .msi did not install $gui" }
+            $oldVersion = Get-ProductInfo $old[0] VersionString
+            if ($mode -eq 'installer') {
+                Invoke-Msi i $msi install
+            } else {
+                python $upgradeTest $UpgradeCli $msi $Arch $mode --installed-cli $engine --old-version $oldVersion
+                if ($LASTEXITCODE -ne 0) { throw "podbag upgrade failed ($mode)" }
+            }
+            if ($mode -eq 'both') { Invoke-Msi x $msi 'reset-for-bundled-test' }
+        }
+    } else {
+        if ($UpgradeCli) {
+            python $upgradeTest $UpgradeCli $msi $Arch cli-only
+            if ($LASTEXITCODE -ne 0) { throw 'Standalone podbag upgrade failed' }
+        }
+        Invoke-Msi i $msi install
+    }
     # One Podbag Desktop: the product of this .msi, in the folder of the earlier one.
     $products = @(Get-RelatedProducts)
     if ($products.Count -ne 1) {
-        Select-String -Path (Join-Path $env:TEMP "podbag-msi-$Arch-install.log") `
+        Select-String -Path (Join-Path $env:TEMP "podbag-msi-$Arch-*.log") `
             -Pattern 'FindRelatedProducts|RemoveExistingProducts|WIX_UPGRADE_DETECTED|WIX_DOWNGRADE_DETECTED' |
             ForEach-Object { Write-Output $_.Line }
         throw "Want one Podbag Desktop product, found $($products.Count): $products"
@@ -128,7 +145,7 @@ try {
     }
 } finally {
     Stop-Installed
-    Invoke-Msi x $msi uninstall
+    foreach ($product in @(Get-RelatedProducts)) { Invoke-Msi x $product uninstall }
 }
 foreach ($file in $engine, $gui, $kind, $kindLicense) {
     if (Test-Path $file) { throw "Uninstall left $file behind" }

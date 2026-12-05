@@ -49,8 +49,10 @@ jobs:
       - run: cargo fmt --check
       - name: Test the release scripts
         run: sh tests/release.sh
-      - name: Unit tests
-        run: cargo test --lib --bins --test wsl
+      - name: Unit and CLI upgrade tests
+        env:
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        run: cargo test --lib --bins --test wsl --test upgrade
       - uses: actions/setup-go@v6
         with:
           go-version-file: swarmkit/go.mod
@@ -429,7 +431,7 @@ jobs:
           if-no-files-found: error
       - name: Install and open Windows desktop
         shell: pwsh
-        run: ./desktop/windows/test-installed.ps1 -Installer target/msi/podbag-desktop-${{ matrix.arch }}-windows.msi -Arch ${{ matrix.arch }}
+        run: ./desktop/windows/test-installed.ps1 -Installer target/msi/podbag-desktop-${{ matrix.arch }}-windows.msi -Arch ${{ matrix.arch }} -UpgradeCli target/release/podbag.exe
       # 0.3.2 is the last Tauri-built installer: the new one must replace it in place.
       - name: Upgrade Windows desktop from 0.3.2
         shell: pwsh
@@ -440,6 +442,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot download the 0.3.2 installer' }
           ./desktop/windows/test-installed.ps1 -Installer target/msi/podbag-desktop-${{ matrix.arch }}-windows.msi -Arch ${{ matrix.arch }} `
             -Previous target/previous/podbag-desktop-${{ matrix.arch }}-windows.msi `
+            -UpgradeCli target/release/podbag.exe `
             -Screenshot target/podbag-desktop-${{ matrix.arch }}-upgrade.png
       - uses: actions/upload-artifact@v7
         if: always()

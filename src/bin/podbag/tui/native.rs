@@ -35,14 +35,8 @@ fn package_version(package: &Package, bundled_version: Option<&str>) -> Option<S
     // The app bundle can also be installed without its optional CLI.
     #[cfg(target_os = "macos")]
     if let app_update::Installer::MacApp(app) = &package.installer {
-        let version = Command::new("/usr/bin/plutil")
-            .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
-            .arg(app.join("Contents/Info.plist"))
-            .output()
-            .ok()
-            .filter(|out| out.status.success())
-            .and_then(|out| String::from_utf8(out.stdout).ok())
-            .and_then(|text| podbag::upgrade::Version::parse(&text));
+        let version =
+            app_update::mac_version(app).and_then(|text| podbag::upgrade::Version::parse(&text));
         if let Some(version) = version {
             return Some(version.to_string());
         }

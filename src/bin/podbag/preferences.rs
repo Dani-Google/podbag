@@ -127,49 +127,7 @@ pub fn save_registry_host(place: &Location) -> Result<(), String> {
     })
 }
 
-pub fn desktop_binary(exe: &Path) -> Option<PathBuf> {
-    if let Some(path) = std::env::var_os("PODBAG_DESKTOP_BIN") {
-        let path = PathBuf::from(path);
-        return path.is_file().then_some(path);
-    }
-    let name = if cfg!(windows) {
-        "podbag-desktop.exe"
-    } else {
-        "podbag-desktop"
-    };
-    let mut paths = vec![exe.with_file_name(name)];
-    if cfg!(target_os = "macos") {
-        for dir in [
-            Some(PathBuf::from("/Applications")),
-            std::env::var_os("HOME").map(|p| PathBuf::from(p).join("Applications")),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            paths.push(dir.join("podbag.app/Contents/MacOS/podbag-desktop"));
-        }
-    }
-    #[cfg(windows)]
-    for dir in [
-        "LOCALAPPDATA",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-    ]
-    .into_iter()
-    .filter_map(std::env::var_os)
-    .map(PathBuf::from)
-    {
-        for product in ["Podbag Desktop", "podbag"] {
-            paths.push(dir.join(product).join(name));
-            paths.push(dir.join("Programs").join(product).join(name));
-        }
-    }
-    paths
-        .into_iter()
-        .find(|p| p.is_file())
-        .or_else(|| podbag::client::choice::find_tool("podbag-desktop"))
-}
+pub use podbag::upgrade::desktop::desktop_binary;
 
 /// Inspect or change the operating system's Desktop login entry.
 pub fn startup(exe: &Path, enabled: Option<bool>) -> Result<bool, String> {

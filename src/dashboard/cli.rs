@@ -49,6 +49,10 @@ fn run_with_input(podbag: &Path, args: &[&str], input: Option<&[u8]>) -> Result<
     use std::process::{Command, Stdio};
     let mut cmd = Command::new(podbag);
     cmd.args(args);
+    if args.first() == Some(&"upgrade") {
+        // The dashboard installs the app itself once its terminal CLI is ready.
+        cmd.env(crate::upgrade::CLI_ONLY_ENV, "1");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -444,9 +448,12 @@ pub fn admin_command(podbag: &Path) -> String {
         path
     };
     if cfg!(windows) {
-        format!("{quoted} upgrade")
+        format!(
+            r#"cmd /d /c "set {}=1&&{quoted} upgrade""#,
+            crate::upgrade::CLI_ONLY_ENV
+        )
     } else {
-        format!("sudo {quoted} upgrade")
+        format!("sudo {}=1 {quoted} upgrade", crate::upgrade::CLI_ONLY_ENV)
     }
 }
 
@@ -736,7 +743,10 @@ mod tests {
         assert_eq!(u.code, 77);
         assert_eq!(
             u.command,
-            Some(format!("sudo {} upgrade", fake.bin.display()))
+            Some(format!(
+                "sudo PODBAG_UPGRADE_CLI_ONLY=1 {} upgrade",
+                fake.bin.display()
+            ))
         );
         assert!(u.output.contains("administrator rights"));
         let fine = Fake::new("'upgrade --yes') echo 'podbag 0.2.0 is installed';;");
@@ -750,7 +760,9 @@ mod tests {
 
     #[test]
     fn an_upgrade_to_a_version_says_it() {
-        let fake = Fake::new("'upgrade --yes --version 0.4.0') echo 'Upgraded';;");
+        let fake = Fake::new(
+            r#"'upgrade --yes --version 0.4.0') test "$PODBAG_UPGRADE_CLI_ONLY" = 1 || exit 1; echo Upgraded;;"#,
+        );
         let u = upgrade_to(&fake.bin, Some("0.4.0"));
         assert!(u.ok, "{u:?}");
         assert_eq!(fake.calls(), ["upgrade --yes --version 0.4.0"]);
@@ -818,11 +830,11 @@ mod tests {
     fn admin_commands_quote_paths_with_spaces() {
         assert_eq!(
             admin_command(Path::new("/usr/local/bin/podbag")),
-            "sudo /usr/local/bin/podbag upgrade"
+            "sudo PODBAG_UPGRADE_CLI_ONLY=1 /usr/local/bin/podbag upgrade"
         );
         assert_eq!(
             admin_command(Path::new("/Applications/My Tools/podbag")),
-            "sudo \"/Applications/My Tools/podbag\" upgrade"
+            "sudo PODBAG_UPGRADE_CLI_ONLY=1 \"/Applications/My Tools/podbag\" upgrade"
         );
     }
 }

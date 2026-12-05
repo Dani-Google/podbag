@@ -1,5 +1,5 @@
 //! Operations shared by the terminal and desktop dashboards.
-pub mod app_update;
+pub use crate::upgrade::desktop as app_update;
 pub mod builders;
 pub mod cli;
 pub mod cluster_migration;

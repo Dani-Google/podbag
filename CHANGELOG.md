@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `podbag upgrade` updates the CLI and an installed Podbag Desktop release package.
+  A terminal command bundled with Desktop updates both through the package installer.
+  Android ARM64 updates its standalone CLI.
+
 ## v0.5.0 (2026-12-04)
 
 ### CLI and Swarm

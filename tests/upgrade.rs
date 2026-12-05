@@ -34,16 +34,26 @@ impl Releases {
     fn start(tag: &str, program: Vec<u8>, sum: Option<String>) -> Releases {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let deb_arch = if podbag::upgrade::this_cpu() == "aarch64" {
+            "arm64"
+        } else {
+            "amd64"
+        };
+        let desktop = format!(
+            "podbag-desktop_{}-1_{deb_arch}.deb",
+            tag.trim_start_matches('v')
+        );
         let sums = format!(
-            "{}  {}\n{}  other-file\n",
+            "{}  {}\n{}  {desktop}\n",
             sum.unwrap_or_else(|| sha256(&program)),
             asset(),
-            "0".repeat(64)
+            sha256(b"desktop package")
         );
         let release = serde_json::json!({
             "tag_name": tag,
             "assets": [
                 {"name": asset(), "browser_download_url": format!("{url}/dl/{}", asset())},
+                {"name": desktop, "browser_download_url": format!("{url}/dl/{desktop}")},
                 {"name": "SHA256SUMS", "browser_download_url": format!("{url}/dl/SHA256SUMS")},
             ],
         })
@@ -74,6 +84,7 @@ impl Releases {
                     }
                     "/dl/SHA256SUMS" => ("200 OK", sums.clone().into()),
                     p if p == format!("/dl/{}", asset()) => ("200 OK", program.clone()),
+                    p if p == format!("/dl/{desktop}") => ("200 OK", b"desktop package".to_vec()),
                     _ => ("404 Not Found", b"{}".to_vec()),
                 };
                 let _ = write!(
@@ -106,8 +117,53 @@ impl Install {
     fn new() -> Install {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(dir.path().join("bin")).unwrap();
-        std::fs::copy(env!("CARGO_BIN_EXE_podbag"), dir.path().join("bin/podbag")).unwrap();
-        Install { dir }
+        // A separate copier keeps concurrent test processes from inheriting a writable
+        // descriptor to the executable and briefly preventing exec (ETXTBSY).
+        assert!(
+            Command::new("cp")
+                .arg(env!("CARGO_BIN_EXE_podbag"))
+                .arg(dir.path().join("bin/podbag"))
+                .status()
+                .unwrap()
+                .success()
+        );
+        let install = Install { dir };
+        std::fs::create_dir_all(install.dir.path().join("tools")).unwrap();
+        // Simulate a CLI-only host, even when the developer has Desktop installed.
+        install.tool("dpkg-query", "exit 1");
+        install.tool("rpm", "exit 1");
+        install.tool("sudo", r#"exec "$@""#);
+        install.tool("apt-get", "exit 99");
+        install
+    }
+
+    fn tool(&self, name: &str, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let file = self.dir.path().join("tools").join(name);
+        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn command(&self, exe: &Path, releases: &Releases) -> Command {
+        let mut paths = vec![self.dir.path().join("tools")];
+        paths.extend(std::env::split_paths(
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ));
+        let mut cmd = Command::new(exe);
+        cmd.arg("upgrade")
+            .env("PATH", std::env::join_paths(paths).unwrap())
+            .env(
+                "PODBAG_DESKTOP_BIN",
+                self.dir.path().join("missing-desktop"),
+            )
+            .env_remove(podbag::upgrade::CLI_ONLY_ENV)
+            .env("PODBAG_RELEASES_URL", &releases.url)
+            .env("PODBAG_UI_DIR", self.dir.path().join("ui"))
+            .env("PODBAG_MAC_HOME", self.dir.path().join("mac"))
+            .env("XDG_RUNTIME_DIR", self.dir.path().join("run"))
+            .env_remove("PODBAG_UPGRADE_FROM")
+            .stdin(std::process::Stdio::null());
+        cmd
     }
 
     fn exe(&self) -> PathBuf {
@@ -115,15 +171,8 @@ impl Install {
     }
 
     fn upgrade(&self, releases: &Releases, from: Option<&str>, args: &[&str]) -> Output {
-        let mut c = Command::new(self.exe());
-        c.arg("upgrade")
-            .args(args)
-            .env("PODBAG_RELEASES_URL", &releases.url)
-            .env("PODBAG_UI_DIR", self.dir.path().join("ui"))
-            .env("PODBAG_MAC_HOME", self.dir.path().join("mac"))
-            .env("XDG_RUNTIME_DIR", self.dir.path().join("run"))
-            .env_remove("PODBAG_UPGRADE_FROM")
-            .stdin(std::process::Stdio::null());
+        let mut c = self.command(&self.exe(), releases);
+        c.args(args);
         if let Some(v) = from {
             c.env("PODBAG_UPGRADE_FROM", v);
         }
@@ -335,19 +384,16 @@ fn plain_http_elsewhere_is_refused() {
 }
 
 #[test]
-fn a_podbag_that_came_with_the_desktop_app_is_not_upgraded() {
+fn a_bundled_cli_without_an_updatable_package_is_never_overwritten() {
     let releases = Releases::start("v99.0.0", b"never fetched".to_vec(), None);
     let install = Install::new();
     let macos = install.dir.path().join("podbag.app/Contents/MacOS");
     std::fs::create_dir_all(&macos).unwrap();
     std::fs::rename(install.exe(), macos.join("podbag")).unwrap();
     let run = |args: &[&str]| {
-        Command::new(macos.join("podbag"))
-            .arg("upgrade")
+        install
+            .command(&macos.join("podbag"), &releases)
             .args(args)
-            .env("PODBAG_RELEASES_URL", &releases.url)
-            .env("PODBAG_UI_DIR", install.dir.path().join("ui"))
-            .stdin(std::process::Stdio::null())
             .output()
             .unwrap()
     };
@@ -362,4 +408,67 @@ fn a_podbag_that_came_with_the_desktop_app_is_not_upgraded() {
     // The app still asks it for the latest version.
     let out = run(&["--check", "--json"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_separate_cli_and_installed_desktop_upgrade_and_retry_independently() {
+    let releases = Releases::start(&format!("v{VERSION}"), release_program(), None);
+    let install = Install::new();
+    install.tool("dpkg-query", "printf 'install ok installed\n0.0.2-1\n'");
+    let out = install.upgrade(&releases, None, &["--check", "--json"]);
+    let checked: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(checked["current"], VERSION);
+    assert_eq!(checked["desktop"], "0.0.2");
+    assert_eq!(checked["newer"], true);
+    assert!(releases.downloads().is_empty());
+
+    let out = install.upgrade(&releases, Some("0.0.1"), &[]);
+    assert!(
+        text(&out).contains("Podbag Desktop 0.0.2"),
+        "{}",
+        text(&out)
+    );
+    assert!(releases.downloads().is_empty());
+
+    // The CLI succeeds; a failed package manager must still fail the command.
+    let out = install.upgrade(&releases, Some("0.0.1"), &["--yes"]);
+    assert!(!out.status.success(), "{}", text(&out));
+    assert!(install.exe().with_file_name("podbag.old").is_file());
+    assert!(
+        text(&out).contains("installer ended with"),
+        "{}",
+        text(&out)
+    );
+    let downloads = releases.downloads().len();
+    install.tool(
+        "apt-get",
+        r#"test "$1 $2" = "install -y" && test "$(cat "$3")" = "desktop package""#,
+    );
+    let out = install.upgrade(&releases, None, &["--yes"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        text(&out).contains("Upgraded Podbag Desktop"),
+        "{}",
+        text(&out)
+    );
+    let retried = &releases.downloads()[downloads..];
+    assert_eq!(retried.len(), 2, "{retried:?}");
+    assert!(retried[1].ends_with(".deb"));
+
+    let out = install.upgrade(&releases, Some("0.0.1"), &["--yes"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(text(&out).contains("Upgraded podbag 0.0.1"));
+    assert!(text(&out).contains("Upgraded Podbag Desktop 0.0.2"));
+
+    // A newer Desktop stays put even when the CLI is behind the same release.
+    install.tool("dpkg-query", "printf 'install ok installed\n99.0.0-1\n'");
+    let requests = releases.downloads().len();
+    let out = install.upgrade(&releases, Some("0.0.1"), &["--yes"]);
+    assert!(out.status.success(), "{}", text(&out));
+    assert!(
+        releases.downloads()[requests..]
+            .iter()
+            .all(|p| !p.ends_with(".deb"))
+    );
 }

@@ -374,10 +374,10 @@ pub enum Cmd {
         #[arg(allow_hyphen_values = true, trailing_var_arg = true)]
         args: Vec<String>,
     },
-    /// Replace podbag with a newer release from GitHub
+    /// Upgrade the CLI and any installed Podbag Desktop package
     ///
-    /// The download must match the release's SHA256SUMS before it runs; the old program
-    /// stays as podbag.old.
+    /// Downloads are checked against the release's SHA256SUMS. The previous standalone
+    /// CLI stays as podbag.old.
     Upgrade {
         /// Only say whether a newer release exists
         #[arg(long)]

@@ -1,4 +1,4 @@
-#![cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#![cfg(target_os = "macos")]
 //! Podbag Desktop's own update on macOS, against a fake release server on 127.0.0.1
 //! (`PODBAG_RELEASES_URL`): a small signed `podbag.app` in a temp folder is replaced.
 
@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex, OnceLock};
 
-const ZIP: &str = "podbag-desktop-aarch64-macos.zip";
+fn zip_name() -> String {
+    format!("podbag-desktop-{}-macos.zip", podbag::upgrade::this_cpu())
+}
 
 fn sha256(data: &[u8]) -> String {
     use sha2::Digest;
@@ -33,7 +35,7 @@ fn fake_app(dir: &Path, version: &str) -> PathBuf {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>podbag-desktop</string>
-  <key>CFBundleIdentifier</key><string>io.github.steelcrab.podbag.test</string>
+  <key>CFBundleIdentifier</key><string>io.github.steelcrab.podbag</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
 </dict></plist>"#
@@ -53,10 +55,15 @@ fn fake_app(dir: &Path, version: &str) -> PathBuf {
 fn app_zip(version: &str) -> Vec<u8> {
     let dir = tempfile::tempdir().unwrap();
     let app = fake_app(dir.path(), version);
-    let zip = dir.path().join(ZIP);
+    zip_bundle(&app)
+}
+
+fn zip_bundle(app: &Path) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let zip = dir.path().join(zip_name());
     let ok = Command::new("ditto")
         .args(["-c", "-k", "--keepParent"])
-        .arg(&app)
+        .arg(app)
         .arg(&zip)
         .status()
         .unwrap();
@@ -120,11 +127,12 @@ impl Server {
     /// With `latest`, it is also the latest release.
     fn release(&self, tag: &str, zip: Vec<u8>, sum: Option<String>, latest: bool) {
         let url = &self.url;
-        let sums = format!("{}  {ZIP}\n", sum.unwrap_or_else(|| sha256(&zip)));
+        let name = zip_name();
+        let sums = format!("{}  {name}\n", sum.unwrap_or_else(|| sha256(&zip)));
         let json = serde_json::json!({
             "tag_name": tag,
             "assets": [
-                {"name": ZIP, "browser_download_url": format!("{url}/dl/{tag}/{ZIP}")},
+                {"name": name, "browser_download_url": format!("{url}/dl/{tag}/{name}")},
                 {"name": "SHA256SUMS", "browser_download_url": format!("{url}/dl/{tag}/SHA256SUMS")},
             ],
         })
@@ -141,7 +149,7 @@ impl Server {
             );
         }
         files.insert(format!("/dl/{tag}/SHA256SUMS"), sums.into());
-        files.insert(format!("/dl/{tag}/{ZIP}"), zip);
+        files.insert(format!("/dl/{tag}/{name}"), zip);
     }
 
     fn downloads_of(&self, tag: &str) -> usize {
@@ -175,6 +183,93 @@ fn leftovers(dir: &Path) -> Vec<String> {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .filter(|n| n != "podbag.app")
         .collect()
+}
+
+#[test]
+fn the_bundled_cli_updates_its_own_app_from_a_desktop_only_release() {
+    let s = server();
+    let version = env!("CARGO_PKG_VERSION");
+    let tag = format!("v{version}");
+    let release_dir = tempfile::tempdir().unwrap();
+    let new_app = fake_app(release_dir.path(), version);
+    std::fs::copy(
+        env!("CARGO_BIN_EXE_podbag"),
+        new_app.join("Contents/MacOS/podbag"),
+    )
+    .unwrap();
+    assert!(
+        Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&new_app)
+            .status()
+            .unwrap()
+            .success()
+    );
+    s.release(&tag, zip_bundle(&new_app), None, false);
+    let dir = tempfile::tempdir().unwrap();
+    let app = fake_app(dir.path(), "0.3.0");
+    let cli = app.join("Contents/MacOS/podbag");
+    std::fs::copy(env!("CARGO_BIN_EXE_podbag"), &cli).unwrap();
+    let out = Command::new(&cli)
+        .args(["upgrade", "--yes", "--version", version])
+        .env("PODBAG_RELEASES_URL", &s.url)
+        .env("PODBAG_MAC_HOME", dir.path().join("vm"))
+        .env_remove(podbag::upgrade::CLI_ONLY_ENV)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{:?}", out);
+    assert_eq!(version_of(&app), version);
+    let out = Command::new(cli).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("podbag {version}")
+    );
+    assert_eq!(s.downloads_of(&tag), 2);
+}
+
+#[test]
+fn a_separate_cli_updates_a_renamed_desktop_in_its_install_directory() {
+    let server = server();
+    // No standalone CLI asset: testing this release must only download the Desktop zip.
+    let version = "9.8.6";
+    let tag = format!("v{version}");
+    server.release(&tag, app_zip(version), None, false);
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("Podbag Work.app");
+    std::fs::rename(fake_app(dir.path(), "0.3.0"), &app).unwrap();
+    let cli = dir.path().join("podbag");
+    assert!(
+        Command::new("cp")
+            .arg(env!("CARGO_BIN_EXE_podbag"))
+            .arg(&cli)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let run = |args: &[&str]| {
+        let out = Command::new(&cli)
+            .args(["upgrade", "--version", version])
+            .args(args)
+            .env("PODBAG_APP_DIR", dir.path())
+            .env_remove("PODBAG_DESKTOP_BIN")
+            .env_remove(podbag::upgrade::CLI_ONLY_ENV)
+            .env("PODBAG_RELEASES_URL", &server.url)
+            .env("PODBAG_UPGRADE_FROM", version)
+            .env("PODBAG_UI_DIR", dir.path().join("ui"))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        out.stdout
+    };
+    let before: serde_json::Value = serde_json::from_slice(&run(&["--check", "--json"])).unwrap();
+    assert_eq!(before["desktop"], "0.3.0");
+    assert_eq!(server.downloads_of(&tag), 0);
+    run(&["--yes"]);
+    assert_eq!(version_of(&app), version);
+    assert!(!dir.path().join("podbag.old").exists());
+    run(&["--yes"]);
+    assert_eq!(server.downloads_of(&tag), 2);
 }
 
 #[test]

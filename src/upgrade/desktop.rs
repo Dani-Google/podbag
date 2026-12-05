@@ -14,6 +14,82 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[cfg(target_os = "macos")]
+const MAC_BUNDLE_ID: &str = "io.github.steelcrab.podbag";
+
+/// Locate the Desktop executable used by the CLI and TUI.
+pub fn desktop_binary(exe: &Path) -> Option<PathBuf> {
+    find_desktop(exe, |path| Some(path.to_owned()))
+}
+
+fn find_desktop<T>(exe: &Path, select: impl Fn(&Path) -> Option<T>) -> Option<T> {
+    let candidate = |path: PathBuf| path.is_file().then(|| select(&path)).flatten();
+    if let Some(path) = std::env::var_os("PODBAG_DESKTOP_BIN") {
+        return candidate(path.into());
+    }
+    let name = if cfg!(windows) {
+        "podbag-desktop.exe"
+    } else {
+        "podbag-desktop"
+    };
+    let mut paths = vec![exe.with_file_name(name)];
+    #[cfg(target_os = "macos")]
+    {
+        // Match install.sh: an explicit application directory selects that installation.
+        if let Some(dir) = std::env::var_os("PODBAG_APP_DIR").filter(|d| !d.is_empty()) {
+            return mac_desktops_in(Path::new(&dir))
+                .into_iter()
+                .find_map(candidate);
+        }
+        paths.extend(mac_desktops_in(Path::new("/Applications")));
+        if let Some(home) = std::env::var_os("HOME") {
+            paths.extend(mac_desktops_in(&PathBuf::from(home).join("Applications")));
+        }
+    }
+    #[cfg(windows)]
+    if let Some(dir) = windows::install_dir() {
+        paths.push(dir.join(name));
+    }
+    #[cfg(windows)]
+    for dir in [
+        "LOCALAPPDATA",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramW6432",
+    ]
+    .into_iter()
+    .filter_map(std::env::var_os)
+    .map(PathBuf::from)
+    {
+        for product in ["Podbag Desktop", "podbag"] {
+            paths.push(dir.join(product).join(name));
+            paths.push(dir.join("Programs").join(product).join(name));
+        }
+    }
+    paths.extend(crate::client::choice::find_tool("podbag-desktop"));
+    paths.into_iter().find_map(candidate)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_desktops_in(dir: &Path) -> Vec<PathBuf> {
+    let executable = Path::new("Contents/MacOS/podbag-desktop");
+    let mut paths = vec![dir.join("podbag.app").join(executable)];
+    // Finder allows renaming an installed bundle. Try the standard name first.
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        paths.extend(
+            entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+                })
+                .map(|app| app.join(executable)),
+        );
+    }
+    paths
+}
+
 /// How this app was installed, so how it updates itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installer {
@@ -34,33 +110,7 @@ impl Installer {
         match upgrade::package_of(exe)? {
             Package::MacApp(app) => Some(Installer::MacApp(app)),
             Package::Windows => Some(Installer::Msi),
-            Package::Linux => {
-                let deb = Command::new("dpkg-query")
-                    .args(["-W", "-f", "${Status}", "podbag-desktop"])
-                    .stdin(Stdio::null())
-                    .stderr(Stdio::null())
-                    .output()
-                    .is_ok_and(|o| {
-                        o.status.success()
-                            && String::from_utf8_lossy(&o.stdout).ends_with("ok installed")
-                    });
-                let rpm = || {
-                    Command::new("rpm")
-                        .args(["-q", "podbag-desktop"])
-                        .stdin(Stdio::null())
-                        .stdout(Stdio::null())
-                        .stderr(Stdio::null())
-                        .status()
-                        .is_ok_and(|s| s.success())
-                };
-                if deb {
-                    Some(Installer::Deb)
-                } else if rpm() {
-                    Some(Installer::Rpm)
-                } else {
-                    None
-                }
-            }
+            Package::Linux => linux_package().map(|(installer, _)| installer),
         }
     }
 
@@ -73,6 +123,87 @@ impl Installer {
             Installer::Msi => "msi",
         }
     }
+}
+
+/// Only installed packages count. dpkg also lists packages with just config files left.
+fn linux_package() -> Option<(Installer, String)> {
+    let query = |cmd: &str, args: &[&str]| {
+        let out = Command::new(cmd).args(args).output().ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+    };
+    if let Some(deb) = query(
+        "dpkg-query",
+        &["-W", "-f=${Status}\n${Version}", "podbag-desktop"],
+    ) && let Some((status, version)) = deb.split_once('\n')
+        && status.ends_with("ok installed")
+    {
+        // Debian adds an optional epoch and a packaging revision to the upstream version.
+        let version = version.split_once(':').map_or(version, |(_, v)| v);
+        let version = version.rsplit_once('-').map_or(version, |(v, _)| v);
+        return Some((Installer::Deb, version.to_owned()));
+    }
+    query("rpm", &["-q", "--qf", "%{VERSION}", "podbag-desktop"]).map(|v| (Installer::Rpm, v))
+}
+
+/// The installed release package and its version, independently of the invoking CLI.
+pub(super) fn installed(_cli: &Path) -> Result<Option<(Installer, Version)>, String> {
+    #[cfg(target_os = "linux")]
+    let found = linux_package();
+    #[cfg(windows)]
+    let found = windows::product_version()?.map(|v| (Installer::Msi, v));
+    #[cfg(target_os = "macos")]
+    let found = {
+        let bundle = |exe: &Path| {
+            let Package::MacApp(app) = upgrade::package_of(&exe.canonicalize().ok()?)? else {
+                return None;
+            };
+            let id = mac_property(&app, "CFBundleIdentifier")?;
+            (id == MAC_BUNDLE_ID).then_some(app)
+        };
+        // A bundled CLI must update its own app even when another copy is installed.
+        let app = if upgrade::package_of(_cli).is_some() {
+            bundle(_cli)
+        } else {
+            find_desktop(_cli, bundle)
+        };
+        match app {
+            Some(app) => {
+                let v =
+                    mac_version(&app).ok_or("cannot read the installed Podbag Desktop version")?;
+                Some((Installer::MacApp(app), v))
+            }
+            None => None,
+        }
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+    let found: Option<(Installer, String)> = None;
+
+    found
+        .map(|(installer, text)| {
+            Version::parse(&text)
+                .map(|v| (installer, v))
+                .ok_or_else(|| format!("invalid installed Podbag Desktop version {text:?}"))
+        })
+        .transpose()
+}
+
+#[cfg(target_os = "macos")]
+pub fn mac_version(app: &Path) -> Option<String> {
+    mac_property(app, "CFBundleShortVersionString")
+}
+
+#[cfg(target_os = "macos")]
+fn mac_property(app: &Path, key: &str) -> Option<String> {
+    let out = Command::new("/usr/bin/plutil")
+        .args(["-extract", key, "raw", "-o", "-"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 /// The release file with the desktop package for `installer` on CPU `arch` (Rust's
@@ -108,7 +239,11 @@ pub fn package_asset(installer: &Installer, arch: &str, release: &Release) -> Op
 
 /// What starts the new app once this one has ended (on Windows: the installer first).
 #[derive(Debug)]
-pub struct Restart(Command);
+pub struct Restart {
+    command: Command,
+    #[cfg(windows)]
+    download: tempfile::TempDir,
+}
 
 impl Restart {
     /// Run `program` with `args` once this process has ended.
@@ -124,37 +259,40 @@ impl Restart {
             .arg(std::process::id().to_string())
             .arg(program)
             .args(args);
-        Restart(cmd)
+        Restart { command: cmd }
     }
 
     /// The command line, for tests and messages.
     pub fn argv(&self) -> Vec<OsString> {
-        std::iter::once(self.0.get_program().to_os_string())
-            .chain(self.0.get_args().map(|a| a.to_os_string()))
+        std::iter::once(self.command.get_program().to_os_string())
+            .chain(self.command.get_args().map(|a| a.to_os_string()))
             .collect()
     }
 
     /// Start it, apart from this process: it outlives the app.
     pub fn spawn(mut self) -> Result<(), String> {
-        self.0
+        self.command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
-            self.0.process_group(0);
+            self.command.process_group(0);
         }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             // CREATE_NO_WINDOW
-            self.0.creation_flags(0x0800_0000);
+            self.command.creation_flags(0x0800_0000);
         }
-        self.0
+        self.command
             .spawn()
-            .map(drop)
-            .map_err(|e| format!("cannot start the new app: {e}"))
+            .map_err(|e| format!("cannot start the update helper: {e}"))?;
+        // The running installer helper now owns the download and removes it on exit.
+        #[cfg(windows)]
+        let _ = self.download.keep();
+        Ok(())
     }
 }
 
@@ -189,11 +327,53 @@ pub fn install_for(
         .ok_or_else(|| format!("release v{to} has no Podbag Desktop package for this system"))?;
     match installer {
         #[cfg(target_os = "macos")]
-        Installer::MacApp(app) => mac::install(app, &release, &asset),
+        Installer::MacApp(app) => {
+            mac::install(app, &release, &asset)?;
+            Ok(Restart::after_exit(Path::new("/usr/bin/open"), &[app]))
+        }
         #[cfg(target_os = "linux")]
-        Installer::Deb | Installer::Rpm => linux::install(installer, &release, &asset),
+        Installer::Deb | Installer::Rpm => {
+            linux::install(installer, &release, &asset, true, to < current)?;
+            Ok(Restart::after_exit(
+                Path::new("/usr/lib/podbag-desktop/podbag-desktop"),
+                &[],
+            ))
+        }
         #[cfg(windows)]
-        Installer::Msi => windows::install(&release, &asset, _desktop_exe),
+        Installer::Msi => windows::after_exit(&release, &asset, Some(_desktop_exe)),
+        #[allow(unreachable_patterns)]
+        _ => Err("this package does not belong to this system".into()),
+    }
+}
+
+/// Install from the terminal without starting a graphical session. A running bundled
+/// Windows CLI has to exit before Windows Installer can replace it.
+pub(super) fn install_from_cli(
+    installer: &Installer,
+    release: &Release,
+    asset: &str,
+    _current: &Version,
+    _bundled: bool,
+) -> Result<(), String> {
+    match installer {
+        #[cfg(target_os = "macos")]
+        Installer::MacApp(app) => mac::install(app, release, asset),
+        #[cfg(target_os = "linux")]
+        Installer::Deb | Installer::Rpm => linux::install(
+            installer,
+            release,
+            asset,
+            false,
+            release.version < *_current,
+        ),
+        #[cfg(windows)]
+        Installer::Msi if release.version < *_current => {
+            Err("Windows Installer cannot downgrade Podbag Desktop in place.".into())
+        }
+        #[cfg(windows)]
+        Installer::Msi if _bundled => windows::after_exit(release, asset, None)?.spawn(),
+        #[cfg(windows)]
+        Installer::Msi => windows::install_now(release, asset),
         #[allow(unreachable_patterns)]
         _ => Err("this package does not belong to this system".into()),
     }
@@ -212,13 +392,11 @@ pub fn check_mac_app(app: &Path, version: &Version) -> Result<(), String> {
     if !app.join("Contents/MacOS/podbag-desktop").is_file() {
         return Err(format!("{} has no podbag-desktop", app.display()));
     }
-    let out = Command::new("plutil")
-        .args(["-extract", "CFBundleShortVersionString", "raw", "-o", "-"])
-        .arg(app.join("Contents/Info.plist"))
-        .output()
-        .map_err(|e| format!("cannot run plutil: {e}"))?;
-    let said = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if !out.status.success() || Version::parse(&said).as_ref() != Some(version) {
+    if mac_property(app, "CFBundleIdentifier").as_deref() != Some(MAC_BUNDLE_ID) {
+        return Err("the downloaded app has a different bundle identifier".into());
+    }
+    let said = mac_version(app).unwrap_or_default();
+    if Version::parse(&said).as_ref() != Some(version) {
         return Err(format!(
             "the downloaded app says version {said:?}, not {version:?}: nothing was changed",
             version = version.to_string()
@@ -253,7 +431,7 @@ pub fn swap_app(app: &Path, new_app: &Path, old: &Path) -> Result<(), String> {
 mod mac {
     use super::*;
 
-    pub fn install(app: &Path, release: &Release, asset: &str) -> Result<Restart, String> {
+    pub fn install(app: &Path, release: &Release, asset: &str) -> Result<(), String> {
         let parent = app.parent().ok_or("the app has no folder")?;
         // Next to the app: the same disk, so the bundles are renamed, not copied.
         let stage = tempfile::Builder::new()
@@ -287,19 +465,40 @@ mod mac {
         }
         let new_app = unpacked.join("podbag.app");
         check_mac_app(&new_app, &release.version)?;
+        if app.join("Contents/MacOS/podbag").is_file() {
+            upgrade::check_runs(&new_app.join("Contents/MacOS/podbag"), &release.version)?;
+        }
         swap_app(app, &new_app, &stage.path().join("old.app"))?;
         // The old bundle and the .zip go with `stage`.
-        Ok(Restart::after_exit(Path::new("/usr/bin/open"), &[app]))
+        Ok(())
     }
 }
 
 /// The command that installs a Linux package with administrator rights.
 pub fn linux_install_command(installer: &Installer, file: &Path, dnf: bool) -> Vec<OsString> {
-    let mut argv: Vec<OsString> = vec!["pkexec".into()];
-    match installer {
-        Installer::Deb => argv.extend(["apt-get", "install", "-y"].map(OsString::from)),
-        _ if dnf => argv.extend(["dnf", "install", "-y"].map(OsString::from)),
-        _ => argv.extend(["rpm", "-U"].map(OsString::from)),
+    let mut argv = vec!["pkexec".into()];
+    argv.extend(package_command(installer, file, dnf, false));
+    argv
+}
+
+fn package_command(
+    installer: &Installer,
+    file: &Path,
+    dnf: bool,
+    downgrade: bool,
+) -> Vec<OsString> {
+    let mut argv: Vec<OsString> = match installer {
+        Installer::Deb => vec!["apt-get", "install", "-y"],
+        _ if dnf => vec!["dnf", if downgrade { "downgrade" } else { "install" }, "-y"],
+        _ => vec!["rpm", "-U"],
+    }
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    if downgrade && *installer == Installer::Deb {
+        argv.push("--allow-downgrades".into());
+    } else if downgrade && !dnf && *installer == Installer::Rpm {
+        argv.push("--oldpackage".into());
     }
     argv.push(file.as_os_str().to_os_string());
     argv
@@ -321,9 +520,11 @@ mod linux {
         installer: &Installer,
         release: &Release,
         asset: &str,
-    ) -> Result<Restart, String> {
+        graphical: bool,
+        downgrade: bool,
+    ) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
-        if !found("pkexec") {
+        if graphical && !found("pkexec") {
             return Err(
                 "pkexec is missing, so the app cannot ask for the administrator password: \
                  install the new package from the releases page"
@@ -339,9 +540,30 @@ mod linux {
         // apt reads the file as its own user too.
         let _ = std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o755));
         let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644));
-        let argv = linux_install_command(installer, &file, found("dnf"));
-        let out = Command::new(&argv[0])
-            .args(&argv[1..])
+        let argv = package_command(installer, &file, found("dnf"), downgrade);
+        if !graphical {
+            // SAFETY: geteuid has no preconditions.
+            let mut cmd = if unsafe { libc::geteuid() } == 0 {
+                Command::new(&argv[0])
+            } else {
+                let mut sudo = Command::new("sudo");
+                sudo.arg(&argv[0]);
+                sudo
+            };
+            let status = cmd
+                .args(&argv[1..])
+                .status()
+                .map_err(|e| format!("cannot run the package installer: {e}"))?;
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "the Podbag Desktop package installer ended with {status}"
+                ))
+            };
+        }
+        let out = Command::new("pkexec")
+            .args(&argv)
             .stdin(Stdio::null())
             .output()
             .map_err(|e| format!("cannot run pkexec: {e}"))?;
@@ -366,40 +588,150 @@ mod linux {
                 ));
             }
         }
-        let exe = Path::new("/usr/lib/podbag-desktop/podbag-desktop");
-        Ok(Restart::after_exit(exe, &[]))
+        Ok(())
     }
 }
 
 /// The PowerShell script that waits for the app (`pid`) to end, runs the installer and
 /// starts the new app. Paths are quoted for PowerShell; the .msi path also for msiexec.
 pub fn windows_script(pid: u32, msi: &Path, exe: &Path, dir: &Path) -> String {
+    windows_install_script(pid, msi, Some(exe), dir)
+}
+
+fn windows_install_script(pid: u32, msi: &Path, restart: Option<&Path>, dir: &Path) -> String {
     let q = |s: &str| format!("'{}'", s.replace('\'', "''"));
     let msi = q(&format!("\"{}\"", msi.display()));
-    let exe = q(&exe.display().to_string());
+    let restart = restart.map(|exe| format!(
+        "if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) {{ Start-Process -FilePath {} }}; ",
+        q(&exe.display().to_string())
+    )).unwrap_or_default();
     let dir = q(&dir.display().to_string());
     format!(
         "Wait-Process -Id {pid} -ErrorAction SilentlyContinue; \
          $p = Start-Process msiexec.exe -Wait -PassThru -ArgumentList @('/i', {msi}, '/passive', '/norestart'); \
-         if ($p.ExitCode -eq 0 -or $p.ExitCode -eq 3010) {{ Start-Process -FilePath {exe} }}; \
-         Remove-Item -LiteralPath {dir} -Recurse -Force -ErrorAction SilentlyContinue"
+         {restart}Remove-Item -LiteralPath {dir} -Recurse -Force -ErrorAction SilentlyContinue"
     )
 }
 
 #[cfg(windows)]
-mod windows {
+pub(super) mod windows {
     use super::*;
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_ITEMS, ERROR_SUCCESS};
+    use windows_sys::Win32::System::ApplicationInstallationAndServicing::{
+        INSTALLPROPERTY_INSTALLLOCATION, INSTALLPROPERTY_VERSIONSTRING, INSTALLSTATE_DEFAULT,
+        INSTALLSTATE_LOCAL, MsiEnumRelatedProductsW, MsiGetComponentPathW, MsiGetProductInfoW,
+        MsiQueryProductStateW,
+    };
 
-    pub fn install(release: &Release, asset: &str, exe: &Path) -> Result<Restart, String> {
-        let dir =
-            std::env::temp_dir().join(format!("podbag-desktop-update-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let msi = dir.join(asset);
-        if let Err(e) = upgrade::download_checked(release, asset, &msi) {
-            let _ = std::fs::remove_dir_all(&dir);
-            return Err(e);
+    // The UpgradeCode shared by the WiX and earlier Tauri packages.
+    const UPGRADE_CODE: windows_sys::core::PCWSTR =
+        windows_sys::core::w!("{43294F5F-5CA2-5C9B-AD98-D421422A0586}");
+
+    fn installed_product() -> Result<Option<[u16; 39]>, String> {
+        let mut product = [0u16; 39]; // GUID with braces and terminating NUL
+        let mut index = 0;
+        loop {
+            // SAFETY: the input is terminated and the output holds a complete product code.
+            match unsafe { MsiEnumRelatedProductsW(UPGRADE_CODE, 0, index, product.as_mut_ptr()) } {
+                ERROR_NO_MORE_ITEMS => return Ok(None),
+                ERROR_SUCCESS => {
+                    // Advertised products also appear in the list. Only update installed ones.
+                    // SAFETY: MSI wrote a terminated GUID to product.
+                    if unsafe { MsiQueryProductStateW(product.as_ptr()) } == INSTALLSTATE_DEFAULT {
+                        return Ok(Some(product));
+                    }
+                }
+                code => {
+                    return Err(format!(
+                        "Windows Installer could not list Podbag Desktop ({code})"
+                    ));
+                }
+            }
+            index += 1;
         }
+    }
+
+    fn product_property(
+        product: &[u16; 39],
+        property: windows_sys::core::PCWSTR,
+    ) -> Result<String, String> {
+        let mut buf = vec![0u16; 32768]; // also fits an extended Windows path
+        let mut len = buf.len() as u32;
+        // SAFETY: both inputs are terminated and len is the writable buffer size in WCHARs.
+        let code =
+            unsafe { MsiGetProductInfoW(product.as_ptr(), property, buf.as_mut_ptr(), &mut len) };
+        if code != ERROR_SUCCESS {
+            return Err(format!(
+                "Windows Installer could not read the Podbag Desktop package ({code})"
+            ));
+        }
+        Ok(String::from_utf16_lossy(&buf[..len as usize]))
+    }
+
+    pub(super) fn product_version() -> Result<Option<String>, String> {
+        installed_product()?
+            .map(|p| product_property(&p, INSTALLPROPERTY_VERSIONSTRING))
+            .transpose()
+    }
+
+    pub(in crate::upgrade) fn install_dir() -> Option<PathBuf> {
+        let product = installed_product().ok()??;
+        if let Ok(dir) = product_property(&product, INSTALLPROPERTY_INSTALLLOCATION)
+            && !dir.is_empty()
+        {
+            return Some(PathBuf::from(dir));
+        }
+        // Older MSIs can omit InstallLocation. Both installers use the same component
+        // GUID for the Desktop executable, including in a custom installation folder.
+        let component = windows_sys::core::w!("{99D0054F-5D45-5BEB-8C5F-8CA3ED54325A}");
+        let mut buf = vec![0u16; 32768];
+        let mut len = buf.len() as u32;
+        // SAFETY: GUIDs are terminated and len is the writable buffer size in WCHARs.
+        let state = unsafe {
+            MsiGetComponentPathW(product.as_ptr(), component, buf.as_mut_ptr(), &mut len)
+        };
+        if state != INSTALLSTATE_LOCAL {
+            return None;
+        }
+        Path::new(&String::from_utf16_lossy(&buf[..len as usize]))
+            .parent()
+            .map(Path::to_owned)
+    }
+
+    fn download(release: &Release, asset: &str) -> Result<tempfile::TempDir, String> {
+        let dir = tempfile::Builder::new()
+            .prefix("podbag-desktop-update-")
+            .tempdir()
+            .map_err(|e| format!("cannot make a folder for the download: {e}"))?;
+        upgrade::download_checked(release, asset, &dir.path().join(asset))?;
+        Ok(dir)
+    }
+
+    pub fn install_now(release: &Release, asset: &str) -> Result<(), String> {
+        let dir = download(release, asset)?;
+        let status = Command::new("msiexec.exe")
+            .arg("/i")
+            .arg(dir.path().join(asset))
+            .args(["/passive", "/norestart"])
+            .status()
+            .map_err(|e| format!("cannot start msiexec: {e}"))?;
+        match status.code() {
+            Some(0) => Ok(()),
+            Some(3010) => {
+                println!("Restart Windows to finish updating Podbag Desktop.");
+                Ok(())
+            }
+            _ => Err(format!("Windows Installer ended with {status}")),
+        }
+    }
+
+    pub fn after_exit(
+        release: &Release,
+        asset: &str,
+        exe: Option<&Path>,
+    ) -> Result<Restart, String> {
+        let dir = download(release, asset)?;
+        let msi = dir.path().join(asset);
         let mut cmd = Command::new("powershell.exe");
         cmd.args([
             "-NoProfile",
@@ -408,8 +740,16 @@ mod windows {
             "Hidden",
             "-Command",
         ])
-        .arg(windows_script(std::process::id(), &msi, exe, &dir));
-        Ok(Restart(cmd))
+        .arg(windows_install_script(
+            std::process::id(),
+            &msi,
+            exe,
+            dir.path(),
+        ));
+        Ok(Restart {
+            command: cmd,
+            download: dir,
+        })
     }
 }
 
@@ -620,7 +960,7 @@ mod tests {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
   <key>CFBundleExecutable</key><string>podbag-desktop</string>
-  <key>CFBundleIdentifier</key><string>io.github.steelcrab.podbag.test</string>
+  <key>CFBundleIdentifier</key><string>io.github.steelcrab.podbag</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
 </dict></plist>"#

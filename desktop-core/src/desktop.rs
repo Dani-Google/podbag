@@ -397,6 +397,7 @@ impl Desktop {
                 let podbag = self.cli_to_upgrade().ok_or("no podbag to update")?;
                 let argv = [
                     "sudo".to_string(),
+                    format!("{}=1", podbag::upgrade::CLI_ONLY_ENV),
                     podbag.display().to_string(),
                     "upgrade".to_string(),
                 ];

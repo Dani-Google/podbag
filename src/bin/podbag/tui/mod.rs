@@ -716,7 +716,10 @@ impl Runtime {
             #[cfg(unix)]
             Ok(Change::UpgradeTerminal { exe, version }) => {
                 let mut command = std::process::Command::new("sudo");
-                command.arg(exe).arg("upgrade");
+                command
+                    .arg(format!("{}=1", podbag::upgrade::CLI_ONLY_ENV))
+                    .arg(exe)
+                    .arg("upgrade");
                 if let Some(v) = version {
                     command.arg("--version").arg(v);
                 }
