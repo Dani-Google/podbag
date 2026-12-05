@@ -139,8 +139,18 @@ impl Install {
 
     fn tool(&self, name: &str, body: &str) {
         use std::os::unix::fs::PermissionsExt;
+        // Only the copier opens the executable for writing, as in Install::new.
+        let source = self.dir.path().join(format!("{name}.sh"));
+        std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
         let file = self.dir.path().join("tools").join(name);
-        std::fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
+        assert!(
+            Command::new("cp")
+                .arg(source)
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
         std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 

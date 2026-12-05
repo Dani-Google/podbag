@@ -2928,9 +2928,9 @@ podbag upgrade --version 0.1.0  # install this release; the only way to go back
   A bundled Windows CLI starts
   the installer after the command exits. Windows Installer supports in-place upgrades
   to newer versions.
-- If a separate CLI updated successfully and the Desktop installation failed, rerun
-  `podbag upgrade` to retry the remaining update. Reopen a running Desktop to use the
-  updated app.
+- If the CLI update succeeds and the Desktop installation fails, repeat the original
+  `podbag upgrade` command, including `--version` if you specified it. This retries
+  the Desktop update for the same release. Reopen Desktop to use the updated app.
 
 ### After the update
 
