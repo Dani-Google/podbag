@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The README's intro: docs/images/intro.svg, a 66-second animation (CSS, looping) of how
+"""The README's intro: docs/images/intro.svg, a 74-second animation (CSS, looping) of how
 podbag differs from other container engines, what it works with, and the ways to use it. With --video, also
 docs/media/intro.mp4 (needs Google Chrome, Node.js 22 and ffmpeg). The numbers are the ones
 of dev/docs/perf.py.
@@ -21,10 +21,10 @@ from motion import (DARK as C, FILL_BOX_CENTRE, FILL_BOX_LEFT, LANGS, MONO, REPO
 from perf import (CACHE, DISK, KEEPER, NODE, REST, START, best, figures, less, langs,  # noqa: E402
                   shown, times, value_of)
 
-W, H, T = 800, 450, 53.2
+W, H, T = 800, 450, 59.4
 # The video's length. The scene times below count to T; the whole plays at SECONDS / T of that
 # speed, slow enough to read each scene.
-SECONDS = 66.0
+SECONDS = 74.0
 EASE = "animation-timing-function:cubic-bezier(.2,.7,.2,1)"
 # The window of a desktop app and of a terminal, in the "ways to use it" scene.
 WINDOW = "#141519"
@@ -61,15 +61,20 @@ WORDS = {
         "tools_title": "Your Docker tools keep working",
         "tools_sub": "docker, Compose, buildx and kind talk to podbag's Docker API",
         "migrate_line": "Images, volumes and stopped containers copy over. The source stays in place.",
+        "swarm_title": "Compose and Swarm from the podbag CLI",
+        "swarm_sub": "A Swarm of podbag and Docker nodes on Linux. Tasks move on when a worker is lost.",
+        "manager": "manager",
+        "worker": "worker",
+        "lost": "lost",
         "k8s_title": "It runs Kubernetes pods too",
         "k8s_sub": "The kubelet talks to podbag directly: no pause container, no process per pod",
         "k8s_line": "The runtime's own processes with 30 pods (k3s), MiB",
         "mac_title": "On a Mac, the Linux VM rests too",
-        "mac_sub": "It shuts down after 60 idle seconds. The next command starts it again.",
+        "mac_sub": "It sleeps after 60 idle seconds, even if an app holds docker.sock. A command wakes it.",
         "vm_on": "running",
-        "vm_off": "off",
+        "vm_off": "sleep mode",
         "vm_idle": "idle",
-        "aria_more": " Docker's CLI, Compose, buildx and kind work through its Docker API. It runs Kubernetes pods as a node's runtime: with 30 pods its processes hold {node} MiB (containerd {node_containerd} MiB). On a Mac, its Linux VM shuts down after 60 idle seconds.",
+        "aria_more": " Docker's CLI, Compose, buildx and kind work through its Docker API. It runs Kubernetes pods as a node's runtime: with 30 pods its processes hold {node} MiB (containerd {node_containerd} MiB). From its CLI it runs Docker Compose, and on Linux a Swarm of podbag and Docker nodes. On a Mac, its Linux VM sleeps after 60 idle seconds, even while an app holds docker.sock.",
         "ways_title": "Use it your way",
         "ways_sub": "The same engine in an app, in a terminal dashboard and in lessons",
         "desktop_s": "For Linux, macOS and Windows",
@@ -122,15 +127,20 @@ WORDS = {
         "tools_title": "쓰던 Docker 도구를 그대로 씁니다",
         "tools_sub": "docker, Compose, buildx, kind가 podbag의 Docker API로 동작합니다",
         "migrate_line": "이미지, 볼륨, 중지된 컨테이너를 복사합니다. 원본은 그대로 남습니다.",
+        "swarm_title": "podbag CLI로 Compose와 Swarm",
+        "swarm_sub": "Linux에서 podbag과 Docker 노드를 한 Swarm으로 묶습니다. 워커를 잃으면 작업이 옮겨 갑니다.",
+        "manager": "매니저",
+        "worker": "워커",
+        "lost": "연결 끊김",
         "k8s_title": "Kubernetes 파드도 실행합니다",
         "k8s_sub": "kubelet이 podbag과 직접 통신합니다. pause 컨테이너도, 파드별 프로세스도 없습니다",
         "k8s_line": "파드 30개일 때 런타임 자체 프로세스 (k3s), MiB",
         "mac_title": "Mac에서는 Linux VM도 쉽니다",
-        "mac_sub": "60초 동안 쉬면 VM이 꺼집니다. 다음 명령이 다시 켭니다.",
+        "mac_sub": "60초 동안 쉬면 잠듭니다. 앱이 docker.sock을 열어 두어도 잠듭니다. 다음 명령이 깨웁니다.",
         "vm_on": "실행 중",
-        "vm_off": "꺼짐",
+        "vm_off": "수면 모드",
         "vm_idle": "대기",
-        "aria_more": " Docker CLI, Compose, buildx, kind가 podbag의 Docker API로 동작합니다. 노드의 런타임으로 Kubernetes 파드를 실행합니다: 파드 30개일 때 프로세스는 {node} MiB(containerd {node_containerd} MiB). Mac에서는 Linux VM이 60초 쉬면 꺼집니다.",
+        "aria_more": " Docker CLI, Compose, buildx, kind가 podbag의 Docker API로 동작합니다. 노드의 런타임으로 Kubernetes 파드를 실행합니다: 파드 30개일 때 프로세스는 {node} MiB(containerd {node_containerd} MiB). CLI로 Docker Compose를 실행하고, Linux에서는 podbag과 Docker 노드로 Swarm을 만듭니다. Mac에서는 Linux VM이 60초 쉬면 잠듭니다. 앱이 docker.sock을 열어 두어도 잠듭니다.",
         "ways_title": "원하는 방식으로 쓰세요",
         "ways_sub": "같은 엔진을 앱으로, 터미널 대시보드로, 실습으로",
         "desktop_s": "Linux, macOS, Windows용",
@@ -182,15 +192,20 @@ WORDS = {
         "tools_title": "いつもの Docker ツールがそのまま使えます",
         "tools_sub": "docker、Compose、buildx、kind が podbag の Docker API で動きます",
         "migrate_line": "イメージ、ボリューム、停止中のコンテナをコピーします。元はそのまま残ります。",
+        "swarm_title": "podbag CLI で Compose と Swarm",
+        "swarm_sub": "Linux で podbag と Docker のノードを 1 つの Swarm に。ワーカーを失うとタスクが移ります。",
+        "manager": "マネージャー",
+        "worker": "ワーカー",
+        "lost": "切断",
         "k8s_title": "Kubernetes の pod も動かします",
         "k8s_sub": "kubelet が podbag と直接やり取りします。pause コンテナも、pod ごとのプロセスもありません",
         "k8s_line": "pod 30 個でのランタイム自身のプロセス（k3s）、MiB",
         "mac_title": "Mac では Linux VM も休みます",
-        "mac_sub": "60 秒使わないと VM が止まります。次のコマンドでまた起動します。",
+        "mac_sub": "60 秒使わないとスリープします。アプリが docker.sock を開いたままでも同じです。次のコマンドで起きます。",
         "vm_on": "実行中",
-        "vm_off": "停止",
+        "vm_off": "スリープ",
         "vm_idle": "待機",
-        "aria_more": "Docker の CLI、Compose、buildx、kind が podbag の Docker API で動きます。ノードのランタイムとして Kubernetes の pod を動かします: pod 30 個でプロセスは {node} MiB（containerd {node_containerd} MiB）。Mac では Linux VM が 60 秒使わないと止まります。",
+        "aria_more": "Docker の CLI、Compose、buildx、kind が podbag の Docker API で動きます。ノードのランタイムとして Kubernetes の pod を動かします: pod 30 個でプロセスは {node} MiB（containerd {node_containerd} MiB）。CLI から Docker Compose を実行し、Linux では podbag と Docker のノードで Swarm を作れます。Mac では Linux VM が 60 秒使わないとスリープします。アプリが docker.sock を開いたままでも同じです。",
         "ways_title": "好きな方法で使えます",
         "ways_sub": "同じエンジンを、アプリで、ターミナルのダッシュボードで、実習で",
         "desktop_s": "Linux、macOS、Windows 用",
@@ -243,15 +258,20 @@ WORDS = {
         "tools_title": "原有的 Docker 工具照常使用",
         "tools_sub": "docker、Compose、buildx 和 kind 通过 podbag 的 Docker API 工作",
         "migrate_line": "复制镜像、卷和已停止的容器。源保持不变。",
+        "swarm_title": "用 podbag CLI 运行 Compose 和 Swarm",
+        "swarm_sub": "在 Linux 上把 podbag 和 Docker 节点组成一个 Swarm。工作节点丢失时，任务会迁移。",
+        "manager": "管理节点",
+        "worker": "工作节点",
+        "lost": "已丢失",
         "k8s_title": "也能运行 Kubernetes pod",
         "k8s_sub": "kubelet 直接与 podbag 通信：没有 pause 容器，也没有每个 pod 一个的进程",
         "k8s_line": "30 个 pod 时运行时自身的进程（k3s），MiB",
         "mac_title": "在 Mac 上，Linux 虚拟机也会休息",
-        "mac_sub": "空闲 60 秒后虚拟机关闭。下一条命令会再次启动它。",
+        "mac_sub": "空闲 60 秒后进入睡眠，即使有应用一直连着 docker.sock。下一条命令会唤醒它。",
         "vm_on": "运行中",
-        "vm_off": "已关闭",
+        "vm_off": "睡眠模式",
         "vm_idle": "空闲",
-        "aria_more": "Docker CLI、Compose、buildx 和 kind 通过 podbag 的 Docker API 工作。它作为节点的运行时运行 Kubernetes pod：30 个 pod 时进程占用 {node} MiB（containerd {node_containerd} MiB）。在 Mac 上，Linux 虚拟机空闲 60 秒后关闭。",
+        "aria_more": "Docker CLI、Compose、buildx 和 kind 通过 podbag 的 Docker API 工作。它作为节点的运行时运行 Kubernetes pod：30 个 pod 时进程占用 {node} MiB（containerd {node_containerd} MiB）。它可以从 CLI 运行 Docker Compose，并在 Linux 上用 podbag 和 Docker 节点组成 Swarm。在 Mac 上，Linux 虚拟机空闲 60 秒后进入睡眠，即使有应用一直连着 docker.sock。",
         "ways_title": "按你的方式使用",
         "ways_sub": "同一个引擎：应用、终端仪表板和实训",
         "desktop_s": "适用于 Linux、macOS 和 Windows",
@@ -302,15 +322,20 @@ WORDS = {
         "tools_title": "Gumagana pa rin ang mga Docker tool mo",
         "tools_sub": "Nakikipag-usap ang docker, Compose, buildx at kind sa Docker API ng podbag",
         "migrate_line": "Kinokopya ang mga image, volume at nakahintong container. Nananatili ang pinagmulan.",
+        "swarm_title": "Compose at Swarm mula sa podbag CLI",
+        "swarm_sub": "Isang Swarm ng podbag at Docker node sa Linux. Lumilipat ang mga task kapag nawala ang isang worker.",
+        "manager": "manager",
+        "worker": "worker",
+        "lost": "nawala",
         "k8s_title": "Nagpapatakbo rin ito ng mga Kubernetes pod",
         "k8s_sub": "Direktang nakikipag-usap ang kubelet sa podbag: walang pause container, walang proseso bawat pod",
         "k8s_line": "Sariling proseso ng runtime na may 30 pod (k3s), MiB",
         "mac_title": "Sa Mac, nagpapahinga rin ang Linux VM",
-        "mac_sub": "Nagsasara ito pagkatapos ng 60 segundong walang ginagawa. Binubuksan ulit ito ng susunod na command.",
+        "mac_sub": "Natutulog ito pagkalipas ng 60 segundong idle, kahit may app sa docker.sock. Ginigising ito ng susunod na command.",
         "vm_on": "tumatakbo",
-        "vm_off": "nakasara",
+        "vm_off": "sleep mode",
         "vm_idle": "walang ginagawa",
-        "aria_more": " Gumagana ang Docker CLI, Compose, buildx at kind sa Docker API nito. Nagpapatakbo ito ng mga Kubernetes pod bilang runtime ng node: sa 30 pod, {node} MiB ang hawak ng mga proseso nito (containerd {node_containerd} MiB). Sa Mac, nagsasara ang Linux VM nito pagkatapos ng 60 segundong walang ginagawa.",
+        "aria_more": " Gumagana ang Docker CLI, Compose, buildx at kind sa Docker API nito. Nagpapatakbo ito ng mga Kubernetes pod bilang runtime ng node: sa 30 pod, {node} MiB ang hawak ng mga proseso nito (containerd {node_containerd} MiB). Mula sa CLI nito, nagpapatakbo ito ng Docker Compose, at sa Linux, ng isang Swarm ng podbag at Docker node. Sa Mac, natutulog ang Linux VM nito pagkalipas ng 60 segundong idle, kahit may app na nakakonekta sa docker.sock.",
         "ways_title": "Gamitin ito sa paraang gusto mo",
         "ways_sub": "Iisang engine sa isang app, sa dashboard sa terminal at sa mga aralin",
         "desktop_s": "Para sa Linux, macOS at Windows",
@@ -365,15 +390,20 @@ WORDS = {
         "tools_title": "Tus herramientas de Docker siguen funcionando",
         "tools_sub": "docker, Compose, buildx y kind hablan con la API de Docker de podbag",
         "migrate_line": "Copia imágenes, volúmenes y contenedores detenidos. El origen no cambia.",
+        "swarm_title": "Compose y Swarm desde la CLI de podbag",
+        "swarm_sub": "Un Swarm de nodos podbag y Docker en Linux. Las tareas se mueven si se pierde un worker.",
+        "manager": "manager",
+        "worker": "worker",
+        "lost": "perdido",
         "k8s_title": "También ejecuta pods de Kubernetes",
         "k8s_sub": "El kubelet habla directamente con podbag: sin contenedor pause ni un proceso por pod",
         "k8s_line": "Procesos propios del runtime con 30 pods (k3s), MiB",
         "mac_title": "En un Mac, la VM Linux también descansa",
-        "mac_sub": "Se apaga tras 60 segundos sin uso. El siguiente comando la arranca de nuevo.",
+        "mac_sub": "Se duerme tras 60 segundos sin uso, aunque una app tenga abierto docker.sock. Un comando la despierta.",
         "vm_on": "en marcha",
-        "vm_off": "apagada",
+        "vm_off": "en reposo",
         "vm_idle": "sin uso",
-        "aria_more": " La CLI de Docker, Compose, buildx y kind funcionan a través de su API de Docker. Ejecuta pods de Kubernetes como runtime de un nodo: con 30 pods sus procesos ocupan {node} MiB (containerd {node_containerd} MiB). En un Mac, su VM Linux se apaga tras 60 segundos sin uso.",
+        "aria_more": " La CLI de Docker, Compose, buildx y kind funcionan a través de su API de Docker. Ejecuta pods de Kubernetes como runtime de un nodo: con 30 pods sus procesos ocupan {node} MiB (containerd {node_containerd} MiB). Desde su CLI ejecuta Docker Compose y, en Linux, un Swarm de nodos podbag y Docker. En un Mac, su VM Linux se duerme tras 60 segundos sin uso, aunque una app tenga abierto docker.sock.",
         "ways_title": "Úsalo a tu manera",
         "ways_sub": "El mismo motor en una app, en un panel de terminal y en lecciones",
         "desktop_s": "Para Linux, macOS y Windows",
@@ -426,15 +456,20 @@ WORDS = {
         "tools_title": "Công cụ Docker của bạn vẫn dùng được",
         "tools_sub": "docker, Compose, buildx và kind làm việc với Docker API của podbag",
         "migrate_line": "Sao chép image, volume và container đã dừng. Nguồn vẫn giữ nguyên.",
+        "swarm_title": "Compose và Swarm từ CLI của podbag",
+        "swarm_sub": "Một Swarm gồm node podbag và Docker trên Linux. Tác vụ được chuyển đi khi mất một worker.",
+        "manager": "manager",
+        "worker": "worker",
+        "lost": "mất kết nối",
         "k8s_title": "Nó cũng chạy pod Kubernetes",
         "k8s_sub": "kubelet làm việc trực tiếp với podbag: không container pause, không tiến trình cho từng pod",
         "k8s_line": "Tiến trình của chính runtime với 30 pod (k3s), MiB",
         "mac_title": "Trên Mac, VM Linux cũng nghỉ",
-        "mac_sub": "VM tắt sau 60 giây không dùng. Lệnh tiếp theo sẽ bật lại.",
+        "mac_sub": "VM ngủ sau 60 giây không dùng, kể cả khi có ứng dụng giữ docker.sock. Lệnh tiếp theo sẽ đánh thức nó.",
         "vm_on": "đang chạy",
-        "vm_off": "đã tắt",
+        "vm_off": "đang ngủ",
         "vm_idle": "không dùng",
-        "aria_more": " Docker CLI, Compose, buildx và kind làm việc qua Docker API của nó. Nó chạy pod Kubernetes như runtime của một node: với 30 pod, các tiến trình của nó giữ {node} MiB (containerd {node_containerd} MiB). Trên Mac, VM Linux tắt sau 60 giây không dùng.",
+        "aria_more": " Docker CLI, Compose, buildx và kind làm việc qua Docker API của nó. Nó chạy pod Kubernetes như runtime của một node: với 30 pod, các tiến trình của nó giữ {node} MiB (containerd {node_containerd} MiB). Từ CLI, nó chạy Docker Compose, và trên Linux là một Swarm gồm node podbag và Docker. Trên Mac, VM Linux ngủ sau 60 giây không dùng, kể cả khi có ứng dụng giữ docker.sock.",
         "ways_title": "Dùng theo cách của bạn",
         "ways_sub": "Cùng một công cụ trong ứng dụng, bảng điều khiển terminal và bài học",
         "desktop_s": "Cho Linux, macOS và Windows",
@@ -486,15 +521,20 @@ WORDS = {
         "tools_title": "Ваши инструменты Docker работают как прежде",
         "tools_sub": "docker, Compose, buildx и kind работают через Docker API podbag",
         "migrate_line": "Копирует образы, тома и остановленные контейнеры. Источник не меняется.",
+        "swarm_title": "Compose и Swarm из CLI podbag",
+        "swarm_sub": "Один Swarm из узлов podbag и Docker в Linux. Если рабочий узел потерян, задачи переезжают.",
+        "manager": "менеджер",
+        "worker": "рабочий",
+        "lost": "потерян",
         "k8s_title": "Запускает и поды Kubernetes",
         "k8s_sub": "kubelet обращается к podbag напрямую: без контейнера pause и без процесса на каждый под",
         "k8s_line": "Собственные процессы среды выполнения при 30 подах (k3s), MiB",
         "mac_title": "На Mac отдыхает и ВМ Linux",
-        "mac_sub": "Она выключается после 60 секунд простоя. Следующая команда запускает её снова.",
+        "mac_sub": "Она засыпает после 60 секунд простоя, даже если приложение держит docker.sock. Команда её будит.",
         "vm_on": "работает",
-        "vm_off": "выключена",
+        "vm_off": "спит",
         "vm_idle": "простой",
-        "aria_more": " CLI Docker, Compose, buildx и kind работают через его Docker API. Он запускает поды Kubernetes как среда выполнения узла: при 30 подах его процессы занимают {node} MiB (containerd {node_containerd} MiB). На Mac его ВМ Linux выключается после 60 секунд простоя.",
+        "aria_more": " CLI Docker, Compose, buildx и kind работают через его Docker API. Он запускает поды Kubernetes как среда выполнения узла: при 30 подах его процессы занимают {node} MiB (containerd {node_containerd} MiB). Из своего CLI он запускает Docker Compose, а в Linux — Swarm из узлов podbag и Docker. На Mac его ВМ Linux засыпает после 60 секунд простоя, даже если приложение держит docker.sock.",
         "ways_title": "Используйте как удобно",
         "ways_sub": "Один движок: в приложении, в панели в терминале и в уроках",
         "desktop_s": "Для Linux, macOS и Windows",
@@ -749,8 +789,69 @@ def build(lang):
                   cls=m.rise(t0 + 4.3, t1), width=720))
     o.append("</g>")
 
-    # 7. Kubernetes: the kubelet runs pods with podbag as the node's runtime.
+    # 7. Compose and Swarm from the podbag CLI: a Swarm of podbag and Docker nodes, where a lost
+    # worker's task moves to another worker.
     t0, t1 = 32.2, 38.4
+    o.append(f'<g class="{m.scene(t0, t1)}" opacity="0">')
+    o.append(text(400, 56, w["swarm_title"], 26, C["ink"], 800, "middle", cls=m.rise(t0 + 0.1, t1),
+                  width=740))
+    o.append(text(400, 82, w["swarm_sub"], 15, C["muted"], None, "middle", cls=m.rise(t0 + 0.3, t1),
+                  width=740))
+    o.append(f'<g class="{m.rise(t0 + 0.4, t1)}"><rect x="70" y="102" width="660" height="66" rx="10" '
+             f'fill="{C["panel2"]}" stroke="{C["line"]}"/>')
+    for i, (cmd, a, b) in enumerate([("podbag compose up -d", 0.8, 1.6), ("podbag swarm init", 1.8, 2.5)]):
+        cy = 128 + i * 26
+        o.append(text(90, cy, "$", 11.6, C["muted"], None, font=MONO)
+                 + typed(m, 104, cy, cmd, 11.6, C["ink"], t0 + a, t0 + b, C["panel2"],
+                         caret_end=t0 + b + 0.2 if i == 0 else t1))
+    o.append("</g>")
+    bw, bh = 170, 50
+
+    def node(x, y, role, engine, accent=False):
+        return (f'<rect x="{x}" y="{y}" width="{bw}" height="{bh}" rx="10" '
+                f'fill="{C["panel2"] if accent else C["panel"]}" '
+                f'stroke="{C["accent"] if accent else C["line"]}"/>'
+                + text(x + bw / 2, y + 22, role, 14, C["ink"], 700, "middle", width=bw - 16)
+                + text(x + bw / 2, y + 40, engine, 12, C["muted"], None, "middle", font=MONO))
+
+    my, wy = 188, 282
+    o.append(f'<g class="{m.rise(t0 + 2.4, t1)}">' + node(315, my, w["manager"], "podbag", True) + "</g>")
+    lost_at = t0 + 4.0
+    for i, (x, engine) in enumerate([(75, "podbag"), (315, "podbag"), (555, "Docker")]):
+        cx = x + bw / 2
+        o.append(stroke(m, 400, my + bh, cx, wy, t0 + 2.7 + i * 0.12, t0 + 3.1 + i * 0.12, t1,
+                        C["line"], 1.5))
+        if i != 1:
+            o.append(flow(m, 400, my + bh, cx, wy, t0 + 3.2 + i * 0.12, C["accent"], times=2, gap=1.2,
+                          took=0.5, r=3))
+        dim = ""
+        if i == 1:
+            dim = m.frames([(0, "opacity:1"), (lost_at, "opacity:1"), (lost_at + 0.3, "opacity:.35"),
+                            (T, "opacity:.35")])
+        o.append(f'<g class="{m.rise(t0 + 2.8 + i * 0.12, t1)}"><g class="{dim}">'
+                 + node(x, wy, w["worker"], engine) + "</g></g>")
+    lw = text_width(w["lost"], 12) * 1.1 + 24
+    o.append(f'<g class="{m.pop(lost_at, t1)}" style="{FILL_BOX_CENTRE}">'
+             f'<rect x="{400 - lw / 2:.1f}" y="{wy - 12}" width="{lw:.1f}" height="22" rx="11" '
+             f'fill="{C["bg"]}" stroke="{C["again"]}"/>'
+             + text(400, wy + 3.5, w["lost"], 12, C["again"], 700, "middle") + "</g>")
+    o.append(ping(m, 400, wy + bh / 2, 36, lost_at, C["again"]))
+    # Tasks under their workers; web.2 leaves the lost worker for the Docker worker.
+    ty = wy + bh + 14
+    tw = chip_width("web.2")
+    chip(160 - tw / 2, ty, "web.1", "shared", cls=m.rise(t0 + 3.3, t1))
+    chip(676 - tw / 2, ty, "web.3", "shared", cls=m.rise(t0 + 3.4, t1))
+    moves = m.frames([(0, "transform:translate(0px,0px)"),
+                      (lost_at + 0.4, f"transform:translate(0px,0px);{EASE}"),
+                      (lost_at + 1.4, "transform:translate(206px,0px)"),
+                      (T, "transform:translate(206px,0px)")])
+    o.append(f'<g class="{m.rise(t0 + 3.35, t1)}"><g class="{moves}">')
+    chip(400 - tw / 2, ty, "web.2", "shared")
+    o.append("</g></g>")
+    o.append("</g>")
+
+    # 8. Kubernetes: the kubelet runs pods with podbag as the node's runtime.
+    t0, t1 = 38.4, 44.6
     o.append(f'<g class="{m.scene(t0, t1)}" opacity="0">')
     o.append(text(400, 56, w["k8s_title"], 26, C["ink"], 800, "middle", cls=m.rise(t0 + 0.1, t1),
                   width=740))
@@ -776,7 +877,7 @@ def build(lang):
     for i, name in enumerate(["kubectl exec", "kubectl attach", "volumes[].image"]):
         cx += chip(cx, 176, name, cls=m.rise(t0 + 1.8 + i * 0.12, t1)) + 8
     cx = 50
-    for i, name in enumerate(["seccomp", "AppArmor", "SELinux"]):
+    for i, name in enumerate(["seccomp", "AppArmor", "SELinux", "crictl checkpoint"]):
         cx += chip(cx, 208, name, cls=m.rise(t0 + 2.2 + i * 0.12, t1)) + 8
     o.append(text(400, 268, w["k8s_line"], 14, C["muted"], None, "middle", cls=m.rise(t0 + 2.6, t1),
                   width=720))
@@ -797,8 +898,8 @@ def build(lang):
                          C["ink"], 700 if mine else None))
     o.append("</g>")
 
-    # 8. On a Mac: the Linux VM shuts down when idle, and the next command starts it.
-    t0, t1 = 38.4, 44.4
+    # 9. On a Mac: the Linux VM sleeps when idle, and the next command wakes it.
+    t0, t1 = 44.6, 50.6
     idle, off, again = t0 + 1.9, t0 + 3.2, t0 + 5.0
     o.append(f'<g class="{m.scene(t0, t1)}" opacity="0">')
     o.append(text(400, 56, w["mac_title"], 26, C["ink"], 800, "middle", cls=m.rise(t0 + 0.1, t1),
@@ -849,8 +950,8 @@ def build(lang):
     o.append(ping(m, 305, 224, 90, again + 0.1, C["accent"]))
     o.append("</g>")
 
-    # 9. The ways to use it: the app, the terminal dashboard and Training.
-    t0, t1 = 44.4, 49.6
+    # 10. The ways to use it: the app, the terminal dashboard and Training.
+    t0, t1 = 50.6, 55.8
     o.append(f'<g class="{m.scene(t0, t1)}" opacity="0">')
     o.append(text(400, 56, w["ways_title"], 26, C["ink"], 800, "middle", cls=m.rise(t0 + 0.1, t1),
                   width=720))
@@ -870,8 +971,8 @@ def build(lang):
         mock(o, m, x + 14, y + 14, cls, t0 + 0.5 + i * 0.35, t1, w, ui)
     o.append("</g>")
 
-    # 10. Get it: the last scene, which stays when motion is off.
-    t0 = 49.6
+    # 11. Get it: the last scene, which stays when motion is off.
+    t0 = 55.8
     o.append(f'<g class="{m.scene(t0, T)}">')
     o.append(logo(368, 34, 64, cls=m.drop(t0 + 0.1, T)))
     o.append(text(400, 148, "podbag", 50, C["ink"], 800, "middle", cls=m.rise(t0 + 0.4, T)))
@@ -954,8 +1055,40 @@ def desktop_mock(o, m, x, y, cls, t0, t1, w, ui):
              f'stroke="#111" stroke-width=".8" stroke-linejoin="round"/></g>')
 
 
+def tile_icon(kind, x, y, s, color):
+    """The resource icons of the terminal dashboard's tiles: a box, layers, a disk, a network."""
+    sw = 1.3
+    g = (f'<g fill="none" stroke="{color}" stroke-width="{sw}" stroke-linejoin="round" '
+         f'stroke-linecap="round">')
+    if kind == 0:
+        cx = x + s / 2
+        body = (f'<path d="M{cx:.1f},{y + s * .1:.1f} L{x + s * .9:.1f},{y + s * .3:.1f} '
+                f'V{y + s * .72:.1f} L{cx:.1f},{y + s * .92:.1f} L{x + s * .1:.1f},{y + s * .72:.1f} '
+                f'V{y + s * .3:.1f} Z M{x + s * .1:.1f},{y + s * .3:.1f} L{cx:.1f},{y + s * .5:.1f} '
+                f'L{x + s * .9:.1f},{y + s * .3:.1f} M{cx:.1f},{y + s * .5:.1f} V{y + s * .92:.1f}"/>')
+    elif kind == 1:
+        body = "".join(f'<path d="M{x + s * .5:.1f},{y + s * (.18 + i * .22):.1f} '
+                       f'L{x + s * .92:.1f},{y + s * (.34 + i * .22):.1f} '
+                       f'L{x + s * .5:.1f},{y + s * (.5 + i * .22):.1f} '
+                       f'L{x + s * .08:.1f},{y + s * (.34 + i * .22):.1f} Z"/>' for i in range(2))
+    elif kind == 2:
+        body = (f'<ellipse cx="{x + s / 2:.1f}" cy="{y + s * .22:.1f}" rx="{s * .38:.1f}" '
+                f'ry="{s * .13:.1f}"/><path d="M{x + s * .12:.1f},{y + s * .22:.1f} V{y + s * .78:.1f} '
+                f'A{s * .38:.1f},{s * .13:.1f} 0 0 0 {x + s * .88:.1f},{y + s * .78:.1f} '
+                f'V{y + s * .22:.1f}"/>')
+    else:
+        body = (f'<rect x="{x + s * .36:.1f}" y="{y + s * .08:.1f}" width="{s * .28:.1f}" '
+                f'height="{s * .24:.1f}" rx="1"/><rect x="{x + s * .06:.1f}" y="{y + s * .68:.1f}" '
+                f'width="{s * .28:.1f}" height="{s * .24:.1f}" rx="1"/><rect x="{x + s * .66:.1f}" '
+                f'y="{y + s * .68:.1f}" width="{s * .28:.1f}" height="{s * .24:.1f}" rx="1"/>'
+                f'<path d="M{x + s * .5:.1f},{y + s * .32:.1f} V{y + s * .5:.1f} M{x + s * .2:.1f},'
+                f'{y + s * .68:.1f} V{y + s * .5:.1f} H{x + s * .8:.1f} V{y + s * .68:.1f}"/>')
+    return g + body + "</g>"
+
+
 def tui_mock(o, m, x, y, cls, t0, t1, w, ui):
-    """podbag tui in a terminal: the tabs, the container table and the keys."""
+    """podbag tui in a terminal: the four resource tiles with their counts, the container table
+    of the selected tile and the keys."""
     mw, mh = 200, 222
     parts = [f'<rect x="{x}" y="{y}" width="{mw}" height="{mh}" rx="8" fill="{TERMINAL}" '
              f'stroke="{C["line"]}"/>']
@@ -963,27 +1096,27 @@ def tui_mock(o, m, x, y, cls, t0, t1, w, ui):
         parts.append(f'<circle cx="{x + 12 + i * 11}" cy="{y + 11}" r="3.5" fill="{C["line"]}"/>')
     parts.append(text(x + mw / 2, y + 14.5, "podbag tui", 8.5, C["muted"], None, "middle",
                       font=MONO))
-    # The tabs that fit in the terminal's width, as a narrow terminal shows them.
-    tx = x + 10
-    for i, tab in enumerate(ui["tabs"]):
-        tw = text_width(tab, 8, mono=True)
-        if tx + tw > x + mw - 8:
-            break
-        parts.append(text(tx, y + 40, tab, 8, C["accent"] if i == 0 else C["muted"],
-                          700 if i == 0 else None, font=MONO))
-        if i == 0:
-            parts.append(f'<rect x="{tx}" y="{y + 44}" width="{tw:.1f}" height="1.5" '
-                         f'fill="{C["accent"]}"/>')
-        tx += tw + 8
-    parts.append(f'<rect x="{x + 6}" y="{y + 52}" width="{mw - 12}" height="1" fill="{C["line"]}"/>')
+    # The tiles: an icon and a count each; the selected one is dashed, as in the dashboard.
+    tw, th, gap = (mw - 12 - 9) / 4, 34, 3
+    for i, count in enumerate([4, 6, 3, 4]):
+        tx = x + 6 + i * (tw + gap)
+        parts.append(f'<rect x="{tx:.1f}" y="{y + 26}" width="{tw:.1f}" height="{th}" rx="3" '
+                     f'fill="{C["panel"]}" stroke="{C["line"]}"/>')
+        parts.append(tile_icon(i, tx + 5, y + 35, 15, C["accent"]))
+        parts.append(text(tx + tw - 6, y + 47, str(count), 10, C["accent"], 700, "end", font=MONO))
+    parts.append(f'<rect x="{x + 6}" y="{y + 26}" width="{tw:.1f}" height="{th}" rx="3" '
+                 f'fill="{C["accent"]}" fill-opacity=".22" stroke="{C["accent"]}" '
+                 f'stroke-dasharray="4 2.5"/>')
+    parts.append(text(x + 10, y + 76, ui["tabs"][0], 8, C["accent"], 700, font=MONO, width=mw - 20))
+    parts.append(f'<rect x="{x + 6}" y="{y + 82}" width="{mw - 12}" height="1" fill="{C["line"]}"/>')
     columns = [(10, 32), (44, 92), (140, 54)]
     for (col, room), head in zip(columns, ui["cols"]):
-        parts.append(text(x + col, y + 68, head, 7.5, C["muted"], 700, font=MONO, width=room))
+        parts.append(text(x + col, y + 96, head, 7.5, C["muted"], 700, font=MONO, width=room))
     for i, (name, image, status) in enumerate([("web", "nginx:alpine", "Up 2m"),
                                                ("api", "python:3.12", "Up 2m"),
                                                ("db", "postgres:17", "Up 5m"),
                                                ("job", "alpine:3.22", "Exited")]):
-        ry = y + 86 + i * 18
+        ry = y + 114 + i * 18
         if i == 0:
             # The selection moves down a row twice, as the arrow keys move it.
             step = "animation-timing-function:cubic-bezier(.2,.7,.2,1)"
