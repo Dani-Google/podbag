@@ -652,6 +652,9 @@ jobs:
   # Run Kind on a fresh Intel runner so generic VM tests cannot block the lifecycle.
   macos-intel-kubernetes:
     name: macOS Intel Kubernetes VM (${{ matrix.runtime }})
+    # Full Kind create/reset cycles on Intel frequently time out. Run them on demand
+    # and on release tags. Routine CI covers the Intel VM and the Linux Kind lifecycle.
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     needs: macos-guest
     runs-on: macos-15-intel
     timeout-minutes: 50
