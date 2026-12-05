@@ -31,6 +31,11 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         1200.,
     ),
     (
+        "image-layers",
+        &["nav images", "detail images 0 layers"],
+        1200.,
+    ),
+    (
         "image-security",
         &[
             "nav images",

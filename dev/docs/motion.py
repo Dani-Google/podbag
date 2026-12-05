@@ -462,7 +462,7 @@ def render_video(svg_text, out, w, h, seconds, fps=24, scale=1.6):
     """Frames of the SVG at each moment, from one headless Chrome, then an H.264 MP4."""
     with tempfile.TemporaryDirectory() as d:
         page = Path(d) / "page.html"
-        page.write_text('<!doctype html><html><body style="margin:0;background:#000">'
+        page.write_text('<!doctype html><html><meta charset="utf-8"><body style="margin:0;background:#000">'
                         + svg_text + "</body></html>")
         subprocess.run(["node", str(REPO / "dev/docs/frames.mjs"), page.as_uri(), d, str(w),
                         str(h), str(scale), str(fps), str(seconds)], check=True)
