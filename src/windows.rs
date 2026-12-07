@@ -174,14 +174,51 @@ fn start_monitor() -> Result<(), String> {
     }
     let exe = monitor_program().map_err(|e| e.to_string())?;
     drop(lock);
-    Command::new(exe)
-        .arg(IDLE_MONITOR)
-        .creation_flags(NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    spawn_monitor(&exe).map_err(|e| e.to_string())
+}
+
+/// The monitor must not inherit any handles. Redirecting its standard streams alone
+/// can leave a calling program's stdout or stderr pipe open for the monitor's lifetime.
+fn spawn_monitor(exe: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        CreateProcessW, PROCESS_INFORMATION, STARTUPINFOW,
+    };
+
+    let application: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
+    let mut command = vec![u16::from(b'"')];
+    command.extend(exe.as_os_str().encode_wide());
+    command.extend(format!("\" {IDLE_MONITOR}\0").encode_utf16());
+    let startup = STARTUPINFOW {
+        cb: std::mem::size_of::<STARTUPINFOW>() as u32,
+        ..STARTUPINFOW::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: both strings are terminated, and CreateProcessW writes to the command
+    // buffer and process information. Inheritance is disabled, with no console window.
+    let created = unsafe {
+        CreateProcessW(
+            application.as_ptr(),
+            command.as_mut_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            NO_WINDOW,
+            std::ptr::null(),
+            std::ptr::null(),
+            &startup,
+            &mut process,
+        )
+    };
+    if created == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: CreateProcessW succeeded and returned two handles owned by us.
+    unsafe {
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
     Ok(())
 }
 
