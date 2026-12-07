@@ -1,0 +1,634 @@
+{
+  "units": {
+    "memory_and_disk": "bytes",
+    "duration": "seconds"
+  },
+  "environment": {
+    "podbag": "0.5.2",
+    "terraform": "1.10.0",
+    "provider": "hashicorp/aws 5.0.0",
+    "host": "Apple M5, macOS ARM64",
+    "guest": "Linux ARM64, 5 vCPUs, 6 GiB per VM"
+  },
+  "resources": {
+    "AWS CLI": {
+      "bundle_disk_bytes": 209342464,
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 187439980,
+        "files": 7566,
+        "page_bytes": 16384
+      },
+      "rows": [
+        {
+          "root": "dev/seoul",
+          "lookup": {
+            "peak_rss_bytes": 133578752,
+            "max_processes": 1,
+            "samples": 56
+          }
+        },
+        {
+          "root": "prod/seoul",
+          "lookup": {
+            "peak_rss_bytes": 133775360,
+            "max_processes": 1,
+            "samples": 33
+          }
+        },
+        {
+          "root": "prod/tokyo",
+          "lookup": {
+            "peak_rss_bytes": 133677056,
+            "max_processes": 1,
+            "samples": 48
+          }
+        }
+      ],
+      "after": {
+        "resident_bytes": 33488896,
+        "logical_bytes": 187439980,
+        "files": 7566,
+        "page_bytes": 16384
+      }
+    },
+    "CLI": {
+      "mirror_disk_bytes": 1223049216,
+      "tool_disk_bytes": 88670208,
+      "before": {
+        "resident_bytes": 1223049216,
+        "logical_bytes": 1223046774,
+        "files": 3,
+        "page_bytes": 16384
+      },
+      "rows": [
+        {
+          "root": "dev/seoul",
+          "init": {
+            "peak_rss_bytes": 52330496,
+            "max_processes": 1,
+            "samples": 26
+          },
+          "after_init": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          },
+          "plan": {
+            "peak_rss_bytes": 419397632,
+            "max_processes": 2,
+            "samples": 237
+          },
+          "after_plan": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          }
+        },
+        {
+          "root": "prod/seoul",
+          "init": {
+            "peak_rss_bytes": 51953664,
+            "max_processes": 1,
+            "samples": 25
+          },
+          "after_init": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          },
+          "plan": {
+            "peak_rss_bytes": 429867008,
+            "max_processes": 2,
+            "samples": 218
+          },
+          "after_plan": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          }
+        },
+        {
+          "root": "prod/tokyo",
+          "init": {
+            "peak_rss_bytes": 52117504,
+            "max_processes": 1,
+            "samples": 25
+          },
+          "after_init": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          },
+          "plan": {
+            "peak_rss_bytes": 410763264,
+            "max_processes": 2,
+            "samples": 220
+          },
+          "after_plan": {
+            "resident_bytes": 1223049216,
+            "logical_bytes": 1223046774,
+            "files": 3,
+            "page_bytes": 16384
+          }
+        }
+      ],
+      "after": {
+        "resident_bytes": 1223049216,
+        "logical_bytes": 1223046774,
+        "files": 3,
+        "page_bytes": 16384
+      }
+    },
+    "Docker": {
+      "mirror_disk_bytes": 1033658368,
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "rows": [
+        {
+          "root": "dev/seoul",
+          "init": {
+            "peak_rss_bytes": 56291328,
+            "max_processes": 1,
+            "samples": 32
+          },
+          "after_init": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 420593664,
+            "max_processes": 2,
+            "samples": 81
+          },
+          "after_plan": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/seoul",
+          "init": {
+            "peak_rss_bytes": 56000512,
+            "max_processes": 1,
+            "samples": 25
+          },
+          "after_init": {
+            "resident_bytes": 689045504,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 416051200,
+            "max_processes": 2,
+            "samples": 102
+          },
+          "after_plan": {
+            "resident_bytes": 689045504,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/tokyo",
+          "init": {
+            "peak_rss_bytes": 56250368,
+            "max_processes": 1,
+            "samples": 24
+          },
+          "after_init": {
+            "resident_bytes": 1033568256,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 421924864,
+            "max_processes": 2,
+            "samples": 79
+          },
+          "after_plan": {
+            "resident_bytes": 1033568256,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        }
+      ],
+      "after": {
+        "resident_bytes": 1033568256,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      }
+    },
+    "PODBAG": {
+      "mirror_disk_bytes": 1033654272,
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "rows": [
+        {
+          "root": "dev/seoul",
+          "init": {
+            "peak_rss_bytes": 58015744,
+            "max_processes": 1,
+            "samples": 29
+          },
+          "after_init": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 457408512,
+            "max_processes": 2,
+            "samples": 79
+          },
+          "after_plan": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/seoul",
+          "init": {
+            "peak_rss_bytes": 60104704,
+            "max_processes": 1,
+            "samples": 28
+          },
+          "after_init": {
+            "resident_bytes": 689045504,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 438366208,
+            "max_processes": 2,
+            "samples": 84
+          },
+          "after_plan": {
+            "resident_bytes": 689045504,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/tokyo",
+          "init": {
+            "peak_rss_bytes": 59920384,
+            "max_processes": 1,
+            "samples": 28
+          },
+          "after_init": {
+            "resident_bytes": 1033568256,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 455974912,
+            "max_processes": 2,
+            "samples": 77
+          },
+          "after_plan": {
+            "resident_bytes": 1033568256,
+            "logical_bytes": 1033568256,
+            "files": 3,
+            "page_bytes": 4096
+          }
+        }
+      ],
+      "after": {
+        "resident_bytes": 1033568256,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      }
+    },
+    "PODBAG-dedup": {
+      "mirror_disk_bytes": 344608768,
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 344522752,
+        "files": 1,
+        "page_bytes": 4096
+      },
+      "rows": [
+        {
+          "root": "dev/seoul",
+          "init": {
+            "peak_rss_bytes": 57876480,
+            "max_processes": 1,
+            "samples": 28
+          },
+          "after_init": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 447369216,
+            "max_processes": 2,
+            "samples": 74
+          },
+          "after_plan": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/seoul",
+          "init": {
+            "peak_rss_bytes": 57856000,
+            "max_processes": 1,
+            "samples": 25
+          },
+          "after_init": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 456736768,
+            "max_processes": 2,
+            "samples": 76
+          },
+          "after_plan": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          }
+        },
+        {
+          "root": "prod/tokyo",
+          "init": {
+            "peak_rss_bytes": 58155008,
+            "max_processes": 1,
+            "samples": 25
+          },
+          "after_init": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          },
+          "plan": {
+            "peak_rss_bytes": 453832704,
+            "max_processes": 2,
+            "samples": 75
+          },
+          "after_plan": {
+            "resident_bytes": 344522752,
+            "logical_bytes": 344522752,
+            "files": 1,
+            "page_bytes": 4096
+          }
+        }
+      ],
+      "after": {
+        "resident_bytes": 344522752,
+        "logical_bytes": 344522752,
+        "files": 1,
+        "page_bytes": 4096
+      }
+    }
+  },
+  "lifecycle": [
+    {
+      "case": "podbag",
+      "root": "dev/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.395,
+      "plan_s": 0.911,
+      "create_s": 3.932,
+      "delete_s": 3.764,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "cli",
+      "root": "dev/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.531,
+      "plan_s": 3.497,
+      "create_s": 3.929,
+      "delete_s": 3.926,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "docker",
+      "root": "dev/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.605,
+      "plan_s": 1.306,
+      "create_s": 3.82,
+      "delete_s": 3.752,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "podbag-dedup",
+      "root": "dev/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.468,
+      "plan_s": 1.024,
+      "create_s": 4.516,
+      "delete_s": 4.985,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "aws",
+      "root": "dev/seoul",
+      "region": "ap-northeast-2",
+      "create_s": 2.962,
+      "delete_s": 1.892,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "podbag",
+      "root": "prod/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.44,
+      "plan_s": 0.922,
+      "create_s": 3.773,
+      "delete_s": 3.56,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "docker",
+      "root": "prod/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.606,
+      "plan_s": 1.135,
+      "create_s": 4.085,
+      "delete_s": 4.289,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "aws",
+      "root": "prod/seoul",
+      "region": "ap-northeast-2",
+      "create_s": 3.483,
+      "delete_s": 1.506,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "podbag-dedup",
+      "root": "prod/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.509,
+      "plan_s": 1.037,
+      "create_s": 4.463,
+      "delete_s": 3.651,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "cli",
+      "root": "prod/seoul",
+      "region": "ap-northeast-2",
+      "init_s": 0.507,
+      "plan_s": 3.312,
+      "create_s": 4.124,
+      "delete_s": 4.478,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "podbag",
+      "root": "prod/tokyo",
+      "region": "ap-northeast-1",
+      "init_s": 0.521,
+      "plan_s": 1.205,
+      "create_s": 5.046,
+      "delete_s": 5.293,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "cli",
+      "root": "prod/tokyo",
+      "region": "ap-northeast-1",
+      "init_s": 0.568,
+      "plan_s": 3.42,
+      "create_s": 5.405,
+      "delete_s": 5.538,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "docker",
+      "root": "prod/tokyo",
+      "region": "ap-northeast-1",
+      "init_s": 0.589,
+      "plan_s": 1.422,
+      "create_s": 5.29,
+      "delete_s": 5.296,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "aws",
+      "root": "prod/tokyo",
+      "region": "ap-northeast-1",
+      "create_s": 3.784,
+      "delete_s": 2.328,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    },
+    {
+      "case": "podbag-dedup",
+      "root": "prod/tokyo",
+      "region": "ap-northeast-1",
+      "init_s": 0.493,
+      "plan_s": 1.174,
+      "create_s": 5.069,
+      "delete_s": 5.017,
+      "remaining": {
+        "vpcs": 0,
+        "security-groups": 0
+      }
+    }
+  ],
+  "remaining_resources": {
+    "ap-northeast-1": {
+      "vpcs": 0,
+      "security-groups": 0,
+      "vpc_route-tables": 0,
+      "vpc_network-acls": 0,
+      "vpc_security-groups": 0,
+      "vpc_network-interfaces": 0
+    },
+    "ap-northeast-2": {
+      "vpcs": 0,
+      "security-groups": 0,
+      "vpc_route-tables": 0,
+      "vpc_network-acls": 0,
+      "vpc_security-groups": 0,
+      "vpc_network-interfaces": 0
+    }
+  }
+}
