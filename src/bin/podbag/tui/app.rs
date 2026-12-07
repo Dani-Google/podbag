@@ -148,6 +148,7 @@ pub enum Effect {
 #[derive(Debug)]
 pub enum Msg {
     Lists(Result<Lists, String>),
+    ObservedLists(Result<Lists, String>),
     /// The events stream is open (true) or closed (false: polling).
     Live(bool),
     /// An event: the lists changed.
@@ -230,6 +231,8 @@ pub struct App {
     pub mode: Mode,
     /// The last message, and whether it is an error.
     pub message: Option<(String, bool)>,
+    /// A transient failure to refresh the resource lists.
+    pub list_error: Option<String>,
     /// A long action that runs (a pull), with its last progress line.
     pub busy: Option<String>,
     pub features: Features,
@@ -318,6 +321,7 @@ impl App {
             vm_info: None,
             mode: Mode::List,
             message: None,
+            list_error: None,
             busy: None,
             features: Features::default(),
             live: false,
@@ -353,6 +357,10 @@ impl App {
         matches!(self.vm_state(), Some("stopped" | "standby" | "not set up"))
     }
 
+    pub(super) fn windows_standby(&self) -> bool {
+        cfg!(windows) && self.vm_state() == Some("standby")
+    }
+
     /// Operations shown on the dashboard and dispatched by the same keys as their buttons.
     pub(super) fn workflows(&self) -> Vec<(char, &'static str, super::dashboard::Workflow)> {
         use super::dashboard::Workflow::*;
@@ -386,6 +394,7 @@ impl App {
         if self.engine == "podbag" {
             match self.vm_state() {
                 Some("stopped") => actions.push(('V', "action.startVm", StartVm)),
+                Some("standby") if cfg!(windows) => actions.push(('V', "action.startVm", StartVm)),
                 Some("running" | "starting" | "standby") => {
                     actions.push(('V', "action.stopVm", StopVm))
                 }
@@ -616,6 +625,7 @@ impl App {
         self.endpoint = endpoint;
         self.shell = shell;
         self.lists = Lists::default();
+        self.list_error = None;
         self.loaded = false;
         self.selected = [0; 4];
         self.searches = Default::default();
@@ -655,7 +665,11 @@ impl App {
 
     pub fn on_msg(&mut self, msg: Msg) {
         match msg {
-            Msg::Lists(Ok(l)) => self.set_lists(l),
+            Msg::Lists(Ok(l)) | Msg::ObservedLists(Ok(l)) => {
+                self.list_error = None;
+                self.set_lists(l);
+            }
+            Msg::ObservedLists(Err(e)) => self.list_error = Some(e),
             Msg::Lists(Err(e)) => self.say(e, true),
             Msg::Live(l) => self.live = l,
             Msg::VmInfo(value) => self.vm_info = value,
@@ -1285,6 +1299,29 @@ pub(super) fn edit_input(text: &mut String, key: KeyEvent) -> bool {
         _ => return false,
     }
     true
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn a_sleeping_wsl_vm_offers_start() {
+        let mut app = App::new("podbag".into(), "WSL".into());
+        app.vm = Some("standby");
+        assert!(app.windows_standby());
+        let workflows = app.workflows();
+        assert!(
+            workflows
+                .iter()
+                .any(|(_, label, _)| *label == "action.startVm")
+        );
+        assert!(
+            !workflows
+                .iter()
+                .any(|(_, label, _)| *label == "action.stopVm")
+        );
+    }
 }
 
 #[cfg(all(test, unix))]

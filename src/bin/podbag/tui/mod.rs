@@ -801,7 +801,7 @@ impl Runtime {
             }
             Msg::Changed => self.soon(SETTLE),
             Msg::Live(_) => self.soon(Duration::ZERO),
-            Msg::Lists(result) => {
+            Msg::Lists(result) | Msg::ObservedLists(result) => {
                 // The training shell may have done a step.
                 self.reload_training();
                 self.loading = false;
@@ -884,15 +884,25 @@ impl Runtime {
     }
 
     fn refresh(&mut self) {
-        self.refresh_with(self.client.observing());
+        self.refresh_with(true);
     }
 
-    fn refresh_with(&mut self, client: Client) {
+    fn refresh_with(&mut self, observing: bool) {
         self.loading = true;
         self.next_refresh = None;
         let (tx, docker) = (self.sender(), self.target.is_docker());
+        let client = if observing {
+            self.client.observing()
+        } else {
+            self.client.clone()
+        };
         std::thread::spawn(move || {
-            tx.send(Msg::Lists(load_text(&client, docker)));
+            let result = load_text(&client, docker);
+            tx.send(if observing {
+                Msg::ObservedLists(result)
+            } else {
+                Msg::Lists(result)
+            });
         });
     }
 
@@ -1149,7 +1159,7 @@ impl Runtime {
             }
             Effect::Refresh => {
                 if cfg!(any(target_os = "linux", windows)) {
-                    self.refresh_with(self.client.clone());
+                    self.refresh_with(false);
                 } else {
                     self.soon(Duration::ZERO);
                 }

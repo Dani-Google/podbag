@@ -79,7 +79,8 @@ fn exit_code(status: io::Result<std::process::ExitStatus>) -> i32 {
 pub fn forward_observer() -> i32 {
     let connect = || -> Result<_, String> {
         let lifecycle = state_lock("lifecycle.lock")?;
-        lifecycle.try_lock_shared().map_err(|e| e.to_string())?;
+        // Wait for the lifecycle decision before deciding whether WSL is offline.
+        lifecycle.lock_shared().map_err(|e| e.to_string())?;
         if !running()? || !current_engine() {
             return Err("Podbag is offline".into());
         }
