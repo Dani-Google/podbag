@@ -86,7 +86,12 @@ The installer checks the release’s SHA-256 checksum and installs the CLI in `/
 
 Linux needs kernel 5.12 or later and cgroup v2. Run `podbag check` to see which prerequisites are missing. For rootless bridge networking, check the `uidmap` and `passt` packages. [Linux requirements](docs/usage.md#requirements-on-linux)
 
-The Linux CLI is statically linked with musl. Download `podbag-x86_64-linux` for x86-64 or `podbag-aarch64-linux` for ARM64.
+| Linux CLI | x86-64 | ARM64 |
+| --- | --- | --- |
+| glibc (built on Debian 12) | `podbag-x86_64-linux-glibc` | `podbag-aarch64-linux-glibc` |
+| musl (static) | `podbag-x86_64-linux-musl` | `podbag-aarch64-linux-musl` |
+
+The install script uses the static musl build. For the files with explicit libc suffixes in v0.5.2, use `SHA256SUMS-linux`.
 
 For a manual installation, download the binary for your OS and CPU and verify it against `SHA256SUMS`. Make it executable with `chmod +x`. On a Mac, also run `xattr -d com.apple.quarantine` on it. [Release downloads](https://github.com/SteelCrab/podbag/releases/latest)
 

@@ -28,6 +28,7 @@ put() { # ARTIFACT FILE
 }
 for arch in x86_64 aarch64; do
   put "podbag-$arch-linux" podbag
+  put "podbag-$arch-linux-glibc" podbag
   put "podbag-$arch-macos" "podbag-$arch-macos"
   put "podbag-desktop-$arch-macos" "podbag-desktop-$arch-macos.zip"
   put "podbag-desktop-$arch-macos" "podbag-desktop-$arch-macos.dmg"
@@ -49,6 +50,8 @@ cat > "$work/want" <<'EOF'
 SHA256SUMS
 podbag-aarch64-android
 podbag-aarch64-linux
+podbag-aarch64-linux-glibc
+podbag-aarch64-linux-musl
 podbag-aarch64-macos
 podbag-aarch64-windows.exe
 podbag-desktop-9.8.7-1.aarch64.rpm
@@ -62,15 +65,21 @@ podbag-desktop-x86_64-windows.msi
 podbag-desktop_9.8.7-1_amd64.deb
 podbag-desktop_9.8.7-1_arm64.deb
 podbag-x86_64-linux
+podbag-x86_64-linux-glibc
+podbag-x86_64-linux-musl
 podbag-x86_64-macos
 podbag-x86_64-windows.exe
 EOF
 diff "$work/want" "$work/names"
 grep -Fx 'podbag-desktop-aarch64-windows/Podbag Desktop_9.8.7_arm64_en-US.msi' \
   "$work/out/podbag-desktop-aarch64-windows.msi" > /dev/null
-echo 'PASS  Name every release file the way installers and updates look for it'
+for arch in x86_64 aarch64; do
+  cmp "$work/out/podbag-$arch-linux" "$work/out/podbag-$arch-linux-musl"
+  grep -Fx "podbag-$arch-linux-glibc/podbag" "$work/out/podbag-$arch-linux-glibc" > /dev/null
+done
+echo 'PASS  Publish both Linux C libraries and retain the existing musl filenames'
 
-[ "$(wc -l < "$work/out/SHA256SUMS")" -eq 17 ]
+[ "$(wc -l < "$work/out/SHA256SUMS")" -eq 21 ]
 if command -v sha256sum > /dev/null 2>&1; then
   (cd "$work/out" && sha256sum -c --quiet SHA256SUMS)
 else
@@ -90,6 +99,12 @@ expect_failure "artifact podbag-aarch64-android: want one file like podbag, foun
   sh "$repo/dev/ci/release-files.sh" "$artifacts" 9.8.7 "$work/out3"
 mv "$work/android" "$artifacts/podbag-aarch64-android"
 echo 'PASS  Stop when an artifact is missing'
+
+mv "$artifacts/podbag-aarch64-linux-glibc" "$work/glibc"
+expect_failure "artifact podbag-aarch64-linux-glibc: want one file like podbag, found 0" \
+  sh "$repo/dev/ci/release-files.sh" "$artifacts" 9.8.7 "$work/out-no-glibc"
+mv "$work/glibc" "$artifacts/podbag-aarch64-linux-glibc"
+echo 'PASS  Require a glibc CLI for each Linux architecture'
 
 put podbag-desktop-x86_64-windows "Podbag Desktop_9.8.6_x64_en-US.msi"
 expect_failure "artifact podbag-desktop-x86_64-windows: want one file like *.msi, found 2" \
