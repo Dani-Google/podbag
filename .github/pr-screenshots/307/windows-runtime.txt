@@ -1,0 +1,42 @@
+Source commit: 8bd6e7ac86037bdc31c48ca41a5b536d4c9afc85
+Windows 11 Enterprise LTSC, x64, KVM, real WSL2 distribution
+Sleep intervals for this test: 25 and 15 seconds; disabled-sleep protection checked for 75 seconds.
+Windows CLI: release GNU build. Desktop: debug GNU build from the same source.
+SHA256 of the tested binaries:
+78b9ba0ca07d812080a32419bb5abb3cb0052ddc2d14a1ad4f8a18bde4de1aee  target/windows/x86_64-pc-windows-gnu/release/podbag.exe
+65078cb11374155b95e5ef6b2923a4504cdcb918e1d680d6eb982f4fe387d4f6  target/musl/x86_64-unknown-linux-musl/release/podbag
+7d67472a80ace15ff6076097de6488dd8dc9f45a037ad4bd73ec6add301aac0d  target/windows-gui/x86_64-pc-windows-gnu/debug/podbag-desktop.exe
+
+Runtime output (exit 0, empty stderr):
+podbag 0.5.2
+running
+NAME                  STATE           VERSION
+
+* PodbagMountFixLive    Stopped         2
+
+  podbag                Running         2
+
+  PodbagQADiag          Stopped         2
+Created running container 068d46476dbb7a3d5db106694a7abeeef4cff7556f299adb63751f1d8e0dfb10
+Waiting 75 seconds without a guest client with Podbag sleep disabled
+PASS: sleep disabled protects detached workloads through WSL inactivity
+PASS: captured CLI output returned in 0.66s while the monitor was alive
+A real GET /events observer is connected
+Podbag Desktop is open: 1280x800, content from x=218
+Actual Desktop displays 'idle-proof': C:\PodbagIdleQA\evidence\windows-running-container.png
+PASS: running workload survives the idle deadline
+vm status: running
+vm status: standby
+PASS: actual WSL distribution stopped while the observer was open
+Actual Desktop displays 'The VM is in sleep mode': C:\PodbagIdleQA\evidence\windows-sleep.png
+PASS: repeated observation does not restart the sleeping guest
+PASS: next CLI command wakes the distribution and preserves data
+Actual Desktop displays 'idle-proof': C:\PodbagIdleQA\evidence\windows-awake.png
+vm status: running
+vm status: standby
+Actual Desktop displays 'The VM is in sleep mode': C:\PodbagIdleQA\evidence\windows-second-sleep.png
+vm status: standby
+vm status: running
+Actual Desktop displays 'idle-proof': C:\PodbagIdleQA\evidence\windows-button-wake.png
+PASS: native Desktop Start VM button wakes the guest
+WINDOWS_IDLE_SLEEP_PASS
