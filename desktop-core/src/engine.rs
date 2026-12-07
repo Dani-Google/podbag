@@ -79,7 +79,7 @@ pub fn engine(target: &Target, client: &Client, podbag: &Path, start_vm: bool) -
             .is_some(),
         ..EngineStatus::default()
     };
-    let own = target.choice == Choice::Podbag;
+    let own = target.choice == Choice::Podbag && client.endpoint.is_owned();
     if own {
         status.vm = vm_status(podbag);
     }

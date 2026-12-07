@@ -130,13 +130,21 @@ impl Endpoint {
         }
     }
 
+    /// Whether this is Podbag's own local engine endpoint.
+    pub fn is_owned(&self) -> bool {
+        match self {
+            Self::Socket { own, .. } => *own,
+            #[cfg(windows)]
+            Self::Command(argv) => {
+                matches!(&argv[..], [_, system, dial] if system == "system" && dial == "dial-stdio")
+            }
+            #[cfg(not(windows))]
+            Self::Command(_) => false,
+        }
+    }
+
     pub(crate) fn supports_observation(&self) -> bool {
-        #[cfg(target_os = "linux")]
-        return matches!(self, Self::Socket { own: true, .. });
-        #[cfg(windows)]
-        return matches!(self, Self::Command(argv) if matches!(&argv[..], [_, system, dial] if system == "system" && dial == "dial-stdio"));
-        #[cfg(not(any(target_os = "linux", windows)))]
-        false
+        cfg!(any(target_os = "linux", windows)) && self.is_owned()
     }
 
     /// A Linux Podbag client has priority over idle shutdown while it hands off work.

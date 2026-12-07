@@ -567,7 +567,7 @@ impl Desktop {
         let _ = self.engine_version();
         // The docker CLI's files only.
         *lock(&self.docker) = Some(dockercmd::current(&podbag_socket(&self.podbag)));
-        let own = session.uses_podbag();
+        let own = session.uses_podbag() && session.client.endpoint.is_owned();
         let ask_api = asked || self.visible.load(Ordering::SeqCst);
         let vm = if own {
             crate::engine::vm_status(&self.podbag)
