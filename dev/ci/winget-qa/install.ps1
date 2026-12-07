@@ -8,19 +8,23 @@ $ErrorActionPreference = 'Stop'
 if ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant() -ne $Architecture) {
     throw "Expected a native $Architecture Windows runner."
 }
-$release = 'https://github.com/microsoft/winget-cli/releases/download/v1.29.380'
-$bootstrap = Join-Path $env:RUNNER_TEMP 'winget-package'
-New-Item -ItemType Directory $bootstrap | Out-Null
-$bundle = Join-Path $bootstrap 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
-$archive = Join-Path $bootstrap 'DesktopAppInstaller_Dependencies.zip'
-Invoke-WebRequest "$release/$(Split-Path -Leaf $bundle)" -OutFile $bundle
-Invoke-WebRequest "$release/$(Split-Path -Leaf $archive)" -OutFile $archive
-Expand-Archive $archive -DestinationPath $bootstrap
-$dependencies = @(Get-ChildItem (Join-Path $bootstrap $Architecture) -File -Filter '*.appx' |
-    Select-Object -ExpandProperty FullName)
-if ($dependencies.Count -ne 3) { throw 'Missing App Installer dependencies.' }
-Add-AppxPackage -Path $bundle -DependencyPath $dependencies
-$winget = Join-Path (Get-AppxPackage Microsoft.DesktopAppInstaller).InstallLocation 'winget.exe'
+$appInstaller = Get-AppxPackage Microsoft.DesktopAppInstaller
+if (-not $appInstaller -or $appInstaller.Version -lt [version]'1.28.0.0') {
+    $release = 'https://github.com/microsoft/winget-cli/releases/download/v1.29.380'
+    $bootstrap = Join-Path $env:RUNNER_TEMP 'winget-package'
+    New-Item -ItemType Directory $bootstrap | Out-Null
+    $bundle = Join-Path $bootstrap 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+    $archive = Join-Path $bootstrap 'DesktopAppInstaller_Dependencies.zip'
+    Invoke-WebRequest "$release/$(Split-Path -Leaf $bundle)" -OutFile $bundle
+    Invoke-WebRequest "$release/$(Split-Path -Leaf $archive)" -OutFile $archive
+    Expand-Archive $archive -DestinationPath $bootstrap
+    $dependencies = @(Get-ChildItem (Join-Path $bootstrap $Architecture) -File -Filter '*.appx' |
+        Select-Object -ExpandProperty FullName)
+    if ($dependencies.Count -ne 3) { throw 'Missing App Installer dependencies.' }
+    Add-AppxPackage -Path $bundle -DependencyPath $dependencies -ForceApplicationShutdown
+    $appInstaller = Get-AppxPackage Microsoft.DesktopAppInstaller
+}
+$winget = Join-Path $appInstaller.InstallLocation 'winget.exe'
 
 function Invoke-WinGet {
     param([string[]] $ArgumentList)
