@@ -29,6 +29,8 @@ in pkgs.testers.runNixOSTest {
     machine.succeed("cp -r /tmp/rootfs /home/tester/rootfs && chown -R tester:users /home/tester/rootfs")
     assert machine.succeed("podbag run --rm --network none --rootfs /tmp/rootfs /bin/busybox echo rootful").strip() == "rootful"
     assert machine.succeed("su - tester -c 'podbag run --rm --network none --rootfs ~/rootfs /bin/busybox id -u'").strip() == "0"
+    network = machine.succeed("su - tester -c 'podbag run --rm --network bridge --rootfs ~/rootfs /bin/busybox ip -4 addr show eth0'")
+    assert "inet " in network, network
     machine.succeed("test -r /run/current-system/sw/share/applications/podbag-desktop.desktop")
     machine.succeed("su - tester -c 'dbus-run-session -- ${pkgs.xvfb-run}/bin/xvfb-run -a ${openDesktop}'")
   '';
