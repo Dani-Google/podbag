@@ -1266,7 +1266,8 @@ impl App {
                     keys.retain(|(k, _)| *k != "e");
                 }
                 if self.tab != Kind::Containers {
-                    keys.push(("⏎", "inspect"));
+                    let enter = if cfg!(windows) { "Enter" } else { "⏎" };
+                    keys.push((enter, "inspect"));
                 }
                 keys.insert(0, ("a", "actions"));
                 if self.training.is_some() {

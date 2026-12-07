@@ -104,13 +104,14 @@ pub fn notifications(ui: &mut Screen, focus: &str) -> Result<()> {
         _ => None,
     };
     loop {
+        let status = match (cfg!(windows), ui.look.routine_notices) {
+            (true, true) => " [x]",
+            (true, false) => " [ ]",
+            (false, true) => " ✓",
+            (false, false) => " ☐",
+        };
         let rows = [
-            ui.t("notifications.status")
-                + if ui.look.routine_notices {
-                    " ✓"
-                } else {
-                    " ☐"
-                },
+            ui.t("notifications.status") + status,
             ui.t("notifications.history"),
             ui.t("notifications.clear"),
         ];

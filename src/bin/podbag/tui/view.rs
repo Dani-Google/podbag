@@ -14,7 +14,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Alignment, Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Cell, Clear, Padding, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Cell, Clear, Padding, Paragraph, Row, Table, TableState, Wrap,
+};
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     let area = f.area();
@@ -334,7 +336,11 @@ fn draw_cards(f: &mut Frame, app: &mut App, area: Rect) {
             .title_bottom(Line::from(format!(" [{}] ", i + 1)).right_aligned());
         if active {
             block = block
-                .border_type(ratatui::widgets::BorderType::Thick)
+                .border_type(if cfg!(windows) {
+                    BorderType::Double
+                } else {
+                    BorderType::Thick
+                })
                 .style(theme.selected)
                 .border_style(Style::new().fg(theme.accent))
                 .title_style(theme.selected);
@@ -735,7 +741,7 @@ fn draw_list(f: &mut Frame, app: &mut App, area: Rect) {
     let table = Table::new(body, columns.iter().map(|(_, _, width)| *width))
         .header(header)
         .column_spacing(1)
-        .highlight_symbol("▸ ")
+        .highlight_symbol(if cfg!(windows) { "> " } else { "▸ " })
         .row_highlight_style(theme.selected);
     let selected = app.selected_index();
     let mut state = TableState::default().with_selected(Some(selected));
@@ -1248,7 +1254,10 @@ fn draw_help(f: &mut Frame, app: &App) {
             &format!("{} / {}", name("action.back"), name("action.forward")),
         ),
         key("/  Esc", &name("search.placeholder")),
-        key("⏎ i", &name("action.inspect")),
+        key(
+            if cfg!(windows) { "Enter i" } else { "⏎ i" },
+            &name("action.inspect"),
+        ),
         key("a / F2", &name("col.actions")),
         key("F5", &name("action.refresh")),
         key(

@@ -81,7 +81,11 @@ impl Theme {
 
     pub fn panel(self) -> Block<'static> {
         Block::bordered()
-            .border_type(BorderType::Rounded)
+            .border_type(if cfg!(windows) {
+                BorderType::Plain
+            } else {
+                BorderType::Rounded
+            })
             .style(self.surface)
             .border_style(Style::new().fg(self.edge))
             .title_style(self.title())

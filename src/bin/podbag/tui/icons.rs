@@ -1,5 +1,5 @@
 //! The four desktop resource symbols and the official bulk-bag silhouette, in one alpha atlas.
-//! Graphics terminals draw images. Text terminals draw pixel-fitted silhouettes with quadrant blocks.
+//! Graphics terminals draw images. Text terminals draw pixel-fitted silhouettes from block glyphs.
 use super::app::{App, Mode};
 use image::{DynamicImage, GrayImage, Rgba, RgbaImage, imageops};
 use podbag::client::Kind;
@@ -23,6 +23,18 @@ pub(super) const RESOURCE_WIDTH: u16 = 8;
 pub(super) const RESOURCE_HEIGHT: u16 = 4;
 pub(super) const BAG_WIDTH: u16 = 16;
 pub(super) const BAG_HEIGHT: u16 = 8;
+
+// The four bits select top left, top right, bottom left and bottom right.
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+// Windows console fonts support the half blocks, solid block and shades from
+// the original console character set. The shades approximate the area of the
+// missing quadrants.
+const CONSOLE_BLOCKS: [char; 16] = [
+    ' ', '░', '░', '▀', '░', '▌', '▒', '▓', '░', '▒', '▐', '▓', '▄', '▓', '▓', '█',
+];
 
 struct Artwork {
     alpha: GrayImage,
@@ -215,7 +227,19 @@ fn draw(f: &mut Frame, app: &mut App, area: Rect, id: usize, ink: Color, paper: 
             return;
         }
     }
-    draw_cells(f.buffer_mut(), center(width, height), cells, ink, paper);
+    let blocks = if cfg!(windows) {
+        &CONSOLE_BLOCKS
+    } else {
+        &QUADRANTS
+    };
+    draw_cells(
+        f.buffer_mut(),
+        center(width, height),
+        cells,
+        ink,
+        paper,
+        blocks,
+    );
 }
 
 fn shade(ink: Color, paper: Color, level: u32) -> Color {
@@ -231,11 +255,14 @@ fn shade(ink: Color, paper: Color, level: u32) -> Color {
     }
 }
 
-fn draw_cells(buf: &mut Buffer, area: Rect, mask: &GrayImage, ink: Color, paper: Color) {
-    // The four bits select top left, top right, bottom left and bottom right.
-    const QUADRANTS: [char; 16] = [
-        ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
-    ];
+fn draw_cells(
+    buf: &mut Buffer,
+    area: Rect,
+    mask: &GrayImage,
+    ink: Color,
+    paper: Color,
+    blocks: &[char; 16],
+) {
     for y in 0..area.height {
         for x in 0..area.width {
             let mut bits = 0usize;
@@ -254,7 +281,7 @@ fn draw_cells(buf: &mut Buffer, area: Rect, mask: &GrayImage, ink: Color, paper:
             }
             let n = bits.count_ones();
             let cell = &mut buf[(area.x + x, area.y + y)];
-            cell.set_char(QUADRANTS[bits])
+            cell.set_char(blocks[bits])
                 .set_fg(shade(ink, paper, high / n.max(1)))
                 .set_bg(shade(ink, paper, low / (4 - n).max(1)));
             cell.modifier.remove(Modifier::BOLD);
@@ -270,13 +297,22 @@ mod tests {
     #[test]
     fn all_resource_silhouettes_remain_distinct_without_color() {
         let area = Rect::new(0, 0, RESOURCE_WIDTH, RESOURCE_HEIGHT);
-        let mut shapes = HashSet::new();
-        for art in &artwork()[..4] {
-            let mut buffer = Buffer::empty(area);
-            draw_cells(&mut buffer, area, &art.cells, Color::Reset, Color::Reset);
-            let silhouette: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
-            assert!(!silhouette.trim().is_empty());
-            assert!(shapes.insert(silhouette));
+        for blocks in [&QUADRANTS, &CONSOLE_BLOCKS] {
+            let mut shapes = HashSet::new();
+            for art in &artwork()[..4] {
+                let mut buffer = Buffer::empty(area);
+                draw_cells(
+                    &mut buffer,
+                    area,
+                    &art.cells,
+                    Color::Reset,
+                    Color::Reset,
+                    blocks,
+                );
+                let silhouette: String = buffer.content.iter().map(|cell| cell.symbol()).collect();
+                assert!(!silhouette.trim().is_empty());
+                assert!(shapes.insert(silhouette));
+            }
         }
     }
 }
