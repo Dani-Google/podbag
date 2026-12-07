@@ -6,9 +6,10 @@ case $(uname -m) in aarch64) platform=linux_arm64 ;; x86_64) platform=linux_amd6
 package=registry.terraform.io/hashicorp/aws/$version/$platform
 view=/store/projects/$project/$package
 report() {
-    logical=$(find /store/projects -type f -exec stat -c %s {} + | awk '{ sum += $1 } END { printf "%.2f", sum / 1048576 }')
-    physical=$(du -sk /store | awk '{printf "%.2f", $1 / 1024}')
-    printf 'AWS mirror · %s · %s\nProject file sizes: %s MiB · Mirror disk allocation: %s MiB\n' "$version" "$platform" "$logical" "$physical"
+    logical=$(find /store/projects -type f -exec stat -c %s {} + | awk '{ sum += $1 } END { printf "%.0f", sum }')
+    allocation=$(du -sk /store)
+    printf 'AWS mirror · %s · %s\n' "$version" "$platform"
+    printf 'PODBAG_MIRROR_USAGE %s %s\n' "$logical" "${allocation%%[[:space:]]*}"
 }
 if test -d "$view"; then
     report

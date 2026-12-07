@@ -235,7 +235,7 @@ pub trait Api: Send + Sync {
         path: &str,
         version: &str,
         action: crate::terraform::Action,
-    ) -> Result<String, String>;
+    ) -> Result<crate::terraform::Reply, String>;
 
     // Local models.
     /// The local model runner (Ollama): its state after `action`. Only `Start` starts
@@ -646,7 +646,7 @@ impl Api for Desktop {
         path: &str,
         version: &str,
         action: crate::terraform::Action,
-    ) -> Result<String, String> {
+    ) -> Result<crate::terraform::Reply, String> {
         if !self.session(token)?.uses_podbag() {
             return Err("Select the local Podbag engine.".into());
         }

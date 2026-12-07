@@ -79,6 +79,7 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
         h.click_id(Id::of(("terraform", action)));
         wake(&mut h);
         assert!(h.shows(&format!("terraform {action} · /tmp/example project")));
+        assert!(h.shows("328.48 MiB (50.0%)"));
     }
 }
 

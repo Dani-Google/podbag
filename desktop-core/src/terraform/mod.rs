@@ -3,6 +3,28 @@ use std::{path::Path, process::Command};
 
 pub const IMAGE: &str = "docker.io/hashicorp/terraform:1.10.0";
 const STORE: &str = "podbag-desktop-terraform-v1:/store";
+
+pub struct Reply {
+    pub log: String,
+    pub usage: Option<MirrorUsage>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MirrorUsage {
+    pub project_file_bytes: u64,
+    pub allocated_bytes: u64,
+}
+
+impl MirrorUsage {
+    fn from_report(line: &str) -> Option<Self> {
+        let (bytes, kib) = line.strip_prefix("PODBAG_MIRROR_USAGE ")?.split_once(' ')?;
+        Some(Self {
+            project_file_bytes: bytes.parse().ok()?,
+            allocated_bytes: kib.parse::<u64>().ok()?.checked_mul(1024)?,
+        })
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Init,
@@ -52,7 +74,7 @@ pub fn run(
     directory: &Path,
     version: &str,
     action: Action,
-) -> Result<String, String> {
+) -> Result<Reply, String> {
     if !directory.is_absolute() {
         return Err("Enter an absolute project directory.".into());
     }
@@ -80,6 +102,7 @@ pub fn run(
         return Err("No Terraform configuration in this directory.".into());
     }
     let mut log = String::new();
+    let mut usage = None;
     if action == Action::Init && !version.is_empty() {
         if version.split('.').count() != 3
             || !version
@@ -102,7 +125,14 @@ pub fn run(
             version,
             project,
         ]);
-        log = output(seed)?;
+        for line in output(seed)?.lines() {
+            if let Some(reading) = MirrorUsage::from_report(line) {
+                usage = Some(reading);
+            } else {
+                log.push_str(line);
+                log.push('\n');
+            }
+        }
     }
     let mut cmd = container(program);
     cmd.args(["-v", &format!("{project}:/work"), "-w", "/work"]);
@@ -129,5 +159,5 @@ exec terraform "$@""#
         cmd.arg("-input=false");
     }
     log.push_str(&output(cmd)?);
-    Ok(log)
+    Ok(Reply { log, usage })
 }

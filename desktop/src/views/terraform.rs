@@ -2,7 +2,7 @@
 use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::Desktop;
-use podbag_desktop_core::terraform::{Action, IMAGE};
+use podbag_desktop_core::terraform::{Action, IMAGE, MirrorUsage};
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::Kind;
 use podbag_ui::widgets::scroll::{ScrollState, scroll_view};
@@ -13,6 +13,7 @@ pub struct State {
     pub path: TextInput,
     pub version: TextInput,
     pub pending: bool,
+    last_usage: Option<(u64, MirrorUsage)>,
     output: String,
     scroll: ScrollState,
 }
@@ -25,6 +26,7 @@ impl Default for State {
             path: blocks::input(Id::of("tf-path"), ""),
             version,
             pending: false,
+            last_usage: None,
             output: String::new(),
             scroll: Default::default(),
         }
@@ -74,6 +76,39 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
             }
         }
         y += buttons.height(y) + 14.;
+        if let Some((session, usage)) = d.terraform.last_usage
+            && session == d.session
+            && d.connection.local
+        {
+            y += blocks::card(ui, Id::of("tf-mirror-usage"), x, y, w, |ui, x, y, w| {
+                let mut h = blocks::small(ui, x, y, w, &d.t("tf.usageScope"), ui.theme.ink2) + 6.;
+                let baseline = usage.project_file_bytes;
+                let actual = usage.allocated_bytes;
+                let key = if actual > baseline {
+                    "tf.extra"
+                } else {
+                    "tf.saved"
+                };
+                let mib = |bytes: u64| format!("{:.2} MiB", bytes as f64 / 1_048_576.);
+                let delta = baseline.abs_diff(actual);
+                let mut amount = mib(delta);
+                if baseline > 0 {
+                    let percent = 100. * delta as f64 / baseline as f64;
+                    if delta > 0 && percent < 0.1 {
+                        amount.push_str(" (<0.1%)");
+                    } else {
+                        amount.push_str(&format!(" ({percent:.1}%)"));
+                    }
+                }
+                let summary = d.tv(key, &[("amount", &amount)]);
+                h += blocks::heading(ui, x, y + h, w, &summary, 23.) + 6.;
+                let detail = d.tv(
+                    "tf.usageDetail",
+                    &[("logical", &mib(baseline)), ("actual", &mib(actual))],
+                );
+                h + blocks::text(ui, x, y + h, w, &detail, ui.theme.ink2)
+            }) + 12.;
+        }
         if !d.connection.local {
             y += blocks::text(ui, x, y, w, &d.t("tf.local"), ui.theme.ink2) + 8.;
         }
@@ -92,6 +127,9 @@ fn start(d: &mut Desktop, action: Action) {
     let path = d.terraform.path.content().trim().to_owned();
     let version = d.terraform.version.content().trim().to_owned();
     let session = d.session;
+    if action == Action::Init {
+        d.terraform.last_usage = None;
+    }
     let header = format!("terraform {}  ·  {}", action.name(), path);
     d.terraform.output = format!("{header} …");
     d.terraform.pending = true;
@@ -103,7 +141,15 @@ fn start(d: &mut Desktop, action: Action) {
             d.terraform.output = if d.session != session {
                 String::new()
             } else {
-                format!("{header}\n{}", result.unwrap_or_else(|e| e))
+                match result {
+                    Ok(reply) => {
+                        if let Some(usage) = reply.usage {
+                            d.terraform.last_usage = Some((session, usage));
+                        }
+                        format!("{header}\n{}", reply.log)
+                    }
+                    Err(error) => format!("{header}\n{error}"),
+                }
             };
         },
     );
