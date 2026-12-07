@@ -67,6 +67,7 @@ The [README](../README.md) shows how to install podbag. This page shows what it 
   - [Builds with the docker CLI](#builds-with-the-docker-cli)
   - [buildx](#buildx)
 - [TUI and GUI](#tui-and-gui)
+  - [Terraform projects](#terraform-projects)
   - [Which engine they use](#which-engine-they-use)
   - [Migrate between engines or Kubernetes clusters](#migrate-between-engines-or-kubernetes-clusters)
   - [Dashboard operations from the CLI](#dashboard-operations-from-the-cli)
@@ -1193,6 +1194,21 @@ docker buildx build --builder default -t myapp --output type=docker,dest=myapp.t
 - `podbag tui` shows containers, images, volumes and networks in the terminal.
 - `podbag-desktop` shows them in a window, with a tray (menu bar) item.
 - Both are clients of the Docker API. They work the same on Linux, macOS and Windows.
+
+### Terraform projects
+
+Run these commands from a Terraform project, or set the directory with `--project`.
+
+```sh
+podbag terraform init --aws-version 5.0.0
+podbag terraform validate
+podbag terraform plan
+```
+
+- In `podbag tui --engine podbag`, press **T** or choose **Actions → Terraform**.
+- Enter the project directory and AWS provider version, then select a command.
+- The CLI, TUI and Desktop use the same local mirror. After `init`, two bars compare the project file total with the mirror's allocated disk space.
+- Use `--aws-version ''` on each command, or clear the version in the TUI, to use the project's normal provider installation.
 
 ### Which engine they use
 

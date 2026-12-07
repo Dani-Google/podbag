@@ -1,4 +1,13 @@
 {
+  "nav.terraform": ["Terraform", "Terraform", "Terraform", "Terraform", "Terraform", "Terraform", "Terraform", "Terraform"],
+  "tf.project": ["Project folder · absolute path", "프로젝트 폴더 · 절대 경로", "プロジェクトフォルダー · 絶対パス", "项目目录 · 绝对路径", "Folder ng proyekto · Absolute path", "Carpeta del proyecto · Ruta absoluta", "Thư mục dự án · Đường dẫn tuyệt đối", "Каталог проекта · Абсолютный путь"],
+  "tf.version": ["AWS provider version", "AWS 프로바이더 버전", "AWS プロバイダーのバージョン", "AWS 提供程序版本", "Bersyon ng AWS provider", "Versión del proveedor AWS", "Phiên bản trình cung cấp AWS", "Версия провайдера AWS"],
+  "tf.help": ["Set a version to share the mirror. Leave blank for the default install.", "버전 지정 시 미러 공유 · 비워 두면 기본 설치", "バージョン指定でミラーを共有 · 空欄で標準インストール", "指定版本以共享镜像 · 留空使用默认安装方式", "May bersyon para sa shared mirror. Iwang blangko para sa default na pag-install.", "Con versión, espejo compartido. Sin versión, instalación predeterminada.", "Nhập phiên bản để dùng chung bản sao. Để trống để cài mặc định.", "С версией — общее зеркало. Без версии — обычная установка."],
+  "tf.usageScope": ["AWS mirror · All projects · Last init", "AWS 미러 · 전체 프로젝트 · 마지막 init", "AWS ミラー · 全プロジェクト · 前回の init", "AWS 镜像 · 所有项目 · 上次 init", "AWS mirror · Lahat ng proyekto · Huling init", "Espejo AWS · Todos los proyectos · Último init", "Bản sao AWS · Mọi dự án · Lần init gần nhất", "Зеркало AWS · Все проекты · Последний init"],
+  "tf.logical": ["Project file total", "프로젝트 파일 합계", "プロジェクトファイル合計", "项目文件总大小", "Kabuuang laki ng mga file", "Total de archivos", "Tổng kích thước tệp", "Размер файлов проектов"],
+  "tf.allocated": ["Mirror disk usage", "미러 디스크 사용량", "ミラーのディスク使用量", "镜像磁盘占用", "Disk ng mirror", "Espacio del espejo", "Đĩa dùng cho bản sao", "Зеркало на диске"],
+  "tf.savings": ["Space saved", "절감 용량", "削減量", "节省空间", "Natipid na espasyo", "Espacio ahorrado", "Dung lượng tiết kiệm", "Сэкономлено"],
+  "tf.overhead": ["Extra space", "추가 사용량", "追加使用量", "额外占用", "Dagdag na espasyo", "Espacio adicional", "Dung lượng tăng thêm", "Дополнительное место"],
   "action.back": ["Back", "뒤로", "戻る", "返回", "Bumalik", "Volver", "Quay lại", "Назад"],
   "action.cancel": ["Cancel", "취소", "キャンセル", "取消", "Kanselahin", "Cancelar", "Hủy", "Отмена"],
   "action.copy": ["Copy", "복사", "コピー", "复制", "Kopyahin", "Copiar", "Sao chép", "Копировать"],

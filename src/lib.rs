@@ -101,6 +101,8 @@ pub mod store;
 #[cfg(unix)]
 #[doc(hidden)]
 pub mod swarm;
+/// Terraform commands and shared AWS provider mirrors.
+pub mod terraform;
 /// Upgrade the CLI and an installed Desktop package from a GitHub release.
 pub mod upgrade;
 /// The macOS VM's shared parts (and, on Linux, the guest's init and agent).

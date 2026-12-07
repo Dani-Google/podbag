@@ -10,6 +10,50 @@ fn directory(name: &str) -> Result<PathBuf> {
         .ok_or_else(|| Error::Failed("The application data directory is unavailable.".into()))
 }
 
+pub fn terraform(ui: &mut Screen, exe: &Path) -> Result<()> {
+    use podbag::terraform::{self, Action, DEFAULT_AWS_VERSION};
+    let cwd = std::env::current_dir()?;
+    let path = ui.field("tf.project", &cwd.to_string_lossy())?;
+    let project = std::path::absolute(path)?;
+    let prompt = format!("{} · {}", ui.t("tf.version"), ui.t("tf.help"));
+    let version = ui.input(&prompt, DEFAULT_AWS_VERSION, false, false)?;
+    let actions = [Action::Init, Action::Validate, Action::Plan];
+    let rows = actions
+        .iter()
+        .map(|a| a.name().to_string())
+        .collect::<Vec<_>>();
+    let title = format!("Terraform · {}", project.display());
+    let mut usage = None;
+    loop {
+        let action = actions[ui.pick(&title, &rows)?];
+        if action == Action::Init {
+            usage = None;
+        }
+        let command = format!("terraform {}", action.name());
+        let result = ui.work(&command, |_| {
+            terraform::run(exe, &project, version.trim(), action)
+        });
+        match result {
+            Ok(reply) => {
+                if action == Action::Init {
+                    usage = reply.usage;
+                }
+                let body = match usage {
+                    Some(reading) => format!(
+                        "{}\n\n{}",
+                        crate::terraform::report(reading, ui.look),
+                        reply.log
+                    ),
+                    None => reply.log,
+                };
+                ui.message(&command, &body)?;
+            }
+            Err(Error::Failed(error)) => ui.message(&command, &error)?,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 pub fn buildx(ui: &mut Screen, target: &Target) -> Result<()> {
     use builders::{Action, Availability};
     loop {

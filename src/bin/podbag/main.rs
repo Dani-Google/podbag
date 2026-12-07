@@ -29,6 +29,7 @@ mod sandbox;
 mod service;
 #[cfg(target_os = "linux")]
 mod swarm;
+mod terraform;
 mod tui;
 mod volume;
 
@@ -494,6 +495,7 @@ fn runs_here(cli: &Cli) -> bool {
             | Cmd::Logout { .. }
             | Cmd::Search { .. }
             | Cmd::Migrate { .. }
+            | Cmd::Terraform { .. }
             | Cmd::Dashboard(_)
             | Cmd::Vm { .. }
     )
@@ -793,6 +795,11 @@ fn fill_env(argv: &[String], trailing: usize) -> Vec<String> {
 #[cfg(unix)]
 fn dispatch(cmd: Cmd) -> i32 {
     match cmd {
+        Cmd::Terraform {
+            action,
+            project,
+            aws_version,
+        } => terraform::command(action, &project, &aws_version),
         Cmd::Completions { shell } => completions::print(shell),
         Cmd::Info { json } => info::run(json),
         Cmd::Lab { cmd } => lesson::command(cmd),
@@ -1036,6 +1043,11 @@ fn install_self(dest: &std::path::Path) -> i32 {
 #[cfg(not(unix))]
 fn dispatch(cmd: Cmd) -> i32 {
     match cmd {
+        Cmd::Terraform {
+            action,
+            project,
+            aws_version,
+        } => terraform::command(action, &project, &aws_version),
         Cmd::Completions { shell } => completions::print(shell),
         Cmd::Lab { cmd } => lesson::command(cmd),
         Cmd::Tui {

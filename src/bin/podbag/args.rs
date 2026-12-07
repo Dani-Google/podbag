@@ -9,6 +9,17 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Cmd {
+    /// Run Terraform with a project-specific AWS provider mirror
+    Terraform {
+        #[arg(value_enum)]
+        action: podbag::terraform::Action,
+        /// Terraform project directory
+        #[arg(long, default_value = ".")]
+        project: std::path::PathBuf,
+        /// Exact AWS provider version (empty to use normal installation)
+        #[arg(long, default_value = podbag::terraform::DEFAULT_AWS_VERSION)]
+        aws_version: String,
+    },
     /// Generate shell completions for podbag
     Completions { shell: crate::completions::Format },
     /// Install or run a hands-on volume lesson

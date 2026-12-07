@@ -392,6 +392,9 @@ impl App {
             }
         }
         if self.engine == "podbag" {
+            if !self.vm_asleep() {
+                actions.push(('T', "nav.terraform", Terraform));
+            }
             match self.vm_state() {
                 Some("stopped") => actions.push(('V', "action.startVm", StartVm)),
                 Some("standby") if cfg!(windows) => actions.push(('V', "action.startVm", StartVm)),
@@ -969,7 +972,7 @@ impl App {
                     return Effect::Page(page);
                 }
             }
-            KeyCode::Char(c @ ('V' | 'R' | 'I' | 'S' | 'M')) => {
+            KeyCode::Char(c @ ('V' | 'R' | 'I' | 'S' | 'M' | 'T')) => {
                 if let Some((_, _, action)) =
                     self.workflows().into_iter().find(|(key, _, _)| *key == c)
                 {

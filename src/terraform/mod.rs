@@ -2,6 +2,7 @@
 use std::{path::Path, process::Command};
 
 pub const IMAGE: &str = "docker.io/hashicorp/terraform:1.10.0";
+pub const DEFAULT_AWS_VERSION: &str = "5.0.0";
 const STORE: &str = "podbag-desktop-terraform-v1:/store";
 
 pub struct Reply {
@@ -15,7 +16,24 @@ pub struct MirrorUsage {
     pub allocated_bytes: u64,
 }
 
+pub fn mib(bytes: u64) -> String {
+    format!("{:.2} MiB", bytes as f64 / 1_048_576.)
+}
+
 impl MirrorUsage {
+    pub fn percent_change(self) -> Option<String> {
+        if self.project_file_bytes == 0 {
+            return None;
+        }
+        let delta = self.project_file_bytes.abs_diff(self.allocated_bytes);
+        let percent = 100. * delta as f64 / self.project_file_bytes as f64;
+        Some(if delta > 0 && percent < 0.1 {
+            "<0.1%".into()
+        } else {
+            format!("{percent:.1}%")
+        })
+    }
+
     fn from_report(line: &str) -> Option<Self> {
         let (bytes, kib) = line.strip_prefix("PODBAG_MIRROR_USAGE ")?.split_once(' ')?;
         Some(Self {
@@ -26,6 +44,7 @@ impl MirrorUsage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
 pub enum Action {
     Init,
     Validate,

@@ -249,6 +249,7 @@ mod tests {
                 ("I Image details", Workflow::BrowseImage),
                 ("S Scan image", Workflow::Scan),
                 ("M Import from Docker", Workflow::Import),
+                ("T Terraform", Workflow::Terraform),
             ] {
                 assert_eq!(
                     click(&mut app, find(&shown, label), Instant::now()),
@@ -269,6 +270,7 @@ mod tests {
         app.engine = "docker".into();
         assert!(!screen(&mut app, 80, 24).contains("Import from Docker"));
         assert_eq!(app.on_key(key('M')), Effect::None);
+        assert_eq!(app.on_key(key('T')), Effect::None);
         app.search = "no matching image".into();
         assert!(!screen(&mut app, 80, 24).contains("I Image details"));
         assert_eq!(app.on_key(key('R')), Effect::None);

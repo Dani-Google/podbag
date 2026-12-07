@@ -3,7 +3,7 @@ use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::Desktop;
 use crate::icons::Icon;
-use podbag_desktop_core::terraform::{Action, IMAGE, MirrorUsage};
+use podbag_desktop_core::terraform::{Action, DEFAULT_AWS_VERSION, IMAGE, MirrorUsage, mib};
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::Kind;
 use podbag_ui::widgets::scroll::{ScrollState, scroll_view};
@@ -22,7 +22,7 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         let mut version = blocks::input(Id::of("tf-version"), "");
-        version.set_content("5.0.0");
+        version.set_content(DEFAULT_AWS_VERSION);
         Self {
             path: blocks::input(Id::of("tf-path"), ""),
             version,
@@ -102,17 +102,7 @@ fn usage_card(d: &Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, usage: MirrorUsa
     let baseline = usage.project_file_bytes;
     let actual = usage.allocated_bytes;
     let delta = baseline.abs_diff(actual);
-    let mib = |bytes: u64| format!("{:.2} MiB", bytes as f64 / 1_048_576.);
-    let headline = if baseline == 0 {
-        mib(delta)
-    } else {
-        let percent = 100. * delta as f64 / baseline as f64;
-        if delta > 0 && percent < 0.1 {
-            "<0.1%".into()
-        } else {
-            format!("{percent:.1}%")
-        }
-    };
+    let headline = usage.percent_change().unwrap_or_else(|| mib(delta));
     let (title, change, accent, icon) = if actual > baseline {
         ("tf.extra", "tf.overhead", ui.theme.amber, Icon::Plus)
     } else {

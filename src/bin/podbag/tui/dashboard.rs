@@ -73,6 +73,7 @@ impl Page {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Workflow {
+    Terraform,
     Run,
     BrowseImage,
     Scan,
@@ -90,6 +91,10 @@ impl Workflow {
         image: Option<&super::app::Row>,
     ) -> Result<Change> {
         match self {
+            Self::Terraform if target.choice == Choice::Podbag && !in_practice() => {
+                super::tools::terraform(ui, exe)?
+            }
+            Self::Terraform => return Err(Error::Back),
             Self::Run => return super::containers::create(ui, target, image),
             Self::BrowseImage => super::images::browse(ui, target, image)?,
             Self::Scan => super::containers::scan(ui, target, image)?,
@@ -157,11 +162,15 @@ pub fn open(
     if target.choice == Choice::Podbag {
         keys.insert(2, "import.button")
     }
+    if !in_practice() && target.choice == Choice::Podbag {
+        keys.push("nav.terraform");
+    }
     if !in_practice() {
         keys.extend(["run.button", "analysis.scan", "image.browse"]);
     }
     let i = ui.menu("col.actions", &keys)?;
     match keys[i] {
+        "nav.terraform" => return Workflow::Terraform.open(ui, target, exe, image),
         "run.button" => return Workflow::Run.open(ui, target, exe, image),
         "image.browse" => return Workflow::BrowseImage.open(ui, target, exe, image),
         "analysis.scan" => return Workflow::Scan.open(ui, target, exe, image),
