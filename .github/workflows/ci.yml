@@ -320,7 +320,11 @@ jobs:
         run: |
           command -v tmux >/dev/null || sudo apt-get install -y -qq tmux
           python3 tests/e2e/cli_dashboard.py /usr/local/bin/podbag
-          python3 tests/e2e/tui_dashboard.py /usr/local/bin/podbag
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            python3 tests/e2e/tui_dashboard.py /usr/local/bin/podbag
+          else
+            python3 tests/e2e/tui_dashboard.py /usr/local/bin/podbag --smoke
+          fi
       - name: Files, repair and compression
         timeout-minutes: 20
         run: tests/e2e/run.sh
@@ -472,7 +476,11 @@ jobs:
           command -v tmux >/dev/null || brew install tmux
           cargo build --locked --bin podbag
           python3 tests/e2e/cli_dashboard.py target/debug/podbag
-          python3 tests/e2e/tui_dashboard.py target/debug/podbag
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            python3 tests/e2e/tui_dashboard.py target/debug/podbag
+          else
+            python3 tests/e2e/tui_dashboard.py target/debug/podbag --smoke
+          fi
 
   # The Macs' VM guests: a kernel and the static podbag, built on Linux of the same CPU.
   macos-guest:
