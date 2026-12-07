@@ -83,7 +83,7 @@ fn events_and_metadata_allow_sleep_and_the_next_cli_command_wakes_the_engine() {
 
 #[test]
 fn the_default_service_sleeps_only_after_workloads_stop() {
-    let sb = Sandbox::with_env("PODBAG_ENGINE_IDLE", "1");
+    let sb = Sandbox::with_env("PODBAG_ENGINE_IDLE", "2");
     let socket = sb.runtime().join("docker.sock");
     let run = sb
         .podbag()
@@ -105,6 +105,11 @@ fn the_default_service_sleeps_only_after_workloads_stop() {
     assert_eq!(service.exited_within(Duration::from_secs(3)), None);
     let stop = sb.podbag().args(["stop", "active"]).output().unwrap();
     assert!(stop.status.success(), "{}", stderr(&stop));
+    // A finishing shim or keeper may have written the exit state while still holding
+    // its lock (including the handoff to a restart policy).
+    let mut finishing = hold_shim_lock(&sb, &stdout(&run), "5");
+    assert_eq!(service.exited_within(Duration::from_secs(3)), None);
+    assert!(finishing.wait().unwrap().success());
     assert_eq!(service.exited_within(Duration::from_secs(8)), Some(0));
     assert!(podbag::api::standby_path(&service.socket).is_file());
 }

@@ -41,6 +41,12 @@ pub(crate) fn workloads_busy(dirs: &crate::paths::Dirs) -> bool {
     crate::swarm::peer::enrolled(dirs)
         || crate::swarm::busy()
         || crate::containers::ContainerHandle::list(false).map_or(true, |list| !list.is_empty())
+        // A shim or keeper still holds this lock between writing the exited state
+        // and handing a restart to the restarter. Check it before scanning for that
+        // restarter, which must acquire the guest work lock to start the container.
+        || crate::state::list_ids(dirs).map_or(true, |ids| {
+            ids.iter().any(|id| !matches!(crate::state::try_shim_lock(dirs, id), Ok(Some(_))))
+        })
         || restart_pending(dirs)
 }
 

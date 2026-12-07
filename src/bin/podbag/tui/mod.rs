@@ -425,6 +425,8 @@ struct Runtime {
     events: Arc<Mutex<Option<Closer>>>,
     /// A refresh is running.
     loading: bool,
+    /// The next refresh was explicitly requested and may wake the engine.
+    wake_refresh: bool,
     next_refresh: Option<Instant>,
     next_vm: Instant,
     poll: Duration,
@@ -468,6 +470,7 @@ impl Runtime {
             current: Arc::default(),
             events: Arc::default(),
             loading: false,
+            wake_refresh: false,
             next_refresh: Some(Instant::now()),
             next_vm: Instant::now() + VM_EVERY,
             poll: POLL,
@@ -555,7 +558,7 @@ impl Runtime {
             while let Ok((generation, msg)) = self.rx.try_recv() {
                 self.on_tagged(generation, msg);
             }
-            if !self.vm_stopped
+            if (!self.vm_stopped || self.wake_refresh)
                 && !self.loading
                 && self.next_refresh.is_some_and(|t| Instant::now() >= t)
             {
@@ -613,6 +616,7 @@ impl Runtime {
         self.close_events();
         self.close_logs();
         self.loading = false;
+        self.wake_refresh = false;
         self.asked_features = false;
         self.app.live = false;
         let selected_image = if self.app.tab == Kind::Images {
@@ -884,10 +888,7 @@ impl Runtime {
     }
 
     fn refresh(&mut self) {
-        self.refresh_with(true);
-    }
-
-    fn refresh_with(&mut self, observing: bool) {
+        let observing = !std::mem::take(&mut self.wake_refresh);
         self.loading = true;
         self.next_refresh = None;
         let (tx, docker) = (self.sender(), self.target.is_docker());
@@ -1035,6 +1036,7 @@ impl Runtime {
         self.pending_search = None;
         // Make sure it answers (podbag may start; Docker never does), then the lists.
         self.loading = true;
+        self.wake_refresh = false;
         self.next_refresh = None;
         let (target, exe, client, tx) = (
             self.target.clone(),
@@ -1159,10 +1161,9 @@ impl Runtime {
             }
             Effect::Refresh => {
                 if cfg!(any(target_os = "linux", windows)) {
-                    self.refresh_with(false);
-                } else {
-                    self.soon(Duration::ZERO);
+                    self.wake_refresh = true;
                 }
+                self.soon(Duration::ZERO);
             }
             Effect::CloseLogs => self.close_logs(),
             Effect::SwitchEngine => self.switch_engine(),
@@ -1713,6 +1714,26 @@ mod tests {
             rt.app.message,
             Some((podbag::client::choice::docker_down().to_string(), true))
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_explicit_refresh_waits_for_the_pending_observation() {
+        let engine = FakeEngine::start(small_engine);
+        let mut rt = one_engine(&engine, Arc::new(|_| None), None);
+        rt.asked_features = true;
+        rt.loading = true;
+        rt.next_refresh = None;
+        rt.apply(Effect::Refresh);
+        assert!(rt.loading && rt.wake_refresh && rt.next_refresh.is_some());
+        assert!(rt.rx.try_recv().is_err());
+
+        rt.on_msg(Msg::ObservedLists(Ok(Lists::default())));
+        assert!(!rt.loading && rt.wake_refresh);
+        rt.refresh();
+        assert!(rt.loading && !rt.wake_refresh);
+        let msg = wait_for(&mut rt, |msg| matches!(msg, Msg::Lists(_)));
+        assert!(matches!(msg, Msg::Lists(Ok(_))));
     }
 
     /// Engines with only `engine`, and the given login and auth.
