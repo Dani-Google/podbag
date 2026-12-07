@@ -18,6 +18,7 @@ pub const ENGINE: &str = "/usr/local/bin/podbag";
 const DRIVE_MOUNT: &str = "/bin/mount";
 pub const INSTALL_DRIVE_MOUNT: &str = "__wsl-install-drive-mount";
 pub const IDLE_PROBE: &str = "__wsl-idle-probe";
+pub const KEEPALIVE: &str = "__wsl-keepalive";
 pub const COMMAND_ENV: &str = "PODBAG_WSL_COMMAND";
 pub const OBSERVER_READY: u8 = 1;
 
@@ -58,6 +59,13 @@ pub fn idle_probe() -> io::Result<()> {
     if crate::idle::workloads_busy(&dirs) {
         return Ok(());
     }
+    keepalive()
+}
+
+/// A host-owned WSL connection keeps the distribution alive even while Podbag's
+/// detached Linux processes have no other Windows client. Closing stdin releases it.
+#[cfg(target_os = "linux")]
+pub fn keepalive() -> io::Result<()> {
     let mut stdout = io::stdout().lock();
     stdout.write_all(&[OBSERVER_READY])?;
     stdout.flush()?;

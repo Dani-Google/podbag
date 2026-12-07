@@ -2883,6 +2883,8 @@ docker buildx build --load -t app .
   once its work has finished. The next engine command starts it again. Set
   `PODBAG_VM_IDLE` in seconds (`0` disables sleep). Desktop and TUI can watch during
   idle time. Other WSL distributions keep running.
+- Podbag keeps its WSL connection open while the engine is awake, allowing detached
+  containers to continue running between CLI commands.
 - WSL's CPUs and memory are set for all distributions at once, in
   `%UserProfile%\.wslconfig`. podbag does not change them, so there is no `vm set` on
   Windows.

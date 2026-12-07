@@ -146,16 +146,12 @@ impl Activity {
         ensure()?;
         let _ = activity.set_modified(SystemTime::now());
         let timeout = crate::idle::vm_timeout();
-        if timeout.is_zero() {
-            let _ = std::fs::remove_file(idle_state());
-        } else {
-            // The monitor reads the current timeout, including changes between commands.
-            if let Err(e) = std::fs::write(idle_state(), timeout.as_secs().to_string())
-                .map_err(|e| e.to_string())
-                .and_then(|()| start_monitor())
-            {
-                eprintln!("podbag: cannot start the WSL sleep monitor: {e}");
-            }
+        // Even with sleep disabled, a Windows client must keep detached workloads alive.
+        if let Err(e) = std::fs::write(idle_state(), timeout.as_secs().to_string())
+            .map_err(|e| e.to_string())
+            .and_then(|()| start_monitor())
+        {
+            eprintln!("podbag: cannot start the WSL sleep monitor: {e}");
         }
         Ok(Activity(activity))
     }
@@ -249,6 +245,20 @@ pub fn idle_monitor() -> Result<(), String> {
     }
     let activity = state_lock("activity.lock")?;
     let mut last_active = None;
+    let mut guest = {
+        let _lifecycle = lifecycle()?;
+        if idle_timeout().is_none() {
+            drop(monitor);
+            return Ok(());
+        }
+        match Keepalive::start() {
+            Ok(guest) => guest,
+            Err(error) => {
+                drop(monitor);
+                return Err(error);
+            }
+        }
+    };
     loop {
         std::thread::sleep(Duration::from_secs(1));
         match activity.try_lock() {
@@ -260,13 +270,18 @@ pub fn idle_monitor() -> Result<(), String> {
             Err(e) => return Err(e.to_string()),
         }
         let _lifecycle = lifecycle()?;
-        let timeout: u64 = std::fs::read_to_string(idle_state())
-            .ok()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(0);
-        if timeout == 0 {
+        let Some(timeout) = idle_timeout() else {
             drop(monitor);
             return Ok(());
+        };
+        if guest.0.try_wait().map_err(|e| e.to_string())?.is_some() {
+            // A direct WSL stop or crash must not be able to wake itself again.
+            if !running()? {
+                let _ = std::fs::remove_file(idle_state());
+                drop(monitor);
+                return Ok(());
+            }
+            guest = Keepalive::start()?;
         }
         let elapsed = activity
             .metadata()
@@ -276,7 +291,7 @@ pub fn idle_monitor() -> Result<(), String> {
             .elapsed()
             .unwrap_or_default()
             .min(last_active.map_or(Duration::MAX, |last| last.elapsed()));
-        let due = idle_for >= Duration::from_secs(timeout);
+        let due = timeout > 0 && idle_for >= Duration::from_secs(timeout);
         if due && sleep().unwrap_or(false) {
             std::fs::write(idle_state(), "standby").map_err(|e| e.to_string())?;
             // Let the next active command start a monitor as soon as it gets its lock.
@@ -288,6 +303,46 @@ pub fn idle_monitor() -> Result<(), String> {
         if due {
             std::thread::sleep(Duration::from_secs(4));
         }
+    }
+}
+
+fn idle_timeout() -> Option<u64> {
+    std::fs::read_to_string(idle_state()).ok()?.parse().ok()
+}
+
+/// WSL may automatically terminate a distribution with no Windows client, even
+/// when detached Linux processes still run. Keep a client until Podbag can sleep.
+struct Keepalive(std::process::Child);
+
+impl Keepalive {
+    fn start() -> Result<Self, String> {
+        let mut child = wsl()
+            .args(["-d", DISTRO, "--exec", ENGINE, wsl::KEEPALIVE])
+            .creation_flags(NO_WINDOW)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if child
+            .stdout
+            .take()
+            .is_some_and(|stdout| ready(stdout, Duration::from_secs(60)))
+        {
+            Ok(Self(child))
+        } else {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err("cannot keep the Podbag WSL distribution running".into())
+        }
+    }
+}
+
+impl Drop for Keepalive {
+    fn drop(&mut self) {
+        drop(self.0.stdin.take());
+        let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 

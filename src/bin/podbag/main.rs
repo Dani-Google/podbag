@@ -82,6 +82,13 @@ fn main() {
         std::process::exit(i32::from(podbag::wsl::idle_probe().is_err()));
     }
     #[cfg(target_os = "linux")]
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == podbag::wsl::KEEPALIVE)
+    {
+        std::process::exit(i32::from(podbag::wsl::keepalive().is_err()));
+    }
+    #[cfg(target_os = "linux")]
     if let Some(result) = podbag::wsl::drive_mount_command(std::env::args_os()) {
         if let Err(err) = result {
             eprintln!("podbag: cannot mount the WSL drive: {err}");
