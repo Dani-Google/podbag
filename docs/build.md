@@ -27,7 +27,7 @@
 
 ## Linux
 
-### glibc build
+### Quick build
 
 ```sh
 cargo build --release
@@ -38,7 +38,7 @@ sudo install -m 0755 target/release/podbag /usr/local/bin/podbag
   and are built on Debian 12.
 - `cargo install podbag` gives the same program from crates.io.
 
-### Static musl build
+### Static build
 
 - Release files use the `-linux-musl` suffix. The existing `-linux` filenames
   also provide this static build.
