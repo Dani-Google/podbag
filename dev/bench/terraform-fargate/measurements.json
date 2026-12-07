@@ -1,0 +1,991 @@
+{
+  "units": {
+    "storage": "bytes",
+    "duration": "seconds"
+  },
+  "environment": {
+    "measurement_date": "2026-12-08",
+    "time_zone": "Asia/Seoul",
+    "host_arch": "Darwin ARM64",
+    "podbag": "0.5.2",
+    "aws_cli": "2.32.1",
+    "docker_cli": "29.10.1",
+    "linux_guests": {
+      "docker": {
+        "kernel": "6.8.0-117-generic",
+        "vcpus": 5,
+        "reported_memory_kib": 6053068
+      },
+      "podbag": {
+        "kernel": "6.18.64-podbag",
+        "vcpus": 5,
+        "reported_memory_kib": 6141428
+      }
+    },
+    "execution_order": [
+      "cli",
+      "docker",
+      "podbag",
+      "dedup",
+      "aws"
+    ],
+    "network_verification": "ALB /healthz matcher 200 and a task-local HTTP body check, correlated to the two current log streams",
+    "task_cpu_units": 256,
+    "task_reserved_memory_mib": 512
+  },
+  "aws_cli_installation": {
+    "before": {
+      "disk_bytes": 209342464,
+      "cache": {
+        "resident_bytes": 29065216,
+        "logical_bytes": 187439980,
+        "files": 7566,
+        "page_bytes": 16384
+      }
+    },
+    "after": {
+      "disk_bytes": 209342464,
+      "cache": {
+        "resident_bytes": 25608192,
+        "logical_bytes": 187439980,
+        "files": 7566,
+        "page_bytes": 16384
+      }
+    }
+  },
+  "terraform": "1.10.0",
+  "aws_provider": "5.0.0",
+  "foundations": {
+    "dev-seoul": {
+      "foundation": {
+        "seconds": 161.331,
+        "summary": "27 added, 0 changed, 0 destroyed."
+      },
+      "destroy": {
+        "seconds": 181.179,
+        "summary": "27 destroyed."
+      }
+    },
+    "prod-seoul": {
+      "foundation": {
+        "seconds": 152.643,
+        "summary": "27 added, 0 changed, 0 destroyed."
+      },
+      "destroy": {
+        "seconds": 151.962,
+        "summary": "27 destroyed."
+      }
+    },
+    "prod-tokyo": {
+      "foundation": {
+        "seconds": 164.038,
+        "summary": "27 added, 0 changed, 0 destroyed."
+      },
+      "destroy": {
+        "seconds": 164.577,
+        "summary": "27 destroyed."
+      }
+    }
+  },
+  "regional_compressed_image_bytes": {
+    "ap-northeast-1": 1902893,
+    "ap-northeast-2": 1902893
+  },
+  "provider_mirrors": {
+    "cli": {
+      "before": {
+        "resident_bytes": 407683072,
+        "logical_bytes": 1223046774,
+        "files": 3,
+        "page_bytes": 16384
+      },
+      "after": {
+        "resident_bytes": 105644032,
+        "logical_bytes": 1223046774,
+        "files": 3,
+        "page_bytes": 16384
+      },
+      "disk_bytes": 1223049216
+    },
+    "docker": {
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "after": {
+        "resident_bytes": 1033568256,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "disk_bytes": 1033654272
+    },
+    "podbag": {
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "after": {
+        "resident_bytes": 1033568256,
+        "logical_bytes": 1033568256,
+        "files": 3,
+        "page_bytes": 4096
+      },
+      "disk_bytes": 1033646080
+    },
+    "dedup": {
+      "before": {
+        "resident_bytes": 0,
+        "logical_bytes": 344522752,
+        "files": 1,
+        "page_bytes": 4096
+      },
+      "after": {
+        "resident_bytes": 344522752,
+        "logical_bytes": 344522752,
+        "files": 1,
+        "page_bytes": 4096
+      },
+      "disk_bytes": 344612864
+    }
+  },
+  "docker_hard_link_control": {
+    "before": {
+      "resident_bytes": 0,
+      "logical_bytes": 344522752,
+      "files": 1,
+      "page_bytes": 4096
+    },
+    "after": {
+      "resident_bytes": 344522752,
+      "logical_bytes": 344522752,
+      "files": 1,
+      "page_bytes": 4096
+    },
+    "disk_bytes": 344608768,
+    "offline_inits": 3,
+    "distinct_provider_inodes": 1
+  },
+  "service_cycles": [
+    {
+      "root": "dev-seoul",
+      "region": "ap-northeast-2",
+      "method": "aws",
+      "inspect": {
+        "seconds": 0.629,
+        "peak_rss_bytes": 91996160,
+        "max_processes": 1,
+        "samples": 43
+      },
+      "create_command": {
+        "seconds": 1.385,
+        "peak_rss_bytes": 91406336,
+        "max_processes": 1,
+        "samples": 97
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 438272,
+            "cgroup_used_bytes": 2482176,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 413696,
+            "cgroup_used_bytes": 2002944,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 60.834,
+      "delete_command": {
+        "seconds": 1.742,
+        "peak_rss_bytes": 91242496,
+        "max_processes": 1,
+        "samples": 122
+      },
+      "delete_to_absent_s": 273.908
+    },
+    {
+      "root": "prod-seoul",
+      "region": "ap-northeast-2",
+      "method": "aws",
+      "inspect": {
+        "seconds": 0.715,
+        "peak_rss_bytes": 91570176,
+        "max_processes": 1,
+        "samples": 50
+      },
+      "create_command": {
+        "seconds": 1.34,
+        "peak_rss_bytes": 91258880,
+        "max_processes": 1,
+        "samples": 95
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 446464,
+            "cgroup_used_bytes": 2445312,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 1949696,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 54.794,
+      "delete_command": {
+        "seconds": 2.383,
+        "peak_rss_bytes": 75350016,
+        "max_processes": 1,
+        "samples": 25
+      },
+      "delete_to_absent_s": 240.043
+    },
+    {
+      "root": "prod-tokyo",
+      "region": "ap-northeast-1",
+      "method": "aws",
+      "inspect": {
+        "seconds": 0.838,
+        "peak_rss_bytes": 91848704,
+        "max_processes": 1,
+        "samples": 59
+      },
+      "create_command": {
+        "seconds": 1.587,
+        "peak_rss_bytes": 91340800,
+        "max_processes": 1,
+        "samples": 111
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 1802240,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 2097152,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 45.061,
+      "delete_command": {
+        "seconds": 0.779,
+        "peak_rss_bytes": 91324416,
+        "max_processes": 1,
+        "samples": 54
+      },
+      "delete_to_absent_s": 231.443
+    },
+    {
+      "root": "dev-seoul",
+      "region": "ap-northeast-2",
+      "method": "cli",
+      "init": {
+        "seconds": 0.421,
+        "peak_rss_bytes": 54902784,
+        "max_processes": 1,
+        "samples": 30
+      },
+      "plan": {
+        "seconds": 1.447,
+        "peak_rss_bytes": 462405632,
+        "max_processes": 2,
+        "samples": 104
+      },
+      "create_command": {
+        "seconds": 2.256,
+        "peak_rss_bytes": 421593088,
+        "max_processes": 2,
+        "samples": 166
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 405504,
+            "cgroup_used_bytes": 1986560,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 421888,
+            "cgroup_used_bytes": 2097152,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 54.978,
+      "delete_command": {
+        "seconds": 232.615,
+        "peak_rss_bytes": 460308480,
+        "max_processes": 2,
+        "samples": 16706
+      },
+      "delete_to_absent_s": 233.565
+    },
+    {
+      "root": "prod-seoul",
+      "region": "ap-northeast-2",
+      "method": "cli",
+      "init": {
+        "seconds": 0.411,
+        "peak_rss_bytes": 54460416,
+        "max_processes": 1,
+        "samples": 30
+      },
+      "plan": {
+        "seconds": 1.494,
+        "peak_rss_bytes": 475152384,
+        "max_processes": 2,
+        "samples": 111
+      },
+      "create_command": {
+        "seconds": 2.266,
+        "peak_rss_bytes": 421445632,
+        "max_processes": 2,
+        "samples": 165
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 1777664,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 1970176,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 71.199,
+      "delete_command": {
+        "seconds": 232.136,
+        "peak_rss_bytes": 459915264,
+        "max_processes": 2,
+        "samples": 16659
+      },
+      "delete_to_absent_s": 233.019
+    },
+    {
+      "root": "prod-tokyo",
+      "region": "ap-northeast-1",
+      "method": "cli",
+      "init": {
+        "seconds": 0.415,
+        "peak_rss_bytes": 54181888,
+        "max_processes": 1,
+        "samples": 31
+      },
+      "plan": {
+        "seconds": 1.606,
+        "peak_rss_bytes": 461701120,
+        "max_processes": 2,
+        "samples": 120
+      },
+      "create_command": {
+        "seconds": 2.585,
+        "peak_rss_bytes": 429735936,
+        "max_processes": 2,
+        "samples": 186
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 417792,
+            "cgroup_used_bytes": 2002944,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 2146304,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 45.422,
+      "delete_command": {
+        "seconds": 245.629,
+        "peak_rss_bytes": 469893120,
+        "max_processes": 2,
+        "samples": 17626
+      },
+      "delete_to_absent_s": 246.775
+    },
+    {
+      "root": "dev-seoul",
+      "region": "ap-northeast-2",
+      "method": "docker",
+      "init": {
+        "seconds": 1.149,
+        "peak_rss_bytes": 57569280,
+        "max_processes": 1,
+        "samples": 92
+      },
+      "plan": {
+        "seconds": 1.813,
+        "peak_rss_bytes": 469975040,
+        "max_processes": 2,
+        "samples": 154
+      },
+      "create_command": {
+        "seconds": 2.502,
+        "peak_rss_bytes": 426749952,
+        "max_processes": 2,
+        "samples": 204
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 1978368,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 446464,
+            "cgroup_used_bytes": 2424832,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 54.964,
+      "delete_command": {
+        "seconds": 242.675,
+        "peak_rss_bytes": 491237376,
+        "max_processes": 2,
+        "samples": 18268
+      },
+      "delete_to_absent_s": 243.592
+    },
+    {
+      "root": "prod-seoul",
+      "region": "ap-northeast-2",
+      "method": "docker",
+      "init": {
+        "seconds": 1.18,
+        "peak_rss_bytes": 58937344,
+        "max_processes": 1,
+        "samples": 91
+      },
+      "plan": {
+        "seconds": 1.775,
+        "peak_rss_bytes": 463437824,
+        "max_processes": 2,
+        "samples": 150
+      },
+      "create_command": {
+        "seconds": 2.38,
+        "peak_rss_bytes": 460771328,
+        "max_processes": 2,
+        "samples": 192
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 442368,
+            "cgroup_used_bytes": 2400256,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 1789952,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 66.531,
+      "delete_command": {
+        "seconds": 284.595,
+        "peak_rss_bytes": 471961600,
+        "max_processes": 2,
+        "samples": 21425
+      },
+      "delete_to_absent_s": 285.47
+    },
+    {
+      "root": "prod-tokyo",
+      "region": "ap-northeast-1",
+      "method": "docker",
+      "init": {
+        "seconds": 1.164,
+        "peak_rss_bytes": 59047936,
+        "max_processes": 1,
+        "samples": 91
+      },
+      "plan": {
+        "seconds": 2.052,
+        "peak_rss_bytes": 468262912,
+        "max_processes": 2,
+        "samples": 180
+      },
+      "create_command": {
+        "seconds": 2.831,
+        "peak_rss_bytes": 447975424,
+        "max_processes": 2,
+        "samples": 224
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 1957888,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 1769472,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 51.848,
+      "delete_command": {
+        "seconds": 228.062,
+        "peak_rss_bytes": 499163136,
+        "max_processes": 2,
+        "samples": 17283
+      },
+      "delete_to_absent_s": 230.347
+    },
+    {
+      "root": "dev-seoul",
+      "region": "ap-northeast-2",
+      "method": "podbag",
+      "init": {
+        "seconds": 0.734,
+        "peak_rss_bytes": 59932672,
+        "max_processes": 1,
+        "samples": 66
+      },
+      "plan": {
+        "seconds": 2.105,
+        "peak_rss_bytes": 464125952,
+        "max_processes": 2,
+        "samples": 195
+      },
+      "create_command": {
+        "seconds": 2.127,
+        "peak_rss_bytes": 455634944,
+        "max_processes": 2,
+        "samples": 190
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 446464,
+            "cgroup_used_bytes": 2383872,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 417792,
+            "cgroup_used_bytes": 2101248,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 49.126,
+      "delete_command": {
+        "seconds": 232.026,
+        "peak_rss_bytes": 501280768,
+        "max_processes": 2,
+        "samples": 19143
+      },
+      "delete_to_absent_s": 233.486
+    },
+    {
+      "root": "prod-seoul",
+      "region": "ap-northeast-2",
+      "method": "podbag",
+      "init": {
+        "seconds": 0.689,
+        "peak_rss_bytes": 60485632,
+        "max_processes": 1,
+        "samples": 62
+      },
+      "plan": {
+        "seconds": 2.087,
+        "peak_rss_bytes": 462508032,
+        "max_processes": 2,
+        "samples": 192
+      },
+      "create_command": {
+        "seconds": 2.051,
+        "peak_rss_bytes": 459751424,
+        "max_processes": 2,
+        "samples": 179
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 405504,
+            "cgroup_used_bytes": 1781760,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 421888,
+            "cgroup_used_bytes": 2191360,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 78.763,
+      "delete_command": {
+        "seconds": 232.94,
+        "peak_rss_bytes": 493568000,
+        "max_processes": 2,
+        "samples": 19154
+      },
+      "delete_to_absent_s": 233.882
+    },
+    {
+      "root": "prod-tokyo",
+      "region": "ap-northeast-1",
+      "method": "podbag",
+      "init": {
+        "seconds": 0.73,
+        "peak_rss_bytes": 59543552,
+        "max_processes": 1,
+        "samples": 65
+      },
+      "plan": {
+        "seconds": 2.266,
+        "peak_rss_bytes": 473198592,
+        "max_processes": 2,
+        "samples": 205
+      },
+      "create_command": {
+        "seconds": 2.818,
+        "peak_rss_bytes": 442593280,
+        "max_processes": 2,
+        "samples": 240
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 1765376,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 2007040,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 60.795,
+      "delete_command": {
+        "seconds": 228.078,
+        "peak_rss_bytes": 514625536,
+        "max_processes": 2,
+        "samples": 18830
+      },
+      "delete_to_absent_s": 229.51
+    },
+    {
+      "root": "dev-seoul",
+      "region": "ap-northeast-2",
+      "method": "dedup",
+      "init": {
+        "seconds": 0.485,
+        "peak_rss_bytes": 61820928,
+        "max_processes": 1,
+        "samples": 41
+      },
+      "plan": {
+        "seconds": 2.353,
+        "peak_rss_bytes": 485998592,
+        "max_processes": 2,
+        "samples": 211
+      },
+      "create_command": {
+        "seconds": 2.12,
+        "peak_rss_bytes": 459157504,
+        "max_processes": 2,
+        "samples": 181
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 425984,
+            "cgroup_used_bytes": 1953792,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 442368,
+            "cgroup_used_bytes": 2416640,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 60.412,
+      "delete_command": {
+        "seconds": 231.995,
+        "peak_rss_bytes": 499228672,
+        "max_processes": 2,
+        "samples": 19179
+      },
+      "delete_to_absent_s": 234.045
+    },
+    {
+      "root": "prod-seoul",
+      "region": "ap-northeast-2",
+      "method": "dedup",
+      "init": {
+        "seconds": 0.482,
+        "peak_rss_bytes": 61591552,
+        "max_processes": 1,
+        "samples": 42
+      },
+      "plan": {
+        "seconds": 2.366,
+        "peak_rss_bytes": 482652160,
+        "max_processes": 2,
+        "samples": 209
+      },
+      "create_command": {
+        "seconds": 2.099,
+        "peak_rss_bytes": 463998976,
+        "max_processes": 2,
+        "samples": 176
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 442368,
+            "cgroup_used_bytes": 2420736,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 409600,
+            "cgroup_used_bytes": 1921024,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 77.12,
+      "delete_command": {
+        "seconds": 231.349,
+        "peak_rss_bytes": 498593792,
+        "max_processes": 2,
+        "samples": 19028
+      },
+      "delete_to_absent_s": 233.046
+    },
+    {
+      "root": "prod-tokyo",
+      "region": "ap-northeast-1",
+      "method": "dedup",
+      "init": {
+        "seconds": 0.477,
+        "peak_rss_bytes": 60088320,
+        "max_processes": 1,
+        "samples": 41
+      },
+      "plan": {
+        "seconds": 1.909,
+        "peak_rss_bytes": 496414720,
+        "max_processes": 2,
+        "samples": 170
+      },
+      "create_command": {
+        "seconds": 2.51,
+        "peak_rss_bytes": 457256960,
+        "max_processes": 2,
+        "samples": 219
+      },
+      "validation": {
+        "http_status": 200,
+        "task_observations": [
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 2007040,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          },
+          {
+            "pid1_rss_bytes": 430080,
+            "cgroup_used_bytes": 2060288,
+            "cgroup_file_cache_bytes": 8192,
+            "root_fs_used_bytes": 528056320
+          }
+        ],
+        "http_check": "ALB /healthz matcher 200 and per-task loopback body",
+        "healthy_targets": 2,
+        "task_az_count": 2,
+        "fargate_tasks": 2,
+        "image_digest_ok": true
+      },
+      "create_to_http_s": 45.418,
+      "delete_command": {
+        "seconds": 235.147,
+        "peak_rss_bytes": 524468224,
+        "max_processes": 2,
+        "samples": 19403
+      },
+      "delete_to_absent_s": 236.583
+    }
+  ],
+  "cleanup": {
+    "ap-northeast-1": {
+      "vpcs": 0,
+      "endpoints": 0,
+      "albs": 0,
+      "target_groups": 0,
+      "clusters": 0,
+      "logs": 0,
+      "active_task_definitions": 0,
+      "internet_gateways": 0,
+      "NetworkInterfaces": 0,
+      "Subnets": 0,
+      "RouteTables": 0,
+      "SecurityGroups": 0,
+      "NetworkAcls": 0,
+      "ecr": 0
+    },
+    "ap-northeast-2": {
+      "vpcs": 0,
+      "endpoints": 0,
+      "albs": 0,
+      "target_groups": 0,
+      "clusters": 0,
+      "logs": 0,
+      "active_task_definitions": 0,
+      "internet_gateways": 0,
+      "NetworkInterfaces": 0,
+      "Subnets": 0,
+      "RouteTables": 0,
+      "SecurityGroups": 0,
+      "NetworkAcls": 0,
+      "ecr": 0
+    },
+    "iam_roles": 0
+  },
+  "task_definition_revisions_pending_aws_deletion_at_audit": {
+    "ap-northeast-1": 2,
+    "ap-northeast-2": 4
+  }
+}

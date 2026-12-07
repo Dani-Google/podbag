@@ -1,0 +1,7 @@
+.fargate.*
+.current-run
+__pycache__/
+.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars.json

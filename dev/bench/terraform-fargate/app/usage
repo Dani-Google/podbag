@@ -1,0 +1,17 @@
+#!/bin/sh
+# Numeric container counters only. The listener accepts requests from the test client.
+number() { awk -v key="$2" '$1==key {print $2; found=1; exit} END {if(!found) print "null"}' "$1"; }
+rss=$(awk '/^VmRSS:/ {print $2*1024}' /proc/1/status)
+if test -r /sys/fs/cgroup/memory.current; then
+  used=$(cat /sys/fs/cgroup/memory.current)
+  file=$(number /sys/fs/cgroup/memory.stat file)
+elif test -r /sys/fs/cgroup/memory/memory.usage_in_bytes; then
+  used=$(cat /sys/fs/cgroup/memory/memory.usage_in_bytes)
+  file=$(number /sys/fs/cgroup/memory/memory.stat cache)
+else
+  used=null
+  file=null
+fi
+fs=$(df -Pk / | awk 'END { printf "%.0f", $3*1024 }')
+printf 'Content-Type: application/json\r\nCache-Control: no-store\r\n\r\n'
+printf '{"pid1_rss_bytes":%s,"cgroup_used_bytes":%s,"cgroup_file_cache_bytes":%s,"root_fs_used_bytes":%s}\n' "${rss:-null}" "${used:-null}" "${file:-null}" "${fs:-null}"
