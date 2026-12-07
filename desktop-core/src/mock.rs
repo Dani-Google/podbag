@@ -2301,6 +2301,16 @@ impl Api for Mock {
         Ok(())
     }
 
+    fn terraform(
+        &self,
+        _token: u64,
+        path: &str,
+        _version: &str,
+        action: crate::terraform::Action,
+    ) -> Result<String, String> {
+        Ok(format!("terraform {} · {path}", action.name()))
+    }
+
     /// Start fails when Ollama is `missing`; a run waits for the gate.
     fn models(&self, action: model_runner::Action) -> Result<Reply, Failure> {
         use model_runner::Action;

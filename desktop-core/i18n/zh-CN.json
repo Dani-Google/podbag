@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Terraform 项目目录（绝对路径）",
+  "tf.version": "AWS 提供程序版本",
+  "tf.help": "init 在项目之间共享已验证的 AWS 提供程序。留空版本可使用常规安装。目录必须可从 Podbag 访问。",
+  "tf.local": "请选择本地 Podbag 引擎。",
   "kube.installTitle": "安装本地 Kubernetes",
   "kube.viewResources": "查看资源",
   "kube.manageLocal": "管理本地集群",

@@ -370,6 +370,7 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
         }
     }
     for (page, icon, key) in [
+        (Page::Terraform, Icon::Volumes, "nav.terraform"),
         (Page::Models, Icon::Vm, "nav.models"),
         (Page::Extensions, Icon::Extensions, "nav.extensions"),
     ] {

@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Каталог проекта Terraform (абсолютный путь)",
+  "tf.version": "Версия провайдера AWS",
+  "tf.help": "init использует общие проверенные файлы провайдера AWS. Оставьте версию пустой для обычной установки. Каталог должен быть доступен Podbag.",
+  "tf.local": "Выберите локальный движок Podbag.",
   "kube.installTitle": "Установить Kubernetes локально",
   "kube.viewResources": "Посмотреть ресурсы",
   "kube.manageLocal": "Управление локальным кластером",

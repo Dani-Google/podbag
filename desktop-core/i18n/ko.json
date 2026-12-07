@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Terraform 프로젝트 폴더 (절대 경로)",
+  "tf.version": "AWS 프로바이더 버전",
+  "tf.help": "init은 검증한 AWS 프로바이더 파일을 프로젝트 간에 공유합니다. 버전을 비우면 프로젝트의 기본 설치 방식을 사용합니다. PODBAG에서 접근할 수 있는 폴더를 입력하세요.",
+  "tf.local": "Terraform을 실행하려면 로컬 PODBAG 엔진을 선택하세요.",
   "kube.installTitle": "로컬 쿠버네티스 설치",
   "kube.viewResources": "리소스 보기",
   "kube.manageLocal": "로컬 클러스터 관리",

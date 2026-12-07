@@ -28,6 +28,7 @@ pub mod run;
 pub mod settings;
 pub mod settings_search;
 pub mod sync_shares;
+pub mod terraform;
 pub mod training;
 pub mod training_search;
 pub mod updates;
@@ -49,6 +50,7 @@ pub fn paint_main(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         Page::Training => training::paint(d, ui, r),
         Page::LabContainers | Page::LabVolumes => practice::paint(d, ui, r),
         Page::Migrate => migrate::paint(d, ui, r),
+        Page::Terraform => terraform::paint(d, ui, r),
         Page::Models => models::paint(d, ui, r),
         Page::Extensions => extensions::paint(d, ui, r),
         page => {

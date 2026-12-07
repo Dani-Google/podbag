@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Thư mục dự án Terraform (đường dẫn tuyệt đối)",
+  "tf.version": "Phiên bản trình cung cấp AWS",
+  "tf.help": "init chia sẻ các tệp AWS đã xác minh giữa các dự án. Để trống phiên bản để dùng cách cài đặt thông thường. Podbag phải truy cập được thư mục này.",
+  "tf.local": "Chọn bộ máy Podbag cục bộ.",
   "kube.installTitle": "Cài đặt Kubernetes cục bộ",
   "kube.viewResources": "Xem tài nguyên",
   "kube.manageLocal": "Quản lý cụm cục bộ",

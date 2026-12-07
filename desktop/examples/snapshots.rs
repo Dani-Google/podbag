@@ -66,6 +66,7 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         ],
         1200.,
     ),
+    ("terraform", &["nav terraform"], 1200.),
     ("models", &["nav models"], 1200.),
     (
         "models-report",

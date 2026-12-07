@@ -48,6 +48,7 @@ pub enum Page {
     Networks,
     /// The local model runner.
     Models,
+    Terraform,
     Extensions,
     Training,
     /// The practice session's containers and volumes (Training).
@@ -58,13 +59,14 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 12] = [
+    pub const ALL: [Page; 13] = [
         Page::Migrate,
         Page::Containers,
         Page::Images,
         Page::Volumes,
         Page::Networks,
         Page::Models,
+        Page::Terraform,
         Page::Extensions,
         Page::Training,
         Page::LabContainers,
@@ -100,6 +102,7 @@ impl Page {
             Page::Volumes => "volumes",
             Page::Networks => "networks",
             Page::Models => "models",
+            Page::Terraform => "terraform",
             Page::Extensions => "extensions",
             Page::Training => "training",
             Page::LabContainers => "lab-containers",
@@ -358,6 +361,7 @@ pub struct Desktop {
     pub network_settings: views::network_settings::Form,
     pub registry_proxy: views::registry_proxy::Form,
     pub run: views::run::RunState,
+    pub terraform: views::terraform::State,
     pub models: views::models::ModelsState,
     pub settings_search: views::settings_search::SettingsSearch,
     pub sync: views::sync_shares::SyncState,
@@ -483,6 +487,7 @@ impl Desktop {
             network_settings: views::network_settings::Form::default(),
             registry_proxy: views::registry_proxy::Form::default(),
             run: views::run::RunState::default(),
+            terraform: Default::default(),
             models: views::models::ModelsState::default(),
             settings_search: views::settings_search::SettingsSearch::default(),
             sync: views::sync_shares::SyncState::default(),

@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Terraform プロジェクトの絶対パス",
+  "tf.version": "AWS プロバイダーのバージョン",
+  "tf.help": "init は検証済みの AWS プロバイダーを共有します。通常のインストールにはバージョンを空にしてください。Podbag からアクセス可能なフォルダーを指定してください。",
+  "tf.local": "ローカルの Podbag エンジンを選択してください。",
   "kube.installTitle": "ローカル Kubernetes をインストール",
   "kube.viewResources": "リソースを表示",
   "kube.manageLocal": "ローカルクラスターを管理",

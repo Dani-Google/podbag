@@ -64,6 +64,19 @@ fn key(h: &mut H, k: NamedKey) {
 }
 
 #[test]
+fn terraform_runs_the_selected_project_from_the_sidebar() {
+    let mut h = window();
+    h.click_id(shell::nav_id(Page::Terraform));
+    h.click_id(Id::of("tf-path"));
+    type_text(&mut h, "/tmp/example project");
+    for action in ["init", "validate", "plan"] {
+        h.click_id(Id::of(("terraform", action)));
+        wake(&mut h);
+        assert!(h.shows(&format!("terraform {action} · /tmp/example project")));
+    }
+}
+
+#[test]
 fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
     let h = start_window(MockOptions::default());
     assert_eq!(app(&h).page, Page::Migrate, "Migrate is the start page");
@@ -76,6 +89,7 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
         Page::Images,
         Page::Volumes,
         Page::Networks,
+        Page::Terraform,
         Page::Models,
         Page::Training,
         Page::Migrate,

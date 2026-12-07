@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Folder ng proyekto ng Terraform (absolute path)",
+  "tf.version": "Bersyon ng AWS provider",
+  "tf.help": "Ibinabahagi ng init ang mga na-verify na file ng AWS provider. Iwang blangko ang bersyon para sa karaniwang pag-install. Kailangang ma-access ng Podbag ang folder.",
+  "tf.local": "Piliin ang lokal na Podbag engine.",
   "kube.installTitle": "I-install ang lokal na Kubernetes",
   "kube.viewResources": "Tingnan ang mga resource",
   "kube.manageLocal": "Pamahalaan ang lokal na cluster",

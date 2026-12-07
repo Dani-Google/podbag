@@ -1,4 +1,9 @@
 {
+  "nav.terraform": "Terraform",
+  "tf.project": "Directorio del proyecto Terraform (ruta absoluta)",
+  "tf.version": "Versión del proveedor AWS",
+  "tf.help": "init comparte los archivos verificados del proveedor AWS. Deje la versión vacía para la instalación habitual. Podbag debe tener acceso al directorio.",
+  "tf.local": "Seleccione el motor local de Podbag.",
   "kube.installTitle": "Instalar Kubernetes local",
   "kube.viewResources": "Ver recursos",
   "kube.manageLocal": "Administrar el clúster local",

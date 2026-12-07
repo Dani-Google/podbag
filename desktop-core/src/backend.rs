@@ -229,6 +229,14 @@ pub trait Api: Send + Sync {
     /// Copy; `progress` gets each step. Slow: see [`Backend::start_migration`].
     fn migrate(&self, request: &Request, progress: &dyn Fn(&str)) -> Result<(), String>;
 
+    fn terraform(
+        &self,
+        token: u64,
+        path: &str,
+        version: &str,
+        action: crate::terraform::Action,
+    ) -> Result<String, String>;
+
     // Local models.
     /// The local model runner (Ollama): its state after `action`. Only `Start` starts
     /// it, and only `Pull` downloads. Slow.
@@ -630,6 +638,19 @@ impl Api for Desktop {
 
     fn migrate(&self, request: &Request, progress: &dyn Fn(&str)) -> Result<(), String> {
         Desktop::migrate(self, request, progress)
+    }
+
+    fn terraform(
+        &self,
+        token: u64,
+        path: &str,
+        version: &str,
+        action: crate::terraform::Action,
+    ) -> Result<String, String> {
+        if !self.session(token)?.uses_podbag() {
+            return Err("Select the local Podbag engine.".into());
+        }
+        crate::terraform::run(self.podbag(), std::path::Path::new(path), version, action)
     }
 
     fn models(
