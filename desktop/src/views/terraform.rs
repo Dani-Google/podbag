@@ -128,39 +128,50 @@ fn usage_card(d: &Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, usage: MirrorUsa
             &text,
             ui.style().with_size(32.).weight(700),
             accent,
-        ) + 14.;
-        ui.p.fill(Rect::new(x, y + h, w, 1.), ui.theme.line);
-        h += 14.;
-
-        let metrics = [
-            (Icon::Copy, "tf.logical", baseline),
-            (Icon::Volumes, "tf.allocated", actual),
-            (icon, change, delta),
-        ];
-        let stacked = w < 540.;
-        let width = if stacked { w } else { w / 3. };
-        let mut row_h = 0_f32;
-        for (index, (icon, label, bytes)) in metrics.into_iter().enumerate() {
-            let left = if stacked { x } else { x + width * index as f32 };
-            ui.p.icon(icon.id(), Rect::new(left, y + h, 16., 16.), ui.theme.ink2);
-            let label_h = blocks::small(
+        ) + 4.;
+        if baseline > 0 {
+            ui.p.icon(icon.id(), Rect::new(x, y + h + 2., 16., 16.), accent);
+            let detail = format!("{}  {}", d.t(change), mib(delta));
+            h += blocks::text(ui, x + 22., y + h, w - 22., &detail, ui.theme.ink2);
+        }
+        let scale = baseline.max(actual);
+        for (icon, key, bytes, color) in [
+            (Icon::Copy, "tf.logical", baseline, ui.theme.muted),
+            (Icon::Volumes, "tf.allocated", actual, accent),
+        ] {
+            h += 15.;
+            let label = d.t(key);
+            let value = ui.text(&mib(bytes), ui.style().with_size(17.).weight(700));
+            let label_width = w - 22. - value.width - 12.;
+            let stacked = label_width < 90.;
+            ui.p.icon(icon.id(), Rect::new(x, y + h + 2., 16., 16.), color);
+            let label_h = blocks::text(
                 ui,
-                left + 22.,
+                x + 22.,
                 y + h,
-                width - 22.,
-                &d.t(label),
+                if stacked { w - 22. } else { label_width },
+                &label,
                 ui.theme.ink2,
             )
-            .max(16.);
-            let value_h = blocks::heading(ui, left, y + h + label_h + 3., width, &mib(bytes), 21.);
-            let used = label_h + 3. + value_h;
-            if stacked {
-                h += used + 10.;
-            } else {
-                row_h = row_h.max(used);
+            .max(20.);
+            let value_y = if stacked { h + label_h } else { h };
+            ui.p.draw_text(
+                &value,
+                x + (w - value.width).max(0.),
+                y + value_y,
+                ui.theme.ink,
+            );
+            h = (h + label_h).max(value_y + value.height) + 5.;
+
+            let track = Rect::new(x, y + h, w, 10.);
+            ui.p.rounded(track, 5., ui.theme.gray_soft);
+            if bytes > 0 {
+                let width = w * (bytes as f64 / scale as f64) as f32;
+                ui.p.rounded(Rect { w: width, ..track }, 5_f32.min(width / 2.), color);
             }
+            h += track.h;
         }
-        h + row_h
+        h
     })
 }
 
