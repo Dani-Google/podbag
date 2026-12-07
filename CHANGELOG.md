@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.5.2 (2026-12-07)
 
 - Install Podbag on NixOS x86-64 and ARM64 using the repository flake. The NixOS
   module provides the CLI, rootless networking tools and optional Podbag Desktop.
