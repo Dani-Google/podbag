@@ -2,6 +2,7 @@
 //! container actions, dialogs, the pull panel, languages, search and logs.
 
 use podbag_desktop::app::{KubeKind, Tab};
+use podbag_desktop::icons::Icon;
 use podbag_desktop::views::{detail, pull, resources, settings, settings_search, training};
 use podbag_desktop::{Desktop, Options, Page, dialogs, shell};
 use podbag_desktop_core::mock::{Options as MockOptions, Scenario};
@@ -66,7 +67,12 @@ fn key(h: &mut H, k: NamedKey) {
 #[test]
 fn terraform_runs_the_selected_project_from_the_sidebar() {
     let mut h = window();
-    h.click_id(shell::nav_id(Page::Terraform));
+    let nav = shell::nav_id(Page::Terraform);
+    let row = h.hitbox(nav).expect("Terraform sidebar item");
+    assert!(h.scene().layers.iter().flat_map(|l| &l.icons).any(|i| {
+        i.icon == Icon::Terraform.id() && row.contains(podbag_ui::Point::new(i.rect.x, i.rect.y))
+    }));
+    h.click_id(nav);
     h.click_id(Id::of("tf-path"));
     type_text(&mut h, "/tmp/example project");
     for action in ["init", "validate", "plan"] {

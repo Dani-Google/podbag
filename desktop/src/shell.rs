@@ -287,7 +287,12 @@ pub(crate) fn nav_item_reserving(
     } else {
         Rect::new(r.x + 10., r.y + (r.h - 18.) / 2., 18., 18.)
     };
-    ui.p.icon(icon.id(), icon_r, fg);
+    let icon_color = match icon {
+        Icon::Terraform if t.ink.r > t.surface.r => podbag_ui::rgb(0xc3a1f7),
+        Icon::Terraform => podbag_ui::rgb(0x844fba),
+        _ => fg,
+    };
+    ui.p.icon(icon.id(), icon_r, icon_color);
     if !collapsed {
         let mut inner = r.inset(38., 0., 10. + space, 0.);
         if let Some(n) = count {
@@ -370,7 +375,7 @@ fn sidebar_items(d: &mut Desktop, ui: &mut Ui, side: Rect) -> f32 {
         }
     }
     for (page, icon, key) in [
-        (Page::Terraform, Icon::Volumes, "nav.terraform"),
+        (Page::Terraform, Icon::Terraform, "nav.terraform"),
         (Page::Models, Icon::Vm, "nav.models"),
         (Page::Extensions, Icon::Extensions, "nav.extensions"),
     ] {

@@ -61,6 +61,7 @@ pub enum Icon {
     Maximize,
     Restore,
     Sparkle,
+    Terraform,
 }
 
 impl Icon {
@@ -244,6 +245,12 @@ pub fn install() {
         IconDef {
             stroke: "",
             fill: "M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z",
+            width: 0.,
+        },
+        // HashiCorp Flight Icons, terraform-24.svg (24 × 24, currentColor).
+        IconDef {
+            stroke: "",
+            fill: "M2 .6v7.197l6.212 3.6V4.199zM15.107 8.215 8.893 4.617v7.198l6.214 3.6zM15.788 15.414V8.215L22 4.617v7.198zM15.105 23.4l-6.212-3.6v-7.197l6.212 3.6z",
             width: 0.,
         },
     ];
