@@ -236,7 +236,9 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.appearance.palette();
     f.buffer_mut().set_style(area, theme.bar);
     let look = &app.appearance;
-    let state = if app.vm_asleep() {
+    let state = if app.engine_sleeping {
+        look.text("vm.state.standby")
+    } else if app.vm_asleep() {
         look.text("terminal.offline")
     } else if app.live {
         look.text("terminal.live")
@@ -290,12 +292,9 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect) {
         .as_ref()
         .and_then(|_| places.get(docker_at).copied());
     f.render_widget(Paragraph::new(Line::from(spans)), left);
-    let dot = if app.live && !app.vm_asleep() {
-        "●"
-    } else {
-        "○"
-    };
-    let color = if app.vm_asleep() {
+    let asleep = app.vm_asleep() || app.engine_sleeping;
+    let dot = if app.live && !asleep { "●" } else { "○" };
+    let color = if asleep {
         Color::Rgb(246, 197, 122)
     } else if app.live {
         Color::Rgb(143, 224, 190)
@@ -576,6 +575,12 @@ fn columns(
 /// What an empty list says.
 fn empty_text(app: &App) -> Vec<Line<'static>> {
     let theme = app.appearance.palette();
+    if app.engine_sleeping {
+        return vec![
+            Line::styled(app.appearance.text("vm.state.standby"), theme.title()),
+            Line::from(format!("F5 · {}", app.appearance.text("action.start"))),
+        ];
+    }
     if app.vm_asleep() {
         return vec![
             Line::styled(app.appearance.text("terminal.vmUnavailable"), theme.title()),

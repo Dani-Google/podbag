@@ -565,6 +565,10 @@ impl Runtime {
             if Instant::now() >= self.next_vm {
                 self.next_vm = Instant::now() + VM_EVERY;
                 self.app.vm = (self.engines.vm)(&self.target);
+                #[cfg(target_os = "linux")]
+                {
+                    self.app.engine_sleeping = self.target.endpoint.sleeping();
+                }
                 if cfg!(any(target_os = "macos", windows))
                     && self.target.choice == Choice::Podbag
                     && !self.reading_vm
@@ -880,9 +884,13 @@ impl Runtime {
     }
 
     fn refresh(&mut self) {
+        self.refresh_with(self.client.observing());
+    }
+
+    fn refresh_with(&mut self, client: Client) {
         self.loading = true;
         self.next_refresh = None;
-        let (client, tx, docker) = (self.client.clone(), self.sender(), self.target.is_docker());
+        let (tx, docker) = (self.sender(), self.target.is_docker());
         std::thread::spawn(move || {
             tx.send(Msg::Lists(load_text(&client, docker)));
         });
@@ -890,7 +898,7 @@ impl Runtime {
 
     /// The events stream, opened again when it closes. It ends when the engine changes.
     fn watch_events(&self) {
-        let (client, tx, poll) = (self.client.clone(), self.sender(), self.poll);
+        let (client, tx, poll) = (self.client.observing(), self.sender(), self.poll);
         let (current, slot, generation) =
             (self.current.clone(), self.events.clone(), self.generation);
         let mine = move || current.load(Ordering::SeqCst) == generation;
@@ -1139,7 +1147,13 @@ impl Runtime {
                     }
                 }
             }
-            Effect::Refresh => self.soon(Duration::ZERO),
+            Effect::Refresh => {
+                if cfg!(any(target_os = "linux", windows)) {
+                    self.refresh_with(self.client.clone());
+                } else {
+                    self.soon(Duration::ZERO);
+                }
+            }
             Effect::CloseLogs => self.close_logs(),
             Effect::SwitchEngine => self.switch_engine(),
             Effect::Mouse(on) => {

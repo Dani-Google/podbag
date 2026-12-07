@@ -235,6 +235,8 @@ pub struct App {
     pub features: Features,
     /// The events stream is open; otherwise the lists are polled.
     pub live: bool,
+    /// The native API service went idle and can wake on the next command.
+    pub engine_sleeping: bool,
     /// The engine, as shown in the header: `podbag`, `Docker` or a socket's path.
     pub engine: String,
     /// Where its API is, as shown when there is no message.
@@ -319,6 +321,7 @@ impl App {
             busy: None,
             features: Features::default(),
             live: false,
+            engine_sleeping: false,
             engine,
             endpoint,
             vm: None,
@@ -618,6 +621,7 @@ impl App {
         self.searches = Default::default();
         self.history = super::session::History::new(self.tab);
         self.vm_info = None;
+        self.engine_sleeping = false;
         self.search.clear();
         self.mode = Mode::List;
         self.busy = None;

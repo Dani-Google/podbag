@@ -364,20 +364,10 @@ pub fn newer_release() -> Option<Version> {
     let stale =
         last_check().is_none_or(|(at, _)| unix_now().saturating_sub(at) >= CHECK_EVERY.as_secs());
     let off = std::env::var("PODBAG_NO_UPDATE_CHECK").is_ok_and(|v| v == "1");
-    if stale && !off && running_in_wsl_distro().is_none() {
+    if stale && !off && !crate::wsl::managed_engine() {
         let _ = check();
     }
     known_newer()
-}
-
-/// On Windows the engine in podbag's WSL distribution comes with podbag.exe: inside it,
-/// an upgrade is refused (and the UIs do not check).
-fn running_in_wsl_distro() -> Option<()> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let text = std::fs::read_to_string("/etc/os-release").ok()?;
-    text.lines().any(|l| l.trim() == "ID=podbag").then_some(())
 }
 
 /// Download `url` into `out`, at most `limit` bytes; the SHA-256 of what came.
@@ -723,7 +713,7 @@ impl From<&str> for Failure {
 }
 
 fn upgrade(opts: &Options) -> Result<i32, Failure> {
-    if running_in_wsl_distro().is_some() {
+    if crate::wsl::managed_engine() {
         return Err(
             "this is the engine in podbag's WSL distribution: run `podbag upgrade` \
                     in Windows instead; the next command brings the new engine here"

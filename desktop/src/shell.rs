@@ -511,6 +511,9 @@ pub fn engine_state(d: &Desktop) -> (&'static str, String) {
     let Some(e) = &d.engine else {
         return ("checking", d.t("engine.checking"));
     };
+    if e.sleeping {
+        return ("off", d.t("vm.state.standby"));
+    }
     if e.engine != "podbag" {
         return if e.reachable {
             ("ok", d.t("engine.running"))
