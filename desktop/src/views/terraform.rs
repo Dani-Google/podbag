@@ -2,6 +2,7 @@
 use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::Desktop;
+use crate::icons::Icon;
 use podbag_desktop_core::terraform::{Action, IMAGE, MirrorUsage};
 use podbag_ui::ui::Ui;
 use podbag_ui::widgets::button::Kind;
@@ -63,12 +64,16 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         let enabled =
             d.connection.local && editable && !d.terraform.path.content().trim().is_empty();
         let mut buttons = Buttons::new(x, y, w);
-        for action in [Action::Init, Action::Validate, Action::Plan] {
+        for (action, icon) in [
+            (Action::Init, Icon::Pull),
+            (Action::Validate, Icon::Check),
+            (Action::Plan, Icon::Inspect),
+        ] {
             if buttons.add(
                 ui,
                 Id::of(("terraform", action.name())),
                 action.name(),
-                None,
+                Some(icon),
                 Kind::Normal,
                 enabled,
             ) {
@@ -80,34 +85,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
             && session == d.session
             && d.connection.local
         {
-            y += blocks::card(ui, Id::of("tf-mirror-usage"), x, y, w, |ui, x, y, w| {
-                let mut h = blocks::small(ui, x, y, w, &d.t("tf.usageScope"), ui.theme.ink2) + 6.;
-                let baseline = usage.project_file_bytes;
-                let actual = usage.allocated_bytes;
-                let key = if actual > baseline {
-                    "tf.extra"
-                } else {
-                    "tf.saved"
-                };
-                let mib = |bytes: u64| format!("{:.2} MiB", bytes as f64 / 1_048_576.);
-                let delta = baseline.abs_diff(actual);
-                let mut amount = mib(delta);
-                if baseline > 0 {
-                    let percent = 100. * delta as f64 / baseline as f64;
-                    if delta > 0 && percent < 0.1 {
-                        amount.push_str(" (<0.1%)");
-                    } else {
-                        amount.push_str(&format!(" ({percent:.1}%)"));
-                    }
-                }
-                let summary = d.tv(key, &[("amount", &amount)]);
-                h += blocks::heading(ui, x, y + h, w, &summary, 23.) + 6.;
-                let detail = d.tv(
-                    "tf.usageDetail",
-                    &[("logical", &mib(baseline)), ("actual", &mib(actual))],
-                );
-                h + blocks::text(ui, x, y + h, w, &detail, ui.theme.ink2)
-            }) + 12.;
+            y += usage_card(d, ui, x, y, w, usage) + 12.;
         }
         if !d.connection.local {
             y += blocks::text(ui, x, y, w, &d.t("tf.local"), ui.theme.ink2) + 8.;
@@ -118,6 +96,72 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         y - area.y + 20.
     });
     d.terraform.scroll = scroll;
+}
+
+fn usage_card(d: &Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, usage: MirrorUsage) -> f32 {
+    let baseline = usage.project_file_bytes;
+    let actual = usage.allocated_bytes;
+    let delta = baseline.abs_diff(actual);
+    let mib = |bytes: u64| format!("{:.2} MiB", bytes as f64 / 1_048_576.);
+    let headline = if baseline == 0 {
+        mib(delta)
+    } else {
+        let percent = 100. * delta as f64 / baseline as f64;
+        if delta > 0 && percent < 0.1 {
+            "<0.1%".into()
+        } else {
+            format!("{percent:.1}%")
+        }
+    };
+    let (title, change, accent, icon) = if actual > baseline {
+        ("tf.extra", "tf.overhead", ui.theme.amber, Icon::Plus)
+    } else {
+        ("tf.saved", "tf.savings", ui.theme.green, Icon::Compress)
+    };
+    blocks::card(ui, Id::of("tf-mirror-usage"), x, y, w, |ui, x, y, w| {
+        let mut h = blocks::small(ui, x, y, w, &d.t("tf.usageScope"), ui.theme.ink2) + 4.;
+        let text = d.tv(title, &[("amount", &headline)]);
+        h += ui.paragraph(
+            x,
+            y + h,
+            w,
+            &text,
+            ui.style().with_size(32.).weight(700),
+            accent,
+        ) + 14.;
+        ui.p.fill(Rect::new(x, y + h, w, 1.), ui.theme.line);
+        h += 14.;
+
+        let metrics = [
+            (Icon::Copy, "tf.logical", baseline),
+            (Icon::Volumes, "tf.allocated", actual),
+            (icon, change, delta),
+        ];
+        let stacked = w < 540.;
+        let width = if stacked { w } else { w / 3. };
+        let mut row_h = 0_f32;
+        for (index, (icon, label, bytes)) in metrics.into_iter().enumerate() {
+            let left = if stacked { x } else { x + width * index as f32 };
+            ui.p.icon(icon.id(), Rect::new(left, y + h, 16., 16.), ui.theme.ink2);
+            let label_h = blocks::small(
+                ui,
+                left + 22.,
+                y + h,
+                width - 22.,
+                &d.t(label),
+                ui.theme.ink2,
+            )
+            .max(16.);
+            let value_h = blocks::heading(ui, left, y + h + label_h + 3., width, &mib(bytes), 21.);
+            let used = label_h + 3. + value_h;
+            if stacked {
+                h += used + 10.;
+            } else {
+                row_h = row_h.max(used);
+            }
+        }
+        h + row_h
+    })
 }
 
 fn start(d: &mut Desktop, action: Action) {
