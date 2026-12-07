@@ -145,6 +145,7 @@ In the VM: `dev/vm.sh run bash -c 'cargo build && PODBAG=$CARGO_TARGET_DIR/debug
   - It publishes the GitHub release with every file, `SHA256SUMS`, and the changelog
     section as the notes.
   - It starts **Publish to crates.io**.
+  - It mirrors the published DEB and RPM packages when Cloudsmith is configured.
 - If a job fails by chance (a flaky test, a lost runner), re-run the failed jobs. A draft
   release that a failed try left is replaced.
 - For a dry run, run **Release** by hand from `main`. It makes and checks every file of
@@ -159,6 +160,25 @@ In the VM: `dev/vm.sh run bash -c 'cargo build && PODBAG=$CARGO_TARGET_DIR/debug
   [Trusted Publishing](https://crates.io/docs/trusted-publishing).
 - To publish an existing stable release, run **Publish to crates.io** from `main` in
   GitHub Actions and enter the release tag.
+
+### Cloudsmith
+
+Podbag Desktop packages for Debian, Ubuntu and Fedora can be mirrored to a public
+Cloudsmith Open Source repository. Set the following GitHub Actions repository variables.
+
+- `CLOUDSMITH_WORKSPACE` is the Cloudsmith workspace slug.
+- `CLOUDSMITH_REPOSITORY` is the public package repository slug.
+- `CLOUDSMITH_SERVICE_SLUG` is the publishing service account slug.
+
+[Configure GitHub Actions OIDC](https://docs.cloudsmith.com/authentication/setup-cloudsmith-to-authenticate-with-oidc-in-github-actions)
+for that service account and restrict it to this repository's tagged Release workflow.
+Give it permission to upload to the target repository and add the attribution required
+by the [Cloudsmith Open Source policy](https://docs.cloudsmith.com/resources/open-source-hosting-policy).
+
+The Release workflow uploads the DEB and RPM packages from the published tag after
+checking them against its `SHA256SUMS`. To retry an interrupted upload, rerun the failed
+job. The upload tags each package with its release checksum so retries can recognize
+previous uploads even when Cloudsmith has signed the RPM.
 
 ## Translations
 
