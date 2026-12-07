@@ -736,9 +736,10 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
         None => None,
     };
     let exe = program_file()?;
-    #[cfg(target_os = "linux")]
-    if !opts.check && exe.starts_with("/nix/store") {
-        return Err("Nix manages this installation. Update the Podbag flake input and rebuild your NixOS configuration or Nix profile.".into());
+    let nix_managed = cfg!(target_os = "linux") && exe.starts_with("/nix/store");
+    const NIX_UPDATE_HELP: &str = "Nix manages this installation. Update the Podbag flake input and rebuild your NixOS configuration or Nix profile.";
+    if nix_managed && !opts.check {
+        return Err(NIX_UPDATE_HELP.into());
     }
     let release = fetch_release(wanted.as_ref())?;
     let to = &release.version;
@@ -767,7 +768,12 @@ fn upgrade(opts: &Options) -> Result<i32, Failure> {
             println!("{}", serde_json::to_string(&checked).unwrap_or_default());
         } else {
             if to > &now {
-                println!("podbag {to} is available (this is {now}). Run `podbag upgrade`.");
+                let hint = if nix_managed {
+                    NIX_UPDATE_HELP
+                } else {
+                    "Run `podbag upgrade`."
+                };
+                println!("podbag {to} is available (this is {now}). {hint}");
             } else if wanted.is_some() {
                 println!("podbag {to} is a release (this is {now}).");
             } else {

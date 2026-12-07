@@ -115,6 +115,7 @@ The [README](../README.md) shows how to install podbag. This page shows what it 
   - [Where podbag is installed](#where-podbag-is-installed)
   - [After the update](#after-the-update)
   - [Limits](#limits-1)
+- [NixOS](#nixos)
 - [Requirements on Linux](#requirements-on-linux)
 - [AppArmor](#apparmor)
 
@@ -2967,18 +2968,19 @@ Add Podbag to your system flake on x86-64 or ARM64:
 
 ```nix
 inputs.podbag.url = "github:SteelCrab/podbag";
-inputs.podbag.inputs.nixpkgs.follows = "nixpkgs";
 ```
 
 Include `podbag` in your flake's `outputs` arguments. Add the module and settings
 to the `modules` list of your existing `nixpkgs.lib.nixosSystem` configuration:
 
 ```nix
-podbag.nixosModules.default
-{
-  programs.podbag.enable = true;
-  programs.podbag.desktop.enable = true; # Optional
-}
+modules = [
+  podbag.nixosModules.default
+  {
+    programs.podbag.enable = true;
+    programs.podbag.desktop.enable = true; # Optional
+  }
+];
 ```
 
 Apply the configuration with `sudo nixos-rebuild switch --flake .#HOSTNAME`,
