@@ -1,0 +1,25 @@
+name: WinGet registration verification
+
+on:
+  push:
+    branches: ['qa/winget-podbag-052']
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: WinGet install on ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-2025 }
+          - { arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate and install Podbag with WinGet
+        shell: pwsh
+        run: dev/ci/winget-qa/install.ps1 -Architecture ${{ matrix.arch }}
