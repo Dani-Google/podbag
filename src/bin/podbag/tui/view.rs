@@ -236,7 +236,7 @@ fn draw_header(f: &mut Frame, app: &mut App, area: Rect) {
     let theme = app.appearance.palette();
     f.buffer_mut().set_style(area, theme.bar);
     let look = &app.appearance;
-    let state = if app.engine_sleeping {
+    let state = if app.engine_sleeping || app.windows_standby() {
         look.text("vm.state.standby")
     } else if app.vm_asleep() {
         look.text("terminal.offline")
@@ -427,10 +427,13 @@ fn draw_workflows(f: &mut Frame, app: &mut App, area: Rect) -> Rect {
     for (c, label, _) in app.workflows() {
         add(KeyCode::Char(c), label);
     }
-    if !app.vm_asleep() {
-        if matches!(app.tab, Kind::Networks | Kind::Volumes) && app.current().is_some() {
-            add(KeyCode::Char('i'), "action.inspect");
-        }
+    if !app.vm_asleep()
+        && matches!(app.tab, Kind::Networks | Kind::Volumes)
+        && app.current().is_some()
+    {
+        add(KeyCode::Char('i'), "action.inspect");
+    }
+    if !app.vm_asleep() || app.windows_standby() {
         add(KeyCode::F(5), "action.refresh");
     }
     let buttons = shortcut_bar(area.width, app.appearance.palette(), actions);
@@ -575,7 +578,7 @@ fn columns(
 /// What an empty list says.
 fn empty_text(app: &App) -> Vec<Line<'static>> {
     let theme = app.appearance.palette();
-    if app.engine_sleeping {
+    if app.engine_sleeping || app.windows_standby() {
         return vec![
             Line::styled(app.appearance.text("vm.state.standby"), theme.title()),
             Line::from(format!("F5 · {}", app.appearance.text("action.start"))),
@@ -1008,6 +1011,11 @@ fn draw_message(f: &mut Frame, app: &App, area: Rect) {
     } else if let Some((text, error)) = &app.message {
         let color = if *error { theme.bad } else { theme.good };
         Line::styled(text.clone(), Style::new().fg(color))
+    } else if !app.vm_asleep()
+        && !app.engine_sleeping
+        && let Some(text) = &app.list_error
+    {
+        Line::styled(text.clone(), Style::new().fg(theme.bad))
     } else if !app.search.is_empty() {
         Line::from(vec![
             Span::styled("Search: ", Style::new().fg(theme.muted)),
@@ -1555,6 +1563,24 @@ mod tests {
         assert_eq!(vm_state_text("standby", &ko), "수면 모드");
         let card = vm_summary(&serde_json::json!({"state":"standby"}), &ko);
         assert_eq!(card, "VM · 수면 모드");
+    }
+
+    #[test]
+    fn passive_list_errors_disappear_during_sleep_and_reconnection() {
+        use super::super::app::{Lists, Msg};
+
+        let mut app = sample();
+        app.vm = Some("running");
+        app.on_msg(Msg::ObservedLists(Err("connection closed".into())));
+        assert!(screen(&mut app, 100, 24).contains("connection closed"));
+        app.vm = Some("standby");
+        assert!(!screen(&mut app, 100, 24).contains("connection closed"));
+        app.vm = Some("running");
+        app.on_msg(Msg::ObservedLists(Ok(Lists::default())));
+        assert!(!screen(&mut app, 100, 24).contains("connection closed"));
+        app.vm = Some("standby");
+        app.on_msg(Msg::Lists(Err("cannot start VM".into())));
+        assert!(screen(&mut app, 100, 24).contains("cannot start VM"));
     }
 
     #[test]

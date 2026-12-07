@@ -594,13 +594,28 @@ fn serve_connection(stream: UnixStream, ctx: &Ctx, activity: Option<&Activity>) 
     let mut reader = BufReader::new(stream);
     loop {
         let mut _active = None;
-        let mut closing = false;
+        #[cfg(target_os = "linux")]
+        let mut _wsl = None;
+        let mut unavailable = None;
         let req = match http::read_request_with(&mut reader, |request| {
-            if let Some(activity) = activity.filter(|_| !observing(request)) {
-                _active = activity.open();
-                closing = _active.is_none();
+            if !observing(request) {
+                if let Some(activity) = activity {
+                    _active = activity.open();
+                    if _active.is_none() {
+                        unavailable = Some("Podbag is entering sleep mode".to_string());
+                    }
+                }
+                #[cfg(target_os = "linux")]
+                if unavailable.is_none() && crate::wsl::managed_engine() {
+                    match crate::wsl::protect_work() {
+                        Ok(lease) => _wsl = Some(lease),
+                        Err(e) => {
+                            unavailable = Some(format!("cannot protect the Podbag request: {e}"))
+                        }
+                    }
+                }
             }
-            closing || router::streams_body(request)
+            unavailable.is_some() || router::streams_body(request)
         }) {
             Ok(Some(r)) => r,
             Ok(None) | Err(HttpError::Io(_)) => return,
@@ -610,8 +625,8 @@ fn serve_connection(stream: UnixStream, ctx: &Ctx, activity: Option<&Activity>) 
             }
         };
         let head_only = req.method == "HEAD";
-        if closing {
-            let reply = router::message(503, "Podbag is entering sleep mode");
+        if let Some(message) = unavailable {
+            let reply = router::message(503, message);
             let _ = write_fixed(
                 &mut writer,
                 head_only,
@@ -620,25 +635,6 @@ fn serve_connection(stream: UnixStream, ctx: &Ctx, activity: Option<&Activity>) 
             );
             return;
         }
-        #[cfg(target_os = "linux")]
-        let _wsl = if !observing(&req) && crate::wsl::managed_engine() {
-            match crate::wsl::protect_work() {
-                Ok(lease) => Some(lease),
-                Err(e) => {
-                    let reply =
-                        router::message(503, format!("cannot protect the Podbag request: {e}"));
-                    let _ = write_fixed(
-                        &mut writer,
-                        head_only,
-                        reply,
-                        &[("Connection", "close".into())],
-                    );
-                    return;
-                }
-            }
-        } else {
-            None
-        };
         // Until the reply is done (a stream, or a hijacked connection, ends with it).
         let _working = Working::start(&req, &WORKING);
         // Drop any extracted context in the reply before allowing shutdown to finish.
