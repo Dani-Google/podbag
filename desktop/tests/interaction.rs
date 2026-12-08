@@ -121,6 +121,21 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
         h.click_id(Id::of("sandbox-new"));
         h.click_id(Id::of("sandbox-branches"));
         wake(&mut h);
+        if branch == "feature/search" {
+            let current = h
+                .hitbox(Id::of(("sandbox-branch", "main")))
+                .expect("current branch");
+            for glyph in [Icon::GitSandbox, Icon::Check] {
+                assert!(
+                    h.scene()
+                        .layers
+                        .iter()
+                        .flat_map(|l| &l.icons)
+                        .any(|i| i.icon == glyph.id()
+                            && current.contains(podbag_ui::Point::new(i.rect.x, i.rect.y)))
+                );
+            }
+        }
         enter(
             &mut h,
             podbag_desktop::views::sandboxes::BRANCH_SEARCH,
@@ -151,8 +166,45 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     wake(&mut h);
     h.click_id(alpha);
     assert!(h.hitbox(alpha.with("shell")).is_some());
+    let check_workspace = |h: &H, selected: &str| {
+        let left = h.hitbox(alpha).expect("visible workspace list").x;
+        let texts: Vec<_> = h
+            .scene()
+            .layers
+            .iter()
+            .flat_map(|l| &l.texts)
+            .filter(|draw| draw.x >= left)
+            .collect();
+        for state in ["Running", "Stopped"] {
+            assert_eq!(
+                texts
+                    .iter()
+                    .filter(|draw| draw.layout.text() == state)
+                    .count(),
+                1,
+                "one status label per workspace"
+            );
+        }
+        let refs: Vec<_> = texts
+            .iter()
+            .filter(|draw| draw.layout.text() == selected)
+            .collect();
+        assert_eq!(refs.len(), 2, "selected reference in the list and details");
+        for draw in refs {
+            assert!(
+                h.scene().layers.iter().flat_map(|l| &l.icons).any(|icon| {
+                    icon.icon == Icon::GitSandbox.id()
+                        && (0.0..10.0).contains(&(draw.x - icon.rect.right()))
+                        && (icon.rect.y - draw.y).abs() < 10.
+                }),
+                "branch icon next to {selected}"
+            );
+        }
+    };
+    check_workspace(&h, "feature/search");
     h.resize(780., 1000.);
     h.click_id(beta);
+    check_workspace(&h, "feature/cache");
     assert!(h.hitbox(beta.with("action.start")).is_some());
     assert!(h.hitbox(beta.with("shell")).is_none());
     assert!(h.hitbox(beta.with("patch")).is_some());

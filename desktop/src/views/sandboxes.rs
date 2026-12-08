@@ -281,32 +281,33 @@ fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: 
         ui.p.rounded(row, 7., if active { t.accent_soft } else { t.hover });
     }
     let x = row.x + 11.;
-    let dot = match entry.status {
-        Status::Running => t.green,
-        Status::Paused => t.amber,
-        _ => t.muted,
+    let status = d.t(&format!("sandbox.{}", entry.status.name()));
+    let (fg, bg) = match entry.status {
+        Status::Running => (t.green, t.green_soft),
+        Status::Paused => (t.amber, t.amber_soft),
+        _ => (t.ink2, t.gray_soft),
     };
-    ui.p.rounded(Rect::new(x, row.y + 13., 8., 8.), 4., dot);
-    let text = Rect::new(x + 16., row.y + 5., row.w - 38., 23.);
+    let badge_style = ui.style().with_size(12.5).weight(600).line_height(18.);
+    let badge_w = (ui.text(&status, badge_style).width + 29.).min(row.w * 0.52);
+    let badge_x = row.right() - 9. - badge_w;
+    super::pill(ui, badge_x, row.y + 16., &status, fg, bg, badge_w);
     ui.label(
-        text,
+        Rect::new(x, row.y + 5., (badge_x - x - 8.).max(0.), 23.),
         &entry.name,
         ui.style().with_size(14.).weight(600),
         if active { t.accent_text } else { t.ink },
     );
-    let source = entry.git.as_ref().map_or_else(
-        || d.t("sandbox.directory"),
-        |git| git.display_ref().to_owned(),
-    );
-    ui.label(
-        Rect::new(text.x, row.y + 29., text.w, 18.),
-        &source,
-        ui.style().with_size(12.),
-        t.ink2,
-    );
+    let mut source = Rect::new(x, row.y + 29., row.w - 22., 18.);
+    let reference = if let Some(git) = &entry.git {
+        let icon = source.cut_left(18.);
+        ui.p.icon(Icon::GitSandbox.id(), icon.center(14., 14.), t.ink2);
+        git.display_ref().to_owned()
+    } else {
+        d.t("sandbox.directory")
+    };
+    ui.label(source, &reference, ui.style().with_size(12.), t.ink2);
     ui.p.hitbox(row, id, CursorIcon::Pointer);
     ui.focusable(id, FocusKind::Activate, row, 7.);
-    ui.tooltip(id, row, &d.t(&format!("sandbox.{}", entry.status.name())));
     ui.clicked(id)
 }
 
@@ -595,20 +596,26 @@ pub fn paint_branch_picker(d: &mut Desktop, ui: &mut Ui, picker: &mut BranchPick
                 &mut picker.scroll,
                 |ui, area| {
                     for (i, branch) in refs.iter().enumerate() {
-                        let icon = if *branch == branch_name(&d.sandboxes.reference) {
-                            Icon::Check
-                        } else {
-                            Icon::GitSandbox
-                        };
-                        if button::button(
-                            ui,
-                            Id::of(("sandbox-branch", *branch)),
-                            Rect::new(area.x, area.y + i as f32 * 36., (area.w - 8.).max(40.), 31.),
-                            branch,
-                            Some(icon.id()),
-                            Kind::Normal,
-                            true,
-                        ) {
+                        let selected = *branch == branch_name(&d.sandboxes.reference);
+                        let row =
+                            Rect::new(area.x, area.y + i as f32 * 36., (area.w - 8.).max(40.), 31.);
+                        let id = Id::of(("sandbox-branch", *branch));
+                        let t = ui.theme;
+                        if selected || ui.hovered(id) {
+                            ui.p.rounded(row, 6., if selected { t.accent_soft } else { t.hover });
+                        }
+                        let ink = if selected { t.accent_text } else { t.ink };
+                        let mut content = row.inset(9., 0., 9., 0.);
+                        let glyph = content.cut_left(22.);
+                        ui.p.icon(Icon::GitSandbox.id(), glyph.center(16., 16.), ink);
+                        if selected {
+                            let check = content.cut_right(21.);
+                            ui.p.icon(Icon::Check.id(), check.center(14., 14.), ink);
+                        }
+                        ui.label(content, branch, ui.style(), ink);
+                        ui.p.hitbox(row, id, CursorIcon::Pointer);
+                        ui.focusable(id, FocusKind::Activate, row, 6.);
+                        if ui.clicked(id) {
                             chosen = Some(Branches::git_ref(branch));
                         }
                     }
@@ -652,28 +659,8 @@ fn workspace_detail(
 ) -> f32 {
     let t = ui.theme;
     let mut cy = y;
-    let status = d.t(&format!("sandbox.{}", entry.status.name()));
-    let (fg, bg) = match entry.status {
-        Status::Running => (t.green, t.green_soft),
-        Status::Paused => (t.amber, t.amber_soft),
-        _ => (t.ink2, t.gray_soft),
-    };
     if heading {
-        let icon = if entry.git.is_some() {
-            Icon::GitSandbox
-        } else {
-            Icon::Containers
-        };
-        let tile = Rect::new(x, cy, 38., 38.);
-        ui.p.rounded(tile, 9., t.accent_soft);
-        ui.p.icon(icon.id(), tile.center(21., 21.), t.accent_text);
-        let title_x = x + 50.;
-        let title_h = blocks::heading(ui, title_x, cy, w - 50., &entry.name, 21.);
-        super::pill(ui, title_x, cy + title_h + 16., &status, fg, bg, w - 50.);
-        cy += (title_h + 28.).max(tile.h) + 16.;
-    } else {
-        super::pill(ui, x, cy + 11., &status, fg, bg, w);
-        cy += 32.;
+        cy += blocks::heading(ui, x, cy, w, &entry.name, 21.) + 16.;
     }
 
     let id = row_id(entry);
@@ -753,7 +740,9 @@ fn workspace_detail(
     let mut rows = Vec::new();
     if let Some(git) = &entry.git {
         rows.push(super::field(d.t("sandbox.repoLabel"), &git.repo, false));
-        rows.push(super::field(d.t("sandbox.ref"), git.display_ref(), true));
+        let mut reference = super::field(d.t("sandbox.ref"), git.display_ref(), true);
+        reference.icon = Some(Icon::GitSandbox);
+        rows.push(reference);
         rows.push(super::field(d.t("sandbox.baseCommit"), &git.commit, true));
     }
     rows.push(super::field(d.t("col.image"), &entry.image, true));

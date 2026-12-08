@@ -998,10 +998,8 @@ fn statusbar(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         let total = d.lists.containers.len().to_string();
         let running = d.lists.running().to_string();
         let mut item = Item::new(d.tv("status.running", &[("n", &running), ("total", &total)]));
-        if compact {
-            item.icon = Some(Icon::Containers);
-            item.text = format!("{running}/{total}");
-        }
+        item.icon = Some(Icon::Containers);
+        item.text = format!("{running}/{total}");
         right.push(item);
     }
     if let Some(vm) = &d.vm

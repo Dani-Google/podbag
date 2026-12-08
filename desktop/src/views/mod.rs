@@ -520,6 +520,7 @@ pub struct Field {
     pub label: String,
     pub value: String,
     pub mono: bool,
+    pub icon: Option<Icon>,
     pub note: String,
 }
 
@@ -528,6 +529,7 @@ pub fn field(label: String, value: impl Into<String>, mono: bool) -> Field {
         label,
         value: value.into(),
         mono,
+        icon: None,
         note: String::new(),
     }
 }
@@ -555,20 +557,21 @@ pub fn fields(ui: &mut Ui, id: Id, x: f32, y: f32, w: f32, rows: &[Field], none:
         } else {
             (f.value.as_str(), if f.mono { mono } else { style })
         };
-        let vx = x + label_w + 22.;
-        let h = selectable_text(
-            ui,
-            id.with(i),
-            Point::new(vx, yy),
+        let mut value = Rect::new(
+            x + label_w + 22.,
+            yy,
             (w - label_w - 22.).max(40.),
-            text,
-            s,
-            t.ink,
+            s.line_height,
         );
+        if let Some(icon) = f.icon {
+            let glyph = value.cut_left(21.);
+            ui.p.icon(icon.id(), glyph.center(15., 15.), t.ink2);
+        }
+        let vx = value.x;
+        let h = selectable_text(ui, id.with(i), Point::new(vx, yy), value.w, text, s, t.ink);
         yy += h.max(style.line_height);
         if !f.note.is_empty() {
-            let w = (w - label_w - 22.).max(40.);
-            yy += 2. + ui.paragraph(vx, yy + 2., w, &f.note, style.with_size(13.), t.ink2);
+            yy += 2. + ui.paragraph(vx, yy + 2., value.w, &f.note, style.with_size(13.), t.ink2);
         }
         yy += 10.;
     }
