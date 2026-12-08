@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "Pega la configuración en los ajustes del servidor MCP de tu aplicación o pide al agente que la registre. Luego recarga los ajustes.",
   "sandbox.copyMcp": "Copiar configuración MCP",
   "sandbox.copyRepoMcp": "Copiar configuración MCP del repositorio",
   "nav.sandboxes": "Entornos aislados de Git",

@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "Dán cấu hình vào phần cài đặt máy chủ MCP của ứng dụng hoặc yêu cầu tác nhân đăng ký. Sau đó tải lại cài đặt.",
   "sandbox.copyMcp": "Sao chép cấu hình MCP",
   "sandbox.copyRepoMcp": "Sao chép cấu hình MCP của kho",
   "nav.sandboxes": "Sandbox Git",

@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "에이전트 앱의 MCP 서버 설정에 붙여 넣거나 에이전트에게 등록을 요청하세요. 등록 후 설정을 다시 불러오세요.",
   "sandbox.copyMcp": "MCP 설정 복사",
   "sandbox.copyRepoMcp": "저장소 MCP 설정 복사",
   "nav.sandboxes": "Git 샌드박스",

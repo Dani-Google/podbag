@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "Paste into your agent app’s MCP server settings or ask your agent to register it. Then reload the settings.",
   "sandbox.copyMcp": "Copy MCP settings",
   "sandbox.copyRepoMcp": "Copy repository MCP settings",
   "nav.sandboxes": "Git sandboxes",

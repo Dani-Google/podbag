@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "I-paste ito sa mga setting ng MCP server ng app o iparehistro ito sa agent. Pagkatapos, i-reload ang mga setting.",
   "sandbox.copyMcp": "Kopyahin ang mga setting ng MCP",
   "sandbox.copyRepoMcp": "Kopyahin ang mga setting ng MCP ng repository",
   "nav.sandboxes": "Mga Git sandbox",

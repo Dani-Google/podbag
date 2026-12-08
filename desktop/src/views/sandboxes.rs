@@ -19,6 +19,7 @@ use podbag_ui::winit::keyboard::NamedKey;
 use podbag_ui::{CursorIcon, Id, Rect, TextInput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub struct State {
     repo: TextInput,
@@ -39,7 +40,8 @@ pub struct State {
     loaded: bool,
     refresh_again: bool,
     next_scan: Option<std::time::Instant>,
-    creating: bool,
+    creating: Option<(String, Instant)>,
+    last_created: Option<(String, Instant)>,
     busy: HashSet<String>,
     scroll: ScrollState,
     list_scroll: ScrollState,
@@ -68,7 +70,8 @@ impl Default for State {
             loaded: false,
             refresh_again: false,
             next_scan: None,
-            creating: false,
+            creating: None,
+            last_created: None,
             busy: HashSet::new(),
             scroll: ScrollState::default(),
             list_scroll: ScrollState::default(),
@@ -116,7 +119,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         width,
         34.,
     );
-    let idle = !d.sandboxes.creating && !d.sandboxes.scanning && !d.sandboxes.browsing;
+    let idle = d.sandboxes.creating.is_none() && !d.sandboxes.scanning && !d.sandboxes.browsing;
     if button::button(
         ui,
         Id::of("sandbox-new"),
@@ -283,6 +286,21 @@ fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: 
     if active || ui.hovered(id) {
         ui.p.rounded(row, 7., if active { t.accent_soft } else { t.hover });
     }
+    if let Some((name, finished)) = &d.sandboxes.last_created
+        && name == &entry.name
+    {
+        let now = ui.now();
+        let elapsed = now.saturating_duration_since(*finished).as_secs_f32();
+        if elapsed < 1.2 {
+            let opacity = (1.2 - elapsed).min(1.);
+            ui.p.rounded(
+                Rect::new(row.x + 2., row.y + 8., 3., row.h - 16.),
+                1.5,
+                t.green.with_alpha(opacity),
+            );
+            ui.repaint_at(now + Duration::from_millis(40));
+        }
+    }
     let x = row.x + 11.;
     let status = d.t(&format!("sandbox.{}", entry.status.name()));
     let (fg, bg) = match entry.status {
@@ -332,9 +350,57 @@ fn field(
     label_h + 34.
 }
 
+fn creation_progress(
+    d: &Desktop,
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    w: f32,
+    name: &str,
+    started: Instant,
+) -> f32 {
+    let now = ui.now();
+    let mut cy = y + blocks::heading(ui, x, y, w, &d.t("sandbox.creating"), 16.) + 12.;
+    let theme = ui.theme;
+    let width = w.min(380.);
+    let start = x + 18.;
+    let end = x + width - 18.;
+    let center = cy + 18.;
+    let from = start + 23.;
+    let to = end - 23.;
+    ui.p.rounded(Rect::new(from, center - 1., to - from, 2.), 1., theme.line);
+    // The engine reports completion only. A moving pulse keeps the duration open-ended.
+    let phase = (now.saturating_duration_since(started).as_secs_f32() / 1.4).fract();
+    let eased = phase * phase * (3. - 2. * phase);
+    let pulse = from + (to - from) * eased;
+    ui.p.rounded(Rect::new(pulse - 4., center - 4., 8., 8.), 4., theme.accent);
+    for (cx, icon) in [(start, Icon::GitSandbox), (end, Icon::Containers)] {
+        let tile = Rect::new(cx - 18., cy, 36., 36.);
+        ui.p.rounded(tile, 9., theme.accent_soft);
+        ui.p.icon(icon.id(), tile.center(20., 20.), theme.accent_text);
+    }
+    cy += 44.;
+    let half = (width - 16.) / 2.;
+    let style = ui.style().with_size(12.5);
+    let branch = branch_name(&d.sandboxes.reference);
+    ui.label(Rect::new(x, cy, half, 22.), branch, style, theme.ink2);
+    let label_w = ui.text(name, style).width.min(half);
+    ui.label(
+        Rect::new(x + width - label_w, cy, label_w, 22.),
+        name,
+        style,
+        theme.ink,
+    );
+    ui.repaint_at(now + Duration::from_millis(40));
+    cy + 22. - y
+}
+
 fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
+    if let Some((name, started)) = &d.sandboxes.creating {
+        return creation_progress(d, ui, x, y, w, name, *started);
+    }
     let mut cursor = y + blocks::heading(ui, x, y, w, &d.t("sandbox.new"), 16.) + 14.;
-    let editable = !d.sandboxes.creating && !d.sandboxes.browsing && !d.sandboxes.scanning;
+    let editable = !d.sandboxes.browsing && !d.sandboxes.scanning;
     let side_by_side = w >= 650.;
     let branch_w = if side_by_side {
         (w * 0.36).clamp(218., 380.)
@@ -445,16 +511,11 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
     let valid = editable
         && d.sandboxes.branches.is_some()
         && !d.sandboxes.image.content().trim().is_empty();
-    let label = if d.sandboxes.creating {
-        "sandbox.creating"
-    } else {
-        "sandbox.create"
-    };
     let mut buttons = Buttons::new(x, cursor, w);
     if buttons.add(
         ui,
         Id::of("sandbox-create"),
-        &d.t(label),
+        &d.t("sandbox.create"),
         Some(Icon::Plus),
         Kind::Primary,
         valid,
@@ -483,7 +544,8 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         let settings = McpScope::Repository(repo).settings(&podbag_desktop_core::podbag_program());
         d.copy(&settings, ui);
     }
-    cursor - y + buttons.height(cursor)
+    cursor += buttons.height(cursor) + 8.;
+    cursor - y + blocks::small(ui, x, cursor, w, &d.t("sandbox.mcpHint"), ui.theme.ink2)
 }
 
 fn browse_repo(d: &mut Desktop) {
@@ -760,7 +822,8 @@ fn workspace_detail(
             },
         ));
     }
-    cy += actions.height(cy) + 18.;
+    cy += actions.height(cy) + 8.;
+    cy += blocks::small(ui, x, cy, w, &d.t("sandbox.mcpHint"), t.ink2) + 14.;
     ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
     cy += 17.;
     let mut rows = Vec::new();
@@ -841,7 +904,7 @@ fn create(d: &mut Desktop) {
     };
     let session = d.session;
     let created_name = spec.name.clone();
-    d.sandboxes.creating = true;
+    d.sandboxes.creating = Some((created_name.clone(), Instant::now()));
     blocks::spawn(
         d,
         move |api| api.sandbox_create(session, &spec),
@@ -849,10 +912,11 @@ fn create(d: &mut Desktop) {
             if d.session != session {
                 return;
             }
-            d.sandboxes.creating = false;
+            d.sandboxes.creating = None;
             match result {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
+                    d.sandboxes.last_created = Some((created_name.clone(), Instant::now()));
                     d.sandboxes.selected = Some(created_name);
                     d.sandboxes.show_create = false;
                     d.sandboxes.filter.set_content("");

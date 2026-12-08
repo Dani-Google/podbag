@@ -142,6 +142,8 @@ pub struct Options {
     pub sync_share: bool,
     /// Creation leaves an owned but incomplete local Kubernetes cluster.
     pub local_kube_incomplete: bool,
+    /// Holds sandbox creation until a preview or test releases it.
+    pub sandbox_create_gate: Gate,
     /// The cluster of this context refuses connections.
     pub kube_unreachable: Option<&'static str>,
     /// Where the mock notes the calls a test checks.
@@ -2344,6 +2346,7 @@ impl Api for Mock {
 
     fn sandbox_create(&self, token: u64, spec: &crate::sandbox::GitCreate) -> Result<(), String> {
         use crate::sandbox::{GitSource, Status, Summary};
+        self.opts.sandbox_create_gate.pass();
         spec.validate()?;
         let mut state = lock(&self.state);
         if state.token != token || state.selected != "podbag" {

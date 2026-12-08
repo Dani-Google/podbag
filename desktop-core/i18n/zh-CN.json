@@ -1,4 +1,5 @@
 {
+  "sandbox.mcpHint": "将配置粘贴到智能体应用的 MCP 服务器设置中，或让智能体代为注册。然后重新加载设置。",
   "sandbox.copyMcp": "复制 MCP 设置",
   "sandbox.copyRepoMcp": "复制仓库 MCP 设置",
   "nav.sandboxes": "Git 沙箱",

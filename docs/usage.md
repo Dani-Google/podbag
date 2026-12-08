@@ -257,6 +257,7 @@ branches. `podbag sandbox list --json` lists the sandboxes and their pinned revi
 
 In Desktop, open **Git sandboxes**, select a workspace, and choose **Copy MCP settings**.
 Paste the server entry into your MCP client's `mcpServers` configuration and reload the client.
+If your agent can edit its settings file, paste the entry in chat and ask it to register this MCP server. Reload the settings, then ask the agent to run `sandbox_list` to check the connection.
 For clients with separate fields, enter the copied `command` and `args` as a stdio server.
 The settings pin the selected workspace by its full ID.
 

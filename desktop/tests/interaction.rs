@@ -86,6 +86,58 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 }
 
 #[test]
+fn sandbox_creation_animates_until_the_workspace_is_ready() {
+    use std::time::{Duration, Instant};
+    let opts = MockOptions {
+        instant: true,
+        all_features: true,
+        ..MockOptions::default()
+    };
+    let gate = opts.sandbox_create_gate.clone();
+    let (backend, events) = Backend::mock(opts, || {});
+    podbag_desktop::icons::install();
+    let mut d = Desktop::new(
+        backend,
+        events,
+        Options {
+            inline: false,
+            ..Options::inline()
+        },
+    );
+    d.go(Page::Sandboxes);
+    let mut h = Harness::new(UiView::new(d), 780., 700.);
+    let until = |h: &mut H, id: Id| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while h.hitbox(id).is_none() {
+            assert!(Instant::now() < deadline, "missing control {id:?}");
+            std::thread::sleep(Duration::from_millis(5));
+            wake(h);
+        }
+    };
+    let new = Id::of("sandbox-new");
+    until(&mut h, new);
+    h.click_id(new);
+    h.click_id(Id::of("sandbox-repo"));
+    type_text(&mut h, &std::env::temp_dir().to_string_lossy());
+    h.click_id(Id::of("sandbox-branches"));
+    let main = Id::of(("sandbox-branch", "main"));
+    until(&mut h, main);
+    h.click_id(main);
+    gate.close();
+    h.click_id(Id::of("sandbox-create"));
+    assert!(h.shows("Creating sandbox"));
+    assert!(h.shows("git-main"));
+    assert!(h.hitbox(Id::of("sandbox-create")).is_none());
+    assert!(h.wake_at().is_some());
+    gate.open();
+    until(
+        &mut h,
+        Id::of(("sandbox-row", "sandbox-git-main")).with("copy-mcp"),
+    );
+    assert!(!h.shows("Creating sandbox"));
+}
+
+#[test]
 fn git_sandboxes_keep_branches_and_actions_independent() {
     let mut h = window();
     h.resize(1280., 1000.);
@@ -142,6 +194,7 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
             branch,
         );
         h.click_id(Id::of(("sandbox-branch", branch)));
+        assert!(h.shows("Paste into your agent app’s MCP server settings or ask your agent to register it. Then reload the settings."));
         h.click_id(Id::of("sandbox-copy-repo-mcp"));
         let config: serde_json::Value =
             serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
@@ -157,6 +210,7 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
         );
         h.click_id(Id::of("sandbox-create"));
         wake(&mut h);
+        assert!(!h.shows("Creating sandbox"));
         assert!(h.shows(branch), "{branch} in the list");
     }
     let alpha = Id::of(("sandbox-row", "sandbox-git-feature-search"));
@@ -181,6 +235,7 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     assert!(h.hitbox(alpha.with("shell")).is_some());
     for (row, name) in [(beta, "git-feature-cache"), (alpha, "git-feature-search")] {
         h.click_id(row);
+        assert!(h.shows("Paste into your agent app’s MCP server settings or ask your agent to register it. Then reload the settings."));
         h.click_id(row.with("copy-mcp"));
         let config: serde_json::Value =
             serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
@@ -257,6 +312,14 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     wake(&mut h);
     assert!(h.shows("feature/search"));
     assert!(h.hitbox(beta.with("action.start")).is_none());
+    h.click_id(Id::of("sandbox-new"));
+    h.click_id(Id::of("sandbox-options"));
+    enter(&mut h, Id::of("sandbox-name"), "git-feature-search");
+    h.click_id(Id::of("sandbox-create"));
+    wake(&mut h);
+    assert!(h.shows("A sandbox with that name already exists."));
+    assert!(!h.shows("Creating sandbox"));
+    assert!(h.hitbox(Id::of("sandbox-create")).is_some());
 }
 
 #[test]
