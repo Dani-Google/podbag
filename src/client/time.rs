@@ -3,7 +3,16 @@ pub fn epoch_of(time: &str) -> Option<f64> {
     let (date, clock) = time.split_once('T')?;
     let mut d = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
     let (y, m, day) = (d.next()??, d.next()??, d.next()??);
-    if !(0..=9999).contains(&y) || !(1..=12).contains(&m) || !(1..=31).contains(&day) {
+    if !(0..=9999).contains(&y) || !(1..=12).contains(&m) {
+        return None;
+    }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let days_in_month = match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+    4 | 6 | 9 | 11 => 30,
+        _ => if leap { 29 } else { 28 }, // February (m == 2)
+    };
+    if !(1..=days_in_month).contains(&day) {
         return None;
     }
     let (clock, offset) = if let Some(clock) = clock.strip_suffix('Z') {
@@ -74,4 +83,20 @@ pub fn rfc3339(secs: u64, nanos: u32) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_impossible_calendar_dates() {
+        assert_eq!(epoch_of("2026-04-31T00:00:00Z"), None);
+        assert_eq!(epoch_of("2023-02-29T00:00:00Z"), None);
+        assert_eq!(epoch_of("1900-02-29T00:00:00Z"), None);
+        assert!(epoch_of("2024-02-29T00:00:00Z").is_some());
+        assert!(epoch_of("2000-02-29T00:00:00Z").is_some());
+        assert!(epoch_of("2026-04-30T00:00:00Z").is_some());
+        assert!(epoch_of("2026-05-01T00:00:00Z").is_some());
+    }
 }
