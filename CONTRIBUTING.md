@@ -2,6 +2,12 @@
 
 Thank you for helping. Bug reports, fixes and new features are all welcome.
 
+**We strongly encourage you to use AI tools for open source contributions to Podbag.**
+Use them to explore the code, write a first draft, or think of test cases.
+Review the result and run the checks that apply to your change.
+
+Looking for a place to start? Browse the [open issues for first-time contributors](https://github.com/SteelCrab/podbag/issues?q=is%3Aissue%20is%3Aopen%20no%3Aassignee%20label%3A%22good%20first%20issue%22%20label%3A%22help%20wanted%22).
+
 ## Contents
 
 - [Issue format](#issue-format)
