@@ -1,5 +1,6 @@
 //! Git snapshot workspaces on the local Podbag engine.
 
+mod guide;
 mod quay;
 
 use super::blocks::{self, Buttons};
@@ -31,6 +32,8 @@ pub struct State {
     browsing: bool,
     repo_error: Option<String>,
     show_create: bool,
+    guide_step: Option<guide::Step>,
+    guide_scroll: ScrollState,
     selected: Option<String>,
     advanced: bool,
     name: TextInput,
@@ -61,6 +64,8 @@ impl Default for State {
             browsing: false,
             repo_error: None,
             show_create: false,
+            guide_step: None,
+            guide_scroll: ScrollState::default(),
             selected: None,
             advanced: false,
             name: blocks::input(Id::of("sandbox-name"), ""),
@@ -82,15 +87,40 @@ impl Default for State {
 }
 
 impl State {
-    pub(crate) fn search_field(&self) -> Option<Id> {
-        (!self.show_create && !self.entries.is_empty() && self.error.is_none())
-            .then_some(self.filter.id)
+    pub(crate) fn search_field(&self, guide_seen: bool) -> Option<Id> {
+        (guide_seen
+            && self.guide_step.is_none()
+            && !self.show_create
+            && !self.entries.is_empty()
+            && self.error.is_none())
+        .then_some(self.filter.id)
     }
 }
 
 pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
     let bar = r.cut_top(TOOLBAR_H);
-    title_bar(ui, bar, &d.t("nav.sandboxes"));
+    let title_end = title_bar(ui, bar, &d.t("nav.sandboxes"));
+    if !d.settings.sandbox_guide_seen {
+        d.sandboxes.guide_step.get_or_insert(guide::Step::Sharing);
+    }
+    if let Some(step) = d.sandboxes.guide_step {
+        guide::paint(d, ui, r, step);
+        return;
+    }
+    let available = d.connection.local && d.reachable();
+    if !d.sandboxes.show_create || !available {
+        let right = if available {
+            bar.right() - 28. - button::width(ui, &d.t("sandbox.new"), Some(Icon::Plus.id()), false)
+        } else {
+            bar.right() - 20.
+        };
+        if guide::open_button(d, ui, bar, title_end, right) {
+            d.sandboxes.guide_step = Some(guide::Step::Sharing);
+            ui.focus(Some(Id::of("sandbox-guide-next")));
+            ui.repaint();
+            return;
+        }
+    }
     if !d.connection.local {
         blocks::text(
             ui,

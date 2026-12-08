@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "Quick guide",
+  "sandbox.guideNext": "Next",
+  "sandbox.guideShareTitle": "Store shared files once",
+  "sandbox.guideShareBody": "Workspaces start from a selected commit. Regular files with identical contents and permissions share storage. Edits stay in the workspace where you make them.",
+  "sandbox.guideShared": "Shared files",
+  "sandbox.guideWorkTitle": "Create a branch workspace",
+  "sandbox.guideWorkBody": "Choose New sandbox, select a local repository and a branch, then create the sandbox. Open its shell to work in /workspace. Use Save Git patch to export your edits.",
+  "sandbox.guideMcpTitle": "Connect your agent with MCP",
+  "sandbox.guideMcpBody": "In the workspace, choose Copy MCP settings. Paste the entry into your agent app’s MCP server settings, then reload them. Ask the agent to run sandbox_list to check the connection.",
   "sandbox.mcpHint": "Paste into your agent app’s MCP server settings or ask your agent to register it. Then reload the settings.",
   "sandbox.copyMcp": "Copy MCP settings",
   "sandbox.copyRepoMcp": "Copy repository MCP settings",

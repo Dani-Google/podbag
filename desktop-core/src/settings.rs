@@ -39,6 +39,8 @@ pub struct Settings {
     /// The user answered the question about image compression (or it was already on),
     /// so it is not asked again. False after an update from a version without it.
     pub compression_prompt_seen: bool,
+    /// The Git sandbox guide was skipped or completed on this Desktop profile.
+    pub sandbox_guide_seen: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             cli_notice_dismissed: false,
             cli_update_dismissed: None,
             compression_prompt_seen: false,
+            sandbox_guide_seen: false,
         }
     }
 }
@@ -212,6 +215,18 @@ mod tests {
             assert_eq!(settings.language, "ko");
             assert_eq!(settings.theme, ThemePreference::System);
         }
+    }
+
+    #[test]
+    fn a_legacy_profile_remembers_dismissing_the_sandbox_guide() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        std::fs::write(&file, r#"{"language":"ko"}"#).unwrap();
+        let mut settings = Settings::load(&file);
+        assert!(!settings.sandbox_guide_seen);
+        settings.sandbox_guide_seen = true;
+        settings.save(&file).unwrap();
+        assert_eq!(Settings::load(&file), settings);
     }
 
     #[test]

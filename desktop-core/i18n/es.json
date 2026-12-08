@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "Guía rápida",
+  "sandbox.guideNext": "Siguiente",
+  "sandbox.guideShareTitle": "Archivos compartidos, cambios independientes",
+  "sandbox.guideShareBody": "Cada espacio parte del commit elegido. Los archivos con el mismo contenido y modo de Git comparten almacenamiento. Los cambios se guardan en su propio espacio.",
+  "sandbox.guideShared": "Archivos compartidos",
+  "sandbox.guideWorkTitle": "Crea un espacio desde una rama",
+  "sandbox.guideWorkBody": "Elige un sandbox nuevo, selecciona un repositorio local y una rama, y crea el sandbox. Abre la terminal y trabaja en /workspace. Guarda un parche de Git para exportar tus cambios.",
+  "sandbox.guideMcpTitle": "Conecta tu agente con MCP",
+  "sandbox.guideMcpBody": "Copia la configuración MCP del espacio. Pégala en la configuración de servidores MCP de tu agente y vuelve a cargarla. Pide al agente que ejecute sandbox_list para comprobar la conexión.",
   "sandbox.mcpHint": "Pega la configuración en los ajustes del servidor MCP de tu aplicación o pide al agente que la registre. Luego recarga los ajustes.",
   "sandbox.copyMcp": "Copiar configuración MCP",
   "sandbox.copyRepoMcp": "Copiar configuración MCP del repositorio",

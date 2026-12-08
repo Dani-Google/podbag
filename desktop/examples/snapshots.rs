@@ -67,6 +67,9 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         1200.,
     ),
     ("terraform", &["nav terraform"], 1200.),
+    ("git-sandbox-guide", &["nav sandboxes"], 1200.),
+    ("git-sandbox-guide-workspace", &["nav sandboxes"], 1200.),
+    ("git-sandbox-guide-mcp", &["nav sandboxes"], 1200.),
     ("git-sandbox-creating", &["nav sandboxes"], 1200.),
     ("git-sandbox-mcp", &["nav sandboxes"], 1200.),
     ("git-sandboxes", &["nav sandboxes"], 1200.),
@@ -606,6 +609,17 @@ fn views(out: &Path, filter: &str, scale: f32) {
             }
             for c in *commands {
                 h.view_mut().app.command(c);
+                h.repaint();
+            }
+            for _ in 0..match *shot {
+                "git-sandbox-guide-workspace" => 1,
+                "git-sandbox-guide-mcp" => 2,
+                _ => 0,
+            } {
+                h.click_id(podbag_ui::Id::of("sandbox-guide-next"));
+            }
+            if sandbox_shot {
+                h.click_id(podbag_ui::Id::of("sandbox-guide-skip"));
                 h.repaint();
             }
             if matches!(

@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "快速指南",
+  "sandbox.guideNext": "下一步",
+  "sandbox.guideShareTitle": "共享相同文件，单独保存修改",
+  "sandbox.guideShareBody": "每个工作区都从所选提交开始。内容和 Git 模式相同的文件只存储一次。在一个工作区中修改文件，不会影响其他工作区。",
+  "sandbox.guideShared": "共享文件",
+  "sandbox.guideWorkTitle": "从分支创建工作区",
+  "sandbox.guideWorkBody": "新建沙箱，选择本地仓库和分支，然后创建沙箱。打开终端，在 /workspace 中工作。选择保存 Git 补丁即可导出修改。",
+  "sandbox.guideMcpTitle": "通过 MCP 连接智能体",
+  "sandbox.guideMcpBody": "复制工作区的 MCP 设置，粘贴到智能体应用的 MCP 服务器设置中，然后重新加载设置。让智能体运行 sandbox_list 以检查连接。",
   "sandbox.mcpHint": "将配置粘贴到智能体应用的 MCP 服务器设置中，或让智能体代为注册。然后重新加载设置。",
   "sandbox.copyMcp": "复制 MCP 设置",
   "sandbox.copyRepoMcp": "复制仓库 MCP 设置",

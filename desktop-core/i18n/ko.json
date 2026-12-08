@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "사용 가이드",
+  "sandbox.guideNext": "다음",
+  "sandbox.guideShareTitle": "같은 파일은 한 번만 저장합니다",
+  "sandbox.guideShareBody": "작업 공간은 선택한 커밋에서 시작합니다. 내용과 실행 권한이 같은 일반 파일은 저장 공간을 공유합니다. 한쪽에서 파일을 수정해도 다른 작업 공간에는 영향을 주지 않습니다.",
+  "sandbox.guideShared": "공유 파일",
+  "sandbox.guideWorkTitle": "브랜치로 작업 공간을 만듭니다",
+  "sandbox.guideWorkBody": "새 샌드박스에서 로컬 저장소와 브랜치를 선택한 뒤 샌드박스를 만듭니다. 셸을 열고 /workspace에서 작업합니다. 변경한 내용은 ‘Git 패치 저장’으로 내보냅니다.",
+  "sandbox.guideMcpTitle": "MCP로 에이전트를 연결합니다",
+  "sandbox.guideMcpBody": "작업 공간에서 ‘MCP 설정 복사’를 선택합니다. 에이전트 앱의 MCP 서버 설정에 붙여 넣고 설정을 다시 불러옵니다. 에이전트에게 sandbox_list 실행을 요청하면 연결을 확인할 수 있습니다.",
   "sandbox.mcpHint": "에이전트 앱의 MCP 서버 설정에 붙여 넣거나 에이전트에게 등록을 요청하세요. 등록 후 설정을 다시 불러오세요.",
   "sandbox.copyMcp": "MCP 설정 복사",
   "sandbox.copyRepoMcp": "저장소 MCP 설정 복사",

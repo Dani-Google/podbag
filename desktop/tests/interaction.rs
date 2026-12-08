@@ -86,6 +86,66 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 }
 
 #[test]
+fn sandbox_guide_can_be_skipped_reopened_and_completed() {
+    let mut h = window();
+    let nav = shell::nav_id(Page::Sandboxes);
+    let open = Id::of("sandbox-guide-open");
+    let next = Id::of("sandbox-guide-next");
+    let skip = Id::of("sandbox-guide-skip");
+    h.click_id(nav);
+    assert!(h.shows("Store shared files once"));
+    assert!(!app(&h).api.settings().sandbox_guide_seen);
+    h.click_id(skip);
+    assert!(app(&h).api.settings().sandbox_guide_seen);
+    assert!(h.hitbox(Id::of("sandbox-new")).is_some());
+    h.click_id(shell::nav_id(Page::Containers));
+    h.click_id(nav);
+    assert!(h.hitbox(skip).is_none());
+    h.resize(560., 520.);
+    h.click_id(open);
+    assert!(h.shows("Store shared files once"));
+    h.click_id(next);
+    assert!(h.shows("Create a branch workspace"));
+    h.click_id(Id::of("sandbox-guide-back"));
+    assert!(h.shows("Store shared files once"));
+    h.click_id(next);
+    h.click_id(next);
+    assert!(h.shows("Connect your agent with MCP"));
+    assert!(h.hitbox(skip).is_some());
+    h.click_id(next);
+    assert!(h.hitbox(Id::of("sandbox-repo")).is_some());
+    assert!(
+        app(&h)
+            .api
+            .sandbox_list(app(&h).session)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn sandbox_guide_finishes_offline_and_stays_closed_in_a_new_window() {
+    let mut h = window_with(MockOptions {
+        scenario: Scenario::Offline,
+        ..MockOptions::default()
+    });
+    h.view_mut().app.go(Page::Sandboxes);
+    h.repaint();
+    for _ in 0..3 {
+        h.click_id(Id::of("sandbox-guide-next"));
+    }
+    assert!(app(&h).api.settings().sandbox_guide_seen);
+    assert!(h.hitbox(Id::of("sandbox-new")).is_none());
+    let backend = app(&h).api.clone();
+    let mut reopened = Desktop::new(backend, std::sync::mpsc::channel().1, Options::inline());
+    reopened.go(Page::Sandboxes);
+    let mut h = Harness::new(UiView::new(reopened), 730., 600.);
+    assert!(h.hitbox(Id::of("sandbox-guide-next")).is_none());
+    h.click_id(Id::of("sandbox-guide-open"));
+    assert!(h.shows("Store shared files once"));
+}
+
+#[test]
 fn sandbox_creation_animates_until_the_workspace_is_ready() {
     use std::time::{Duration, Instant};
     let opts = MockOptions {
@@ -115,6 +175,7 @@ fn sandbox_creation_animates_until_the_workspace_is_ready() {
         }
     };
     let new = Id::of("sandbox-new");
+    h.click_id(Id::of("sandbox-guide-skip"));
     until(&mut h, new);
     h.click_id(new);
     h.click_id(Id::of("sandbox-repo"));
@@ -149,6 +210,7 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     }));
     h.click_id(nav);
     wake(&mut h);
+    h.click_id(Id::of("sandbox-guide-skip"));
     let enter = |h: &mut H, id: Id, text: &str| {
         h.click_id(id);
         let command = if cfg!(target_os = "macos") {
@@ -346,6 +408,7 @@ fn scrolling_ten_workspaces_keeps_the_selected_actions_in_view() {
     h.resize(1200., 610.);
     wake(&mut h);
     h.repaint();
+    h.click_id(Id::of("sandbox-guide-skip"));
     let first = Id::of(("sandbox-row", "sandbox-agent-0"));
     let last = Id::of(("sandbox-row", "sandbox-agent-9"));
     let shell = h

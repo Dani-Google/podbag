@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "Hướng dẫn nhanh",
+  "sandbox.guideNext": "Tiếp theo",
+  "sandbox.guideShareTitle": "Dùng chung tệp, giữ riêng thay đổi",
+  "sandbox.guideShareBody": "Mỗi không gian làm việc bắt đầu từ commit đã chọn. Các tệp có cùng nội dung và chế độ Git dùng chung bộ nhớ lưu trữ. Thay đổi chỉ xuất hiện trong không gian đã sửa tệp.",
+  "sandbox.guideShared": "Tệp dùng chung",
+  "sandbox.guideWorkTitle": "Tạo không gian làm việc từ một nhánh",
+  "sandbox.guideWorkBody": "Chọn tạo sandbox mới, chọn kho cục bộ và nhánh rồi tạo sandbox. Mở shell để làm việc trong /workspace. Lưu bản vá Git để xuất các thay đổi.",
+  "sandbox.guideMcpTitle": "Kết nối tác nhân qua MCP",
+  "sandbox.guideMcpBody": "Sao chép cấu hình MCP của không gian làm việc. Dán vào phần cấu hình máy chủ MCP của ứng dụng tác nhân rồi tải lại cấu hình. Yêu cầu tác nhân chạy sandbox_list để kiểm tra kết nối.",
   "sandbox.mcpHint": "Dán cấu hình vào phần cài đặt máy chủ MCP của ứng dụng hoặc yêu cầu tác nhân đăng ký. Sau đó tải lại cài đặt.",
   "sandbox.copyMcp": "Sao chép cấu hình MCP",
   "sandbox.copyRepoMcp": "Sao chép cấu hình MCP của kho",

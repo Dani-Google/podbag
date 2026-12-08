@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "Mabilis na gabay",
+  "sandbox.guideNext": "Susunod",
+  "sandbox.guideShareTitle": "Iisang kopya ng file, magkahiwalay na pagbabago",
+  "sandbox.guideShareBody": "Nagsisimula ang bawat workspace sa piniling commit. Iisa ang imbakan ng mga file na pareho ang nilalaman at Git mode. Sa sariling workspace lang makikita ang mga pagbabago.",
+  "sandbox.guideShared": "Mga shared file",
+  "sandbox.guideWorkTitle": "Gumawa ng workspace mula sa branch",
+  "sandbox.guideWorkBody": "Pumili ng bagong sandbox, lokal na repository, at branch. Gumawa ng sandbox at buksan ang shell para magtrabaho sa /workspace. I-save ang Git patch para ma-export ang mga pagbabago.",
+  "sandbox.guideMcpTitle": "Ikonekta ang agent gamit ang MCP",
+  "sandbox.guideMcpBody": "Kopyahin ang MCP settings ng workspace. I-paste ito sa MCP server settings ng agent app at i-reload ang settings. Ipagawa sa agent ang sandbox_list para tingnan ang koneksyon.",
   "sandbox.mcpHint": "I-paste ito sa mga setting ng MCP server ng app o iparehistro ito sa agent. Pagkatapos, i-reload ang mga setting.",
   "sandbox.copyMcp": "Kopyahin ang mga setting ng MCP",
   "sandbox.copyRepoMcp": "Kopyahin ang mga setting ng MCP ng repository",

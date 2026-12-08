@@ -1,4 +1,13 @@
 {
+  "sandbox.guide": "クイックガイド",
+  "sandbox.guideNext": "次へ",
+  "sandbox.guideShareTitle": "ファイルを共有し、変更は個別に保存します",
+  "sandbox.guideShareBody": "各ワークスペースは選択したコミットから始まります。内容と Git モードが同じファイルは一度だけ保存されます。変更はそのワークスペース内に残ります。",
+  "sandbox.guideShared": "共有ファイル",
+  "sandbox.guideWorkTitle": "ブランチからワークスペースを作成します",
+  "sandbox.guideWorkBody": "新しいサンドボックスでローカルリポジトリとブランチを選び、作成します。シェルを開き、/workspace で作業します。変更は Git パッチとして保存できます。",
+  "sandbox.guideMcpTitle": "MCP でエージェントを接続します",
+  "sandbox.guideMcpBody": "ワークスペースの MCP 設定をコピーし、エージェントアプリの MCP サーバー設定に貼り付けて再読み込みします。エージェントに sandbox_list の実行を依頼して接続を確認します。",
   "sandbox.mcpHint": "エージェントアプリの MCP サーバー設定に貼り付けるか、エージェントに登録を依頼してください。その後、設定を再読み込みしてください。",
   "sandbox.copyMcp": "MCP 設定をコピー",
   "sandbox.copyRepoMcp": "リポジトリの MCP 設定をコピー",
