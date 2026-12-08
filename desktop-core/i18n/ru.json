@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "Подходящих веток нет",
   "sandbox.customRef": "Использовать свой Git ref",
   "sandbox.options": "Параметры",
+  "sandbox.search": "Найти рабочую область или ветку",
+  "sandbox.baseCommit": "Базовый коммит",
   "sandbox.workspaces": "Рабочие области ({count})",
   "sandbox.create": "Создать песочницу",
   "sandbox.creating": "Создание песочницы",

@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "No matching branches",
   "sandbox.customRef": "Use a custom Git ref",
   "sandbox.options": "Options",
+  "sandbox.search": "Find a workspace or branch",
+  "sandbox.baseCommit": "Base commit",
   "sandbox.workspaces": "Workspaces ({count})",
   "sandbox.create": "Create sandbox",
   "sandbox.creating": "Creating sandbox",

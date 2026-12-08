@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "Walang tugmang branch",
   "sandbox.customRef": "Gumamit ng sariling Git ref",
   "sandbox.options": "Mga opsyon",
+  "sandbox.search": "Maghanap ng workspace o branch",
+  "sandbox.baseCommit": "Base commit",
   "sandbox.workspaces": "Mga workspace ({count})",
   "sandbox.create": "Gumawa ng sandbox",
   "sandbox.creating": "Gumagawa ng sandbox",

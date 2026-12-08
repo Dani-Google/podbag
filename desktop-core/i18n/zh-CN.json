@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "没有匹配的分支",
   "sandbox.customRef": "输入 Git 引用",
   "sandbox.options": "选项",
+  "sandbox.search": "搜索工作区或分支",
+  "sandbox.baseCommit": "基准提交",
   "sandbox.workspaces": "工作区 ({count})",
   "sandbox.create": "创建沙箱",
   "sandbox.creating": "正在创建沙箱",

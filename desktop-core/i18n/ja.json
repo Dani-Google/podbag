@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "一致するブランチがありません",
   "sandbox.customRef": "Git 参照を手入力",
   "sandbox.options": "オプション",
+  "sandbox.search": "ワークスペース・ブランチを検索",
+  "sandbox.baseCommit": "基準コミット",
   "sandbox.workspaces": "ワークスペース ({count})",
   "sandbox.create": "サンドボックスを作成",
   "sandbox.creating": "サンドボックスを作成中",

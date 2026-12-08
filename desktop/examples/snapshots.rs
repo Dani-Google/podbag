@@ -581,15 +581,13 @@ fn views(out: &Path, filter: &str, scale: f32) {
                 h.view_mut().app.command(c);
                 h.repaint();
             }
-            if sandbox_shot {
+            if *shot == "git-sandbox-branches" {
                 use podbag_ui::Id;
+                h.click_id(Id::of("sandbox-new"));
                 h.click_id(Id::of("sandbox-repo"));
                 h.input(Synthetic::Text(sample_repo.into()));
                 h.click_id(Id::of("sandbox-branches"));
                 h.message(podbag_desktop::Msg::Wake);
-                if *shot == "git-sandboxes" {
-                    h.click_id(Id::of(("sandbox-branch", "feature/search")));
-                }
             }
             if *shot == "terraform" {
                 h.view_mut()

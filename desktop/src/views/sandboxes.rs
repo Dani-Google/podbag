@@ -8,13 +8,14 @@ use crate::icons::Icon;
 use podbag_desktop_core::sandbox::{
     Action, Branches, DEFAULT_IMAGE, GitCreate, Status, Summary, branch_name, suggested_name,
 };
+use podbag_ui::focus::FocusKind;
 use podbag_ui::ui::Ui;
-use podbag_ui::widgets::button::{self, Kind};
+use podbag_ui::widgets::button::{self, IconKind, Kind};
 use podbag_ui::widgets::dialog::dialog;
 use podbag_ui::widgets::scroll::{ScrollState, scroll_view};
 use podbag_ui::widgets::text_field::text_field;
 use podbag_ui::winit::keyboard::NamedKey;
-use podbag_ui::{Id, Rect, TextInput};
+use podbag_ui::{CursorIcon, Id, Rect, TextInput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,8 @@ pub struct State {
     scanning: bool,
     browsing: bool,
     repo_error: Option<String>,
+    show_create: bool,
+    selected: Option<String>,
     advanced: bool,
     name: TextInput,
     image: TextInput,
@@ -37,6 +40,7 @@ pub struct State {
     creating: bool,
     busy: HashSet<String>,
     scroll: ScrollState,
+    list_scroll: ScrollState,
 }
 
 impl Default for State {
@@ -50,6 +54,8 @@ impl Default for State {
             scanning: false,
             browsing: false,
             repo_error: None,
+            show_create: false,
+            selected: None,
             advanced: false,
             name: blocks::input(Id::of("sandbox-name"), ""),
             image,
@@ -62,12 +68,21 @@ impl Default for State {
             creating: false,
             busy: HashSet::new(),
             scroll: ScrollState::default(),
+            list_scroll: ScrollState::default(),
         }
     }
 }
 
+impl State {
+    pub(crate) fn search_field(&self) -> Option<Id> {
+        (!self.show_create && !self.entries.is_empty() && self.error.is_none())
+            .then_some(self.filter.id)
+    }
+}
+
 pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
-    title_bar(ui, r.cut_top(TOOLBAR_H), &d.t("nav.sandboxes"));
+    let bar = r.cut_top(TOOLBAR_H);
+    title_bar(ui, bar, &d.t("nav.sandboxes"));
     if !d.connection.local {
         blocks::text(
             ui,
@@ -86,59 +101,213 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
     if !d.sandboxes.loaded && !d.sandboxes.loading {
         refresh(d);
     }
+
+    let form = d.sandboxes.show_create;
+    let label = d.t(if form { "action.cancel" } else { "sandbox.new" });
+    let icon = if form { Icon::Close } else { Icon::Plus };
+    let kind = if form { Kind::Normal } else { Kind::Primary };
+    let width = button::width(ui, &label, Some(icon.id()), false);
+    let control = Rect::new(
+        bar.right() - width - 20.,
+        bar.y + (bar.h - 34.) / 2.,
+        width,
+        34.,
+    );
+    let idle = !d.sandboxes.creating && !d.sandboxes.scanning && !d.sandboxes.browsing;
+    if button::button(
+        ui,
+        Id::of("sandbox-new"),
+        control,
+        &label,
+        Some(icon.id()),
+        kind,
+        idle,
+    ) {
+        d.sandboxes.show_create = !form;
+        d.sandboxes.scroll.to_top();
+        if !form {
+            ui.focus(Some(d.sandboxes.repo.id));
+        }
+    }
+
     let mut scroll = std::mem::take(&mut d.sandboxes.scroll);
     scroll_view(ui, Id::of("sandbox-scroll"), r, &mut scroll, |ui, area| {
-        let x = area.x + 22.;
-        let w = (area.w - 44.).max(100.);
-        let mut y = area.y + 16.;
+        let x = area.x + 20.;
+        let y = area.y + 18.;
+        let w = (area.w - 40.).max(100.);
+        let h = if d.sandboxes.show_create {
+            blocks::card(ui, Id::of("sandbox-form"), x, y, w, |ui, x, y, w| {
+                create_form(d, ui, x, y, w)
+            })
+        } else {
+            workspace(d, ui, x, y, w, r.h)
+        };
+        h + 36.
+    });
+    d.sandboxes.scroll = scroll;
+}
 
-        y += blocks::card(ui, Id::of("sandbox-form"), x, y, w, |ui, x, y, w| {
-            create_form(d, ui, x, y, w)
-        }) + 18.;
-        y += list_toolbar(d, ui, x, y, w) + 8.;
+fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) -> f32 {
+    let entries = std::mem::take(&mut d.sandboxes.entries);
+    let split = w >= 720.;
+    let list_w = if split && !entries.is_empty() {
+        (w * 0.35).clamp(265., 370.)
+    } else {
+        w
+    };
+    let mut selected = None;
+    let mut list_scroll = std::mem::take(&mut d.sandboxes.list_scroll);
+    let list_h = blocks::card(ui, Id::of("sandbox-list"), x, y, list_w, |ui, x, y, w| {
+        let refresh_rect = Rect::new(x + w - 30., y, 30., 30.);
+        let count = entries.len().to_string();
+        let title = d.tv("sandbox.workspaces", &[("count", &count)]);
+        let title_h = blocks::heading(ui, x, y + 3., w - 36., &title, 17.);
+        if button::icon_button(
+            ui,
+            Id::of("sandbox-refresh"),
+            refresh_rect,
+            Icon::Refresh.id(),
+            &d.t("action.refresh"),
+            IconKind::Plain,
+            !d.sandboxes.loading,
+        ) {
+            refresh(d);
+        }
+        let mut cy = y + (title_h + 3.).max(30.) + 12.;
         if let Some(error) = &d.sandboxes.error {
-            y += blocks::text(ui, x, y, w, error, ui.theme.red) + 12.;
-        } else if d.sandboxes.entries.is_empty() {
-            let key = if d.sandboxes.loading {
+            return cy - y + blocks::text(ui, x, cy, w, error, ui.theme.red);
+        }
+        if entries.is_empty() {
+            let label = if d.sandboxes.loading {
                 "sandbox.loading"
             } else {
                 "sandbox.empty"
             };
-            y += blocks::text(ui, x, y, w, &d.t(key), ui.theme.ink2);
-        } else {
-            let query = d.sandboxes.filter.content().trim().to_lowercase();
-            let entries = std::mem::take(&mut d.sandboxes.entries);
-            let mut matches = entries
-                .iter()
-                .filter(|entry| {
-                    entry.name.to_lowercase().contains(&query)
-                        || entry
-                            .git
-                            .as_ref()
-                            .is_some_and(|git| git.display_ref().to_lowercase().contains(&query))
-                })
-                .peekable();
-            if matches.peek().is_none() {
-                let empty = d.tv("empty.search", &[("q", &query)]);
-                y += blocks::small(ui, x, y, w, &empty, ui.theme.ink2);
-            } else {
-                y += blocks::card(ui, Id::of("sandbox-list"), x, y, w, |ui, x, y, w| {
-                    let mut cursor = y;
-                    for (index, entry) in matches.enumerate() {
-                        if index != 0 {
-                            ui.p.rounded(Rect::new(x, cursor + 10., w, 1.), 0., ui.theme.line);
-                            cursor += 21.;
-                        }
-                        cursor += sandbox_row(d, ui, x, cursor, w, entry);
-                    }
-                    cursor - y
-                });
-            }
-            d.sandboxes.entries = entries;
+            return cy - y + blocks::text(ui, x, cy, w, &d.t(label), ui.theme.ink2);
         }
-        y - area.y + 10.
+        d.sandboxes.filter.set_placeholder(&d.t("sandbox.search"));
+        if text_field(
+            ui,
+            &mut d.sandboxes.filter,
+            Rect::new(x, cy, w, 34.),
+            Some(Icon::Search.id()),
+            true,
+        ) {
+            list_scroll.to_top();
+        }
+        cy += 44.;
+        let query = d.sandboxes.filter.content().trim();
+        let search = query.to_lowercase();
+        let visible: Vec<_> = entries
+            .iter()
+            .filter(|entry| {
+                entry.name.to_lowercase().contains(&search)
+                    || entry.git.as_ref().is_some_and(|git| {
+                        git.display_ref().to_lowercase().contains(&search)
+                            || git.repo.to_lowercase().contains(&search)
+                    })
+            })
+            .collect();
+        selected = visible
+            .iter()
+            .copied()
+            .find(|entry| Some(entry.name.as_str()) == d.sandboxes.selected.as_deref())
+            .or_else(|| visible.first().copied());
+        if visible.is_empty() {
+            let label = d.tv("empty.search", &[("q", query)]);
+            return cy - y + blocks::small(ui, x, cy, w, &label, ui.theme.ink2);
+        }
+        let row_h = 57.;
+        let rows_h = visible.len() as f32 * row_h;
+        let view_h = (height - (cy - y) - 80.).max(row_h);
+        let scroll_rows = split && rows_h > view_h;
+        let mut rows = |ui: &mut Ui, area: Rect| {
+            let mut cursor = area.y;
+            for entry in &visible {
+                let active = selected.is_some_and(|item| item.id == entry.id);
+                let row = Rect::new(area.x, cursor, area.w, row_h - 3.);
+                if workspace_item(d, ui, row, entry, active) {
+                    d.sandboxes.selected = Some(entry.name.clone());
+                    ui.repaint();
+                }
+                cursor += row_h;
+                if !split && active {
+                    cursor +=
+                        workspace_detail(d, ui, x + 4., cursor + 12., w - 8., entry, false) + 25.;
+                }
+            }
+            cursor - area.y
+        };
+        let area = Rect::new(x - 7., cy, w + 14., view_h);
+        let used = if scroll_rows {
+            scroll_view(
+                ui,
+                Id::of("sandbox-workspace-rows"),
+                area,
+                &mut list_scroll,
+                |ui, mut r| {
+                    r.w -= 9.;
+                    rows(ui, r)
+                },
+            );
+            view_h
+        } else {
+            rows(ui, area)
+        };
+        cy - y + used
     });
-    d.sandboxes.scroll = scroll;
+    let mut height = list_h;
+    if split && let Some(entry) = selected {
+        let detail_x = x + list_w + 14.;
+        let detail_h = blocks::card(
+            ui,
+            Id::of("sandbox-detail"),
+            detail_x,
+            y,
+            w - list_w - 14.,
+            |ui, x, y, w| workspace_detail(d, ui, x, y, w, entry, true),
+        );
+        height = height.max(detail_h);
+    }
+    d.sandboxes.list_scroll = list_scroll;
+    d.sandboxes.entries = entries;
+    height
+}
+
+fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: bool) -> bool {
+    let t = ui.theme;
+    let id = row_id(entry);
+    if active || ui.hovered(id) {
+        ui.p.rounded(row, 7., if active { t.accent_soft } else { t.hover });
+    }
+    let x = row.x + 11.;
+    let dot = match entry.status {
+        Status::Running => t.green,
+        Status::Paused => t.amber,
+        _ => t.muted,
+    };
+    ui.p.rounded(Rect::new(x, row.y + 13., 8., 8.), 4., dot);
+    let text = Rect::new(x + 16., row.y + 5., row.w - 38., 23.);
+    ui.label(
+        text,
+        &entry.name,
+        ui.style().with_size(14.).weight(600),
+        if active { t.accent_text } else { t.ink },
+    );
+    let source = entry.git.as_ref().map_or_else(
+        || d.t("sandbox.directory"),
+        |git| git.display_ref().to_owned(),
+    );
+    ui.label(
+        Rect::new(text.x, row.y + 29., text.w, 18.),
+        &source,
+        ui.style().with_size(12.),
+        t.ink2,
+    );
+    ui.p.hitbox(row, id, CursorIcon::Pointer);
+    ui.focusable(id, FocusKind::Activate, row, 7.);
+    ui.tooltip(id, row, &d.t(&format!("sandbox.{}", entry.status.name())));
+    ui.clicked(id)
 }
 
 pub fn row_id(entry: &Summary) -> Id {
@@ -299,50 +468,6 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         d.sandboxes.advanced = !d.sandboxes.advanced;
     }
     cursor - y + buttons.height(cursor)
-}
-
-fn list_toolbar(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
-    let refresh_label = d.t("action.refresh");
-    let refresh_w = button::width(ui, &refresh_label, Some(Icon::Refresh.id()), false);
-    let count = d.sandboxes.entries.len().to_string();
-    let title = d.tv("sandbox.workspaces", &[("count", &count)]);
-    let filter_w = (w * 0.28).clamp(135., 260.);
-    let filter_x = x + w - refresh_w - filter_w - 8.;
-    let wide = w >= 520.;
-    let title_w = if wide {
-        (filter_x - x - 8.).max(30.)
-    } else {
-        w
-    };
-    let title_h = blocks::heading(ui, x + 1., y + 5., title_w, &title, 15.);
-    let tools_y = if wide { y } else { y + title_h + 9. };
-    let filter_x = if wide { filter_x } else { x };
-    let filter_w = if wide {
-        filter_w
-    } else {
-        (w - refresh_w - 8.).max(55.)
-    };
-    let placeholder = d.t("search.placeholder");
-    d.sandboxes.filter.set_placeholder(&placeholder);
-    text_field(
-        ui,
-        &mut d.sandboxes.filter,
-        Rect::new(filter_x, tools_y, filter_w, 32.),
-        Some(Icon::Search.id()),
-        true,
-    );
-    if button::button(
-        ui,
-        Id::of("sandbox-refresh"),
-        Rect::new(x + w - refresh_w, tools_y, refresh_w, 32.),
-        &refresh_label,
-        Some(Icon::Refresh.id()),
-        Kind::Normal,
-        !d.sandboxes.loading,
-    ) {
-        refresh(d);
-    }
-    title_h.max(tools_y - y + 32.)
 }
 
 fn browse_repo(d: &mut Desktop) {
@@ -516,81 +641,70 @@ pub fn paint_branch_picker(d: &mut Desktop, ui: &mut Ui, picker: &mut BranchPick
     outside
 }
 
-fn sandbox_row(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, entry: &Summary) -> f32 {
+fn workspace_detail(
+    d: &mut Desktop,
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    w: f32,
+    entry: &Summary,
+    heading: bool,
+) -> f32 {
+    let t = ui.theme;
+    let mut cy = y;
     let status = d.t(&format!("sandbox.{}", entry.status.name()));
-    let source = entry.git.as_ref().map_or_else(
-        || d.t("sandbox.directory"),
-        |git| {
-            if git.display_ref() == git.short_commit() {
-                git.short_commit().to_string()
-            } else {
-                format!("{} · {}", git.display_ref(), git.short_commit())
-            }
-        },
-    );
-    let details = format!("{source}  ·  {}", entry.image);
-    let compact = w >= 720.;
-    let details_w = if compact { w - 365. } else { w };
-    let (color, background) = if entry.status == Status::Running {
-        (ui.theme.green, ui.theme.green_soft)
-    } else {
-        (ui.theme.ink2, ui.theme.gray_soft)
+    let (fg, bg) = match entry.status {
+        Status::Running => (t.green, t.green_soft),
+        Status::Paused => (t.amber, t.amber_soft),
+        _ => (t.ink2, t.gray_soft),
     };
-    let size = ui.style().with_size(12.).weight(600);
-    let badge_w = ui.text(&status, size).width + 15.;
-    let badge = Rect::new(x, y, badge_w, 22.);
-    ui.p.rounded(badge, 9., background);
-    ui.p.label(badge.inset(7., 0., 5., 0.), &status, size, color);
-    let mut cursor = y
-        + blocks::heading(
-            ui,
-            x + badge_w + 9.,
-            y + 1.,
-            (details_w - badge_w - 9.).max(45.),
-            &entry.name,
-            15.,
-        )
-        .max(22.)
-        + 4.;
-    cursor += blocks::small(ui, x, cursor, details_w, &details, ui.theme.ink2) + 6.;
+    if heading {
+        let icon = if entry.git.is_some() {
+            Icon::GitSandbox
+        } else {
+            Icon::Containers
+        };
+        let tile = Rect::new(x, cy, 38., 38.);
+        ui.p.rounded(tile, 9., t.accent_soft);
+        ui.p.icon(icon.id(), tile.center(21., 21.), t.accent_text);
+        let title_x = x + 50.;
+        let title_h = blocks::heading(ui, title_x, cy, w - 50., &entry.name, 21.);
+        super::pill(ui, title_x, cy + title_h + 16., &status, fg, bg, w - 50.);
+        cy += (title_h + 28.).max(tile.h) + 16.;
+    } else {
+        super::pill(ui, x, cy + 11., &status, fg, bg, w);
+        cy += 32.;
+    }
 
     let id = row_id(entry);
     let enabled = !d.sandboxes.busy.contains(&entry.id);
-    let buttons_y = if compact { y + 5. } else { cursor };
-    let mut buttons = Buttons::new(
-        x + if compact { details_w + 11. } else { 0. },
-        buttons_y,
-        if compact { w - details_w - 11. } else { w },
-    );
-    let (key, icon, action) = if entry.status.active() {
-        ("action.stop", Icon::Stop, Action::Stop)
-    } else {
-        ("action.start", Icon::Start, Action::Start)
-    };
-    if buttons.add(
-        ui,
-        id.with(key),
-        &d.t(key),
-        Some(icon),
-        Kind::Normal,
-        enabled,
-    ) {
-        act(d, entry.id.clone(), action);
-    }
+    let mut actions = Buttons::new(x, cy, w);
     if entry.status == Status::Running
-        && buttons.add(
+        && actions.add(
             ui,
             id.with("shell"),
             &d.t("action.shell"),
             Some(Icon::Shell),
-            Kind::Normal,
+            Kind::Primary,
             enabled,
         )
     {
         d.open_shell(&entry.id);
     }
+    if !entry.status.active()
+        && actions.add(
+            ui,
+            id.with("action.start"),
+            &d.t("action.start"),
+            Some(Icon::Start),
+            Kind::Primary,
+            enabled,
+        )
+    {
+        act(d, entry.id.clone(), Action::Start);
+    }
     if entry.git.is_some()
-        && buttons.add(
+        && actions.add(
             ui,
             id.with("patch"),
             &d.t("sandbox.savePatch"),
@@ -601,8 +715,20 @@ fn sandbox_row(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, entry: &Sum
     {
         ask_patch(d, entry);
     }
+    if entry.status.active()
+        && actions.add(
+            ui,
+            id.with("action.stop"),
+            &d.t("action.stop"),
+            Some(Icon::Stop),
+            Kind::Normal,
+            enabled,
+        )
+    {
+        act(d, entry.id.clone(), Action::Stop);
+    }
     if !entry.status.active()
-        && buttons.add(
+        && actions.add(
             ui,
             id.with("remove"),
             &d.t("action.remove"),
@@ -621,7 +747,17 @@ fn sandbox_row(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, entry: &Sum
             },
         ));
     }
-    (cursor - y).max(buttons_y - y + buttons.height(buttons_y))
+    cy += actions.height(cy) + 18.;
+    ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
+    cy += 17.;
+    let mut rows = Vec::new();
+    if let Some(git) = &entry.git {
+        rows.push(super::field(d.t("sandbox.repoLabel"), &git.repo, false));
+        rows.push(super::field(d.t("sandbox.ref"), git.display_ref(), true));
+        rows.push(super::field(d.t("sandbox.baseCommit"), &git.commit, true));
+    }
+    rows.push(super::field(d.t("col.image"), &entry.image, true));
+    cy - y + super::fields(ui, id.with("fields"), x, cy, w, &rows, &d.t("detail.none"))
 }
 
 pub fn refresh(d: &mut Desktop) {
@@ -670,6 +806,7 @@ fn create(d: &mut Desktop) {
         reference: d.sandboxes.reference.clone(),
     };
     let session = d.session;
+    let created_name = spec.name.clone();
     d.sandboxes.creating = true;
     blocks::spawn(
         d,
@@ -682,6 +819,10 @@ fn create(d: &mut Desktop) {
             match result {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
+                    d.sandboxes.selected = Some(created_name);
+                    d.sandboxes.show_create = false;
+                    d.sandboxes.filter.set_content("");
+                    d.sandboxes.scroll.to_top();
                     refresh(d);
                 }
                 Err(error) => d.toasts.push(error, true),

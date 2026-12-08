@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "No hay ramas que coincidan",
   "sandbox.customRef": "Usar una referencia Git",
   "sandbox.options": "Opciones",
+  "sandbox.search": "Buscar espacio o rama",
+  "sandbox.baseCommit": "Commit base",
   "sandbox.workspaces": "Espacios de trabajo ({count})",
   "sandbox.create": "Crear entorno",
   "sandbox.creating": "Creando entorno",

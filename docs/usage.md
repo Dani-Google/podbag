@@ -242,8 +242,9 @@ git apply --check agent-git.patch
 - The Git repository must be accessible to the engine. The engine needs Git
   on `PATH`; the Podbag VM supplies it on macOS.
 
-Open **Git sandboxes** in Podbag Desktop and select a folder with **Browse**. Choose
-a local branch from the searchable list or enter a Git ref. Press **W** in `podbag tui`
+Open **Git sandboxes** in Podbag Desktop and select a workspace to open its shell or save a patch.
+Search by workspace name, repository path, or branch. To create one, choose **New sandbox**,
+select a repository with **Browse**, and choose a branch or enter a Git ref. Press **W** in `podbag tui`
 on the local engine to create a sandbox from the current repository. Select a branch
 to create the sandbox with a suggested name. Use **Options** to set a name or runtime
 image. In either interface, open a shell to work in `/workspace` and save a Git patch

@@ -1980,6 +1980,9 @@ impl Desktop {
     /// The search box of the page, if it shows one.
     pub(crate) fn search_field(&self) -> Option<Id> {
         match self.page {
+            Page::Sandboxes if self.connection.local && self.reachable() => {
+                self.sandboxes.search_field()
+            }
             Page::Settings => Some(self.settings_search.input.id),
             Page::Training if self.training.view.is_none() => Some(self.training.search.id),
             Page::Kubernetes

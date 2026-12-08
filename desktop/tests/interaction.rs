@@ -105,11 +105,20 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
             ModifiersState::CONTROL
         };
         h.press_key(KeyPress::char("a").with_mods(command));
-        type_text(h, text);
+        if text.is_empty() {
+            key(h, NamedKey::Backspace);
+        } else {
+            type_text(h, text);
+        }
     };
     let repo = std::env::temp_dir();
+    assert!(h.hitbox(Id::of("sandbox-repo")).is_none());
+    h.click_id(Id::of("sandbox-new"));
     enter(&mut h, Id::of("sandbox-repo"), &repo.to_string_lossy());
+    h.click_id(Id::of("sandbox-new"));
+    assert!(h.hitbox(Id::of("sandbox-repo")).is_none());
     for branch in ["feature/search", "feature/cache"] {
+        h.click_id(Id::of("sandbox-new"));
         h.click_id(Id::of("sandbox-branches"));
         wake(&mut h);
         enter(
@@ -124,12 +133,26 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     }
     let alpha = Id::of(("sandbox-row", "sandbox-git-feature-search"));
     let beta = Id::of(("sandbox-row", "sandbox-git-feature-cache"));
-    assert!(h.hitbox(alpha.with("shell")).is_some());
+    assert!(h.hitbox(alpha.with("shell")).is_none());
     assert!(h.hitbox(beta.with("shell")).is_some());
+    assert!(h.hitbox(Id::of("sandbox-repo")).is_none());
+    h.press_key(KeyPress::shortcut('f'));
+    assert_eq!(h.focused(), Some(Id::of("sandbox-filter")));
+    type_text(&mut h, "feature/search");
+    assert!(h.hitbox(alpha.with("shell")).is_some());
+    assert!(h.hitbox(beta).is_none());
+    enter(&mut h, Id::of("sandbox-filter"), "no-matching-branch");
+    assert!(h.hitbox(alpha.with("shell")).is_none());
+    assert!(h.hitbox(beta.with("shell")).is_none());
+    enter(&mut h, Id::of("sandbox-filter"), "");
+    h.click_id(beta);
 
     h.click_id(beta.with("action.stop"));
     wake(&mut h);
+    h.click_id(alpha);
     assert!(h.hitbox(alpha.with("shell")).is_some());
+    h.resize(780., 1000.);
+    h.click_id(beta);
     assert!(h.hitbox(beta.with("action.start")).is_some());
     assert!(h.hitbox(beta.with("shell")).is_none());
     assert!(h.hitbox(beta.with("patch")).is_some());
@@ -156,6 +179,47 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     wake(&mut h);
     assert!(h.shows("feature/search"));
     assert!(h.hitbox(beta.with("action.start")).is_none());
+}
+
+#[test]
+fn scrolling_ten_workspaces_keeps_the_selected_actions_in_view() {
+    use podbag_desktop_core::sandbox::{DEFAULT_IMAGE, GitCreate};
+    use podbag_ui::{Point, ScrollDelta};
+
+    let mut h = window();
+    for index in 0..10 {
+        let app = app(&h);
+        app.api
+            .sandbox_create(
+                app.session,
+                &GitCreate {
+                    name: format!("agent-{index}"),
+                    repo: std::env::temp_dir(),
+                    reference: format!("feature/task-{index}"),
+                    image: DEFAULT_IMAGE.into(),
+                },
+            )
+            .unwrap();
+    }
+    h.view_mut().app.go(Page::Sandboxes);
+    h.resize(1200., 610.);
+    wake(&mut h);
+    h.repaint();
+    let first = Id::of(("sandbox-row", "sandbox-agent-0"));
+    let last = Id::of(("sandbox-row", "sandbox-agent-9"));
+    let shell = h
+        .hitbox(first.with("shell"))
+        .expect("first workspace actions");
+    let r = h.hitbox(first).expect("first workspace row");
+    h.input(Synthetic::Scroll(
+        Point::new(r.x + 14., r.y + 12.),
+        ScrollDelta::Lines(0., -20.),
+    ));
+    h.repaint();
+    assert_eq!(h.hitbox(first.with("shell")), Some(shell));
+    h.click_id(last);
+    assert!(h.hitbox(last.with("shell")).is_some());
+    assert!(h.hitbox(first.with("shell")).is_none());
 }
 
 #[test]

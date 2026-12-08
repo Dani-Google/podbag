@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "Không tìm thấy nhánh phù hợp",
   "sandbox.customRef": "Dùng tham chiếu Git khác",
   "sandbox.options": "Tùy chọn",
+  "sandbox.search": "Tìm không gian làm việc hoặc nhánh",
+  "sandbox.baseCommit": "Commit gốc",
   "sandbox.workspaces": "Không gian làm việc ({count})",
   "sandbox.create": "Tạo sandbox",
   "sandbox.creating": "Đang tạo sandbox",

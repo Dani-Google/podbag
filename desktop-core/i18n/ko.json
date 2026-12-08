@@ -12,6 +12,8 @@
   "sandbox.noMatchingBranches": "일치하는 브랜치가 없습니다",
   "sandbox.customRef": "Git 참조 직접 입력",
   "sandbox.options": "옵션",
+  "sandbox.search": "작업 공간 또는 브랜치 검색",
+  "sandbox.baseCommit": "기준 커밋",
   "sandbox.workspaces": "작업 공간 ({count})",
   "sandbox.create": "샌드박스 만들기",
   "sandbox.creating": "샌드박스 생성 중",
