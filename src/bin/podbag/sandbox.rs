@@ -7,7 +7,8 @@ use crate::args::{SandboxCmd, SandboxCreateArgs};
 use podbag::archive::PutOptions;
 use podbag::network::NetworkMode;
 use podbag::sandbox::{
-    COMMIT_LABEL, GitSource, IMAGE_LABEL, LABEL, REF_LABEL, REPO_LABEL, Status, Summary,
+    AGENT_LABEL, COMMIT_LABEL, GitSource, IMAGE_LABEL, LABEL, REF_LABEL, REPO_LABEL, Status,
+    Summary,
 };
 use podbag::{Container, ContainerHandle, Error, ErrorKind, ExecOptions, Image, Result};
 use std::fs::File;
@@ -125,7 +126,15 @@ fn list(json: bool) -> Result<()> {
                 podbag::Status::Running => Status::Running,
                 podbag::Status::Exited => Status::Stopped,
             };
+            #[cfg(target_os = "linux")]
+            let detected_agents = podbag::sandbox::detected(&c.state);
+            #[cfg(not(target_os = "linux"))]
+            let detected_agents = Vec::new();
             Some(Summary {
+                assigned_agent: labels
+                    .get(AGENT_LABEL)
+                    .and_then(|s| podbag::sandbox::parse_agent(s).ok()),
+                detected_agents,
                 id: c.id,
                 name: c.name,
                 image: labels.get(IMAGE_LABEL).cloned().unwrap_or(c.image),
@@ -163,10 +172,27 @@ fn list(json: bool) -> Result<()> {
                         .to_owned(),
                     s.status.name().to_owned(),
                     s.image.clone(),
+                    s.assigned_agent.clone().unwrap_or_else(|| "—".into()),
+                    if s.detected_agents.is_empty() {
+                        "—".into()
+                    } else {
+                        s.detected_agents.join(", ")
+                    },
                 ]
             })
             .collect();
-        crate::container::print_table(&["NAME", "REF", "COMMIT", "STATUS", "IMAGE"], &rows);
+        crate::container::print_table(
+            &[
+                "NAME",
+                "REF",
+                "COMMIT",
+                "STATUS",
+                "IMAGE",
+                "ASSIGNED AGENT",
+                "DETECTED AGENTS",
+            ],
+            &rows,
+        );
     }
     Ok(())
 }
@@ -224,6 +250,7 @@ fn create(args: SandboxCreateArgs) -> Result<ContainerHandle> {
         .name(args.name)
         .label(LABEL, "1")
         .label(IMAGE_LABEL, args.image)
+        .label(AGENT_LABEL, args.agent.unwrap_or_default())
         .entrypoint(["/bin/sh", "-c"])
         .command(["exec sleep infinity"])
         .workdir(WORKSPACE)

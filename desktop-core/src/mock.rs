@@ -119,6 +119,8 @@ pub struct Options {
     pub scenario: Scenario,
     /// Some(n): the containers are n synthetic rows, for long lists.
     pub rows: Option<usize>,
+    /// Recognized processes in each running sample workspace.
+    pub sandbox_agents: BTreeMap<String, Vec<String>>,
     /// `features` all on (stats, top, pause, rename); else they are off.
     pub all_features: bool,
     /// The first language setting ("en" when none).
@@ -2325,7 +2327,15 @@ impl Api for Mock {
         if state.token != token || state.selected != "podbag" {
             return Err("Select the local Podbag engine.".into());
         }
-        Ok(state.sandboxes.clone())
+        let mut rows = state.sandboxes.clone();
+        for row in &mut rows {
+            if row.status == crate::sandbox::Status::Running
+                && let Some(agents) = self.opts.sandbox_agents.get(&row.name)
+            {
+                row.detected_agents.clone_from(agents);
+            }
+        }
+        Ok(rows)
     }
 
     fn sandbox_branches(
@@ -2359,6 +2369,8 @@ impl Api for Mock {
             name: name.to_owned(),
             image: spec.image.clone(),
             status: Status::Running,
+            assigned_agent: spec.assigned_agent.clone(),
+            detected_agents: Vec::new(),
             git: Some(GitSource {
                 repo: spec.repo.display().to_string(),
                 reference: spec.revision().to_owned(),

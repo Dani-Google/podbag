@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Entornos aislados de Git",
   "sandbox.repo": "Repositorio Git · Ruta absoluta",
+  "sandbox.assignedAgent": "Agente asignado",
+  "sandbox.detectedAgents": "Agentes detectados",
+  "sandbox.noAgentDetected": "Ninguno detectado",
   "sandbox.ref": "Rama o commit",
   "sandbox.new": "Nuevo entorno",
   "sandbox.repoLabel": "Repositorio Git",

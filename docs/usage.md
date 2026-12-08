@@ -180,13 +180,15 @@ writable workspace. Create one sandbox per task. Give each sandbox a different
 name to run tasks concurrently.
 
 ```sh
-podbag sandbox create --name agent-tests --image node:22 --workspace .
+podbag sandbox create --name agent-tests --image node:22 --workspace . --agent Codex
 podbag sandbox exec agent-tests -- npm test
 podbag sandbox stop agent-tests
 podbag sandbox export agent-tests > agent-tests.tar
 podbag sandbox rm agent-tests
 ```
 
+- Set the optional **Assigned agent** in Desktop or add `--agent NAME` when creating a sandbox to identify its operator. This works for host-side tools that run only build or test commands inside the workspace.
+- **Detected agents** shows recognized processes inside the running sandbox at the last refresh. The engine recognizes Codex, Claude Code, Gemini CLI and OpenCode by their executable or supported launcher. Multiple processes of the same agent appear once. Stopping an agent clears its detection on refresh. The assignment stays with the workspace.
 - Ask a local coding agent, such as Codex, to use `podbag sandbox exec agent-tests --`
   for test commands. Each command starts in `/workspace`. Output streams to stdout and
   stderr, and Podbag returns the command's exit code. Use `--interactive` to pass stdin.

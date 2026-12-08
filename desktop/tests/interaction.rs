@@ -87,7 +87,12 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 
 #[test]
 fn git_sandboxes_keep_branches_and_actions_independent() {
-    let mut h = window();
+    let mut opts = MockOptions::default();
+    opts.sandbox_agents.insert(
+        "git-feature-search".into(),
+        vec!["Gemini CLI".into(), "OpenCode".into()],
+    );
+    let mut h = window_with(opts);
     h.resize(1280., 1000.);
     let nav = shell::nav_id(Page::Sandboxes);
     let nav_rect = h.hitbox(nav).expect("Git sandbox sidebar item");
@@ -142,9 +147,24 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
             branch,
         );
         h.click_id(Id::of(("sandbox-branch", branch)));
+        if branch == "feature/search" {
+            enter(&mut h, Id::of("sandbox-agent"), "Codex");
+        }
         h.click_id(Id::of("sandbox-create"));
         wake(&mut h);
         assert!(h.shows(branch), "{branch} in the list");
+        if branch == "feature/search" {
+            for name in ["Codex", "Gemini CLI", "OpenCode"] {
+                assert!(h.shows(name));
+                assert!(
+                    h.scene()
+                        .layers
+                        .iter()
+                        .flat_map(|l| &l.icons)
+                        .any(|i| i.icon == Icon::for_agent(name).id())
+                );
+            }
+        }
     }
     let alpha = Id::of(("sandbox-row", "sandbox-git-feature-search"));
     let beta = Id::of(("sandbox-row", "sandbox-git-feature-cache"));
@@ -245,6 +265,7 @@ fn scrolling_ten_workspaces_keeps_the_selected_actions_in_view() {
             .sandbox_create(
                 app.session,
                 &GitCreate {
+                    assigned_agent: None,
                     name: format!("agent-{index}"),
                     repo: std::env::temp_dir(),
                     reference: format!("feature/task-{index}"),

@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Песочницы Git",
   "sandbox.repo": "Репозиторий Git · Абсолютный путь",
+  "sandbox.assignedAgent": "Назначенный агент",
+  "sandbox.detectedAgents": "Обнаруженные агенты",
+  "sandbox.noAgentDetected": "Не обнаружены",
   "sandbox.ref": "Ветка или коммит",
   "sandbox.new": "Новая песочница",
   "sandbox.repoLabel": "Репозиторий Git",

@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Mga Git sandbox",
   "sandbox.repo": "Git repository · Absolute path",
+  "sandbox.assignedAgent": "Itinalagang agent",
+  "sandbox.detectedAgents": "Natukoy na agent",
+  "sandbox.noAgentDetected": "Walang natukoy",
   "sandbox.ref": "Branch o commit",
   "sandbox.new": "Bagong sandbox",
   "sandbox.repoLabel": "Git repository",

@@ -8,6 +8,9 @@ Tencent Cloud mark from @lobehub/icons-static-svg, https://github.com/lobehub/lo
 Cloud service icons from @likec4/icons 1.46.5 (AWS, Microsoft Azure and Google Cloud).
 https://github.com/likec4/likec4/tree/main/packages/icons
 
+Desktop also uses Codex, Claude Code, Gemini CLI and OpenCode path data from Lobe Icons.
+https://github.com/lobehub/lobe-icons/tree/5034719d101444e1e5931831bdc1a858c9111f8a/packages/static-svg/icons
+
 MIT License
 
 Copyright (c) 2023-2026 Denis Davydkov

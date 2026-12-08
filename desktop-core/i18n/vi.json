@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Sandbox Git",
   "sandbox.repo": "Kho Git · Đường dẫn tuyệt đối",
+  "sandbox.assignedAgent": "Tác nhân được giao",
+  "sandbox.detectedAgents": "Tác nhân phát hiện được",
+  "sandbox.noAgentDetected": "Chưa phát hiện",
   "sandbox.ref": "Nhánh hoặc commit",
   "sandbox.new": "Sandbox mới",
   "sandbox.repoLabel": "Kho Git",

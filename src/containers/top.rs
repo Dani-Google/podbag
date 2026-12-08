@@ -251,6 +251,9 @@ impl ContainerHandle {
 }
 
 #[cfg(target_os = "linux")]
+pub(crate) use linux::container_pids;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use super::{Clock, Proc, Top};
     use crate::{Error, ErrorKind, Result};
@@ -258,7 +261,7 @@ mod linux {
 
     /// The host PIDs of the container whose main process is `init`: from its cgroup
     /// (and the groups below), or from its PID namespace and the descendants of `init`.
-    pub(super) fn container_pids(init: u32, cgroup: Option<&str>) -> Vec<u32> {
+    pub(crate) fn container_pids(init: u32, cgroup: Option<&str>) -> Vec<u32> {
         let mut pids = match cgroup {
             Some(group) => group_pids(Path::new(group)),
             None => namespace_pids(init),

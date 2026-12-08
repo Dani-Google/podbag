@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Git 샌드박스",
   "sandbox.repo": "Git 저장소 · 절대 경로",
+  "sandbox.assignedAgent": "담당 에이전트",
+  "sandbox.detectedAgents": "감지된 에이전트",
+  "sandbox.noAgentDetected": "감지되지 않음",
   "sandbox.ref": "브랜치 또는 커밋",
   "sandbox.new": "새 샌드박스",
   "sandbox.repoLabel": "Git 저장소",

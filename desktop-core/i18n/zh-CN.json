@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Git 沙箱",
   "sandbox.repo": "Git 仓库 · 绝对路径",
+  "sandbox.assignedAgent": "指定的代理",
+  "sandbox.detectedAgents": "检测到的代理",
+  "sandbox.noAgentDetected": "未检测到",
   "sandbox.ref": "分支或提交",
   "sandbox.new": "新建沙箱",
   "sandbox.repoLabel": "Git 仓库",

@@ -30,6 +30,7 @@ pub struct State {
     selected: Option<String>,
     advanced: bool,
     name: TextInput,
+    agent: TextInput,
     image: TextInput,
     filter: TextInput,
     entries: Vec<Summary>,
@@ -37,6 +38,7 @@ pub struct State {
     loading: bool,
     loaded: bool,
     refresh_again: bool,
+    next_scan: Option<std::time::Instant>,
     creating: bool,
     busy: HashSet<String>,
     scroll: ScrollState,
@@ -57,6 +59,7 @@ impl Default for State {
             show_create: false,
             selected: None,
             advanced: false,
+            agent: blocks::input(Id::of("sandbox-agent"), "Codex, Claude Code…"),
             name: blocks::input(Id::of("sandbox-name"), ""),
             image,
             filter: blocks::input(Id::of("sandbox-filter"), ""),
@@ -65,6 +68,7 @@ impl Default for State {
             loading: false,
             loaded: false,
             refresh_again: false,
+            next_scan: None,
             creating: false,
             busy: HashSet::new(),
             scroll: ScrollState::default(),
@@ -217,7 +221,10 @@ fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) 
             let label = d.tv("empty.search", &[("q", query)]);
             return cy - y + blocks::small(ui, x, cy, w, &label, ui.theme.ink2);
         }
-        let row_h = 57.;
+        let show_agents = visible
+            .iter()
+            .any(|s| s.assigned_agent.is_some() || !s.detected_agents.is_empty());
+        let row_h = if show_agents { 77. } else { 57. };
         let rows_h = visible.len() as f32 * row_h;
         let view_h = (height - (cy - y) - 80.).max(row_h);
         let scroll_rows = split && rows_h > view_h;
@@ -306,6 +313,32 @@ fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: 
         d.t("sandbox.directory")
     };
     ui.label(source, &reference, ui.style().with_size(12.), t.ink2);
+    let (agents, label) = if entry.detected_agents.is_empty() {
+        (entry.assigned_agent.as_slice(), "sandbox.assignedAgent")
+    } else {
+        (entry.detected_agents.as_slice(), "sandbox.detectedAgents")
+    };
+    if !agents.is_empty() {
+        let line = Rect::new(x, row.y + 47., row.w - 22., 23.);
+        let mut names = line;
+        for agent in agents {
+            let icon = Icon::for_agent(agent);
+            let glyph = names.cut_left(22.);
+            ui.p.icon(icon.id(), glyph.center(18., 18.), icon.ink(t));
+        }
+        let names_text = agents.join(", ");
+        ui.label(
+            names,
+            &names_text,
+            ui.style().with_size(13.).weight(600),
+            t.ink,
+        );
+        ui.tooltip(
+            id.with("agents"),
+            line,
+            &format!("{} · {names_text}", d.t(label)),
+        );
+    }
     ui.p.hitbox(row, id, CursorIcon::Pointer);
     ui.focusable(id, FocusKind::Activate, row, 7.);
     ui.clicked(id)
@@ -416,6 +449,17 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         cursor += blocks::small(ui, x, cursor, w, error, ui.theme.red) + 8.;
     }
 
+    let agent_label = d.t("sandbox.assignedAgent");
+    cursor += blocks::small(ui, x, cursor, w, &agent_label, ui.theme.ink2) + 6.;
+    let agent_icon = Icon::for_agent(d.sandboxes.agent.content());
+    text_field(
+        ui,
+        &mut d.sandboxes.agent,
+        Rect::new(x, cursor, w, 34.),
+        Some(agent_icon.id()),
+        editable,
+    );
+    cursor += 46.;
     if d.sandboxes.advanced {
         let suggested = suggested_name(&d.sandboxes.reference, &d.sandboxes.entries);
         d.sandboxes.name.set_placeholder(&suggested);
@@ -738,6 +782,31 @@ fn workspace_detail(
     ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
     cy += 17.;
     let mut rows = Vec::new();
+    if let Some(agent) = &entry.assigned_agent {
+        let mut assigned = super::field(d.t("sandbox.assignedAgent"), agent, false);
+        assigned.icon = Some(Icon::for_agent(agent));
+        rows.push(assigned);
+    }
+    if entry.status == Status::Running {
+        let label = d.t("sandbox.detectedAgents");
+        if entry.detected_agents.is_empty() {
+            rows.push(super::field(label, d.t("sandbox.noAgentDetected"), false));
+        } else {
+            for (index, name) in entry.detected_agents.iter().enumerate() {
+                let mut detected = super::field(
+                    if index == 0 {
+                        label.clone()
+                    } else {
+                        String::new()
+                    },
+                    name,
+                    false,
+                );
+                detected.icon = Some(Icon::for_agent(name));
+                rows.push(detected);
+            }
+        }
+    }
     if let Some(git) = &entry.git {
         rows.push(super::field(d.t("sandbox.repoLabel"), &git.repo, false));
         let mut reference = super::field(d.t("sandbox.ref"), git.display_ref(), true);
@@ -749,6 +818,20 @@ fn workspace_detail(
     cy - y + super::fields(ui, id.with("fields"), x, cy, w, &rows, &d.t("detail.none"))
 }
 
+pub fn next_due(d: &Desktop) -> Option<std::time::Instant> {
+    (d.page == Page::Sandboxes && d.connection.local && d.reachable() && !d.sandboxes.show_create)
+        .then_some(d.sandboxes.next_scan)
+        .flatten()
+}
+
+pub fn tick(d: &mut Desktop, now: std::time::Instant) -> bool {
+    if next_due(d).is_some_and(|at| at <= now) {
+        refresh(d);
+        return true;
+    }
+    false
+}
+
 pub fn refresh(d: &mut Desktop) {
     if !d.connection.local || !d.reachable() {
         return;
@@ -757,6 +840,7 @@ pub fn refresh(d: &mut Desktop) {
         d.sandboxes.refresh_again = true;
         return;
     }
+    d.sandboxes.next_scan = None;
     d.sandboxes.loading = true;
     let session = d.session;
     blocks::spawn(
@@ -770,6 +854,10 @@ pub fn refresh(d: &mut Desktop) {
             d.sandboxes.loaded = true;
             d.sandboxes.error = match result {
                 Ok(entries) => {
+                    if entries.iter().any(|s| s.status == Status::Running) {
+                        d.sandboxes.next_scan =
+                            Some(std::time::Instant::now() + std::time::Duration::from_secs(5));
+                    }
                     d.sandboxes.entries = entries;
                     None
                 }
@@ -784,7 +872,9 @@ pub fn refresh(d: &mut Desktop) {
 
 fn create(d: &mut Desktop) {
     let name = d.sandboxes.name.content().trim();
+    let agent = d.sandboxes.agent.content().trim();
     let spec = GitCreate {
+        assigned_agent: (!agent.is_empty()).then(|| agent.to_owned()),
         name: if name.is_empty() {
             suggested_name(&d.sandboxes.reference, &d.sandboxes.entries)
         } else {
@@ -808,6 +898,7 @@ fn create(d: &mut Desktop) {
             match result {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
+                    d.sandboxes.agent.set_content("");
                     d.sandboxes.selected = Some(created_name);
                     d.sandboxes.show_create = false;
                     d.sandboxes.filter.set_content("");

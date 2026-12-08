@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Git sandboxes",
   "sandbox.repo": "Git repository · absolute path",
+  "sandbox.assignedAgent": "Assigned agent",
+  "sandbox.detectedAgents": "Detected agents",
+  "sandbox.noAgentDetected": "None detected",
   "sandbox.ref": "Branch or commit",
   "sandbox.new": "New sandbox",
   "sandbox.repoLabel": "Git repository",

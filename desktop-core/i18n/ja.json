@@ -1,6 +1,9 @@
 {
   "nav.sandboxes": "Git サンドボックス",
   "sandbox.repo": "Git リポジトリ · 絶対パス",
+  "sandbox.assignedAgent": "担当エージェント",
+  "sandbox.detectedAgents": "検出したエージェント",
+  "sandbox.noAgentDetected": "検出なし",
   "sandbox.ref": "ブランチまたはコミット",
   "sandbox.new": "新しいサンドボックス",
   "sandbox.repoLabel": "Git リポジトリ",

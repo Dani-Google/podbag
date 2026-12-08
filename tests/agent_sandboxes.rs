@@ -40,7 +40,7 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
     import_image(&sb);
     let sandbox = |args: &[&str]| sb.podbag().arg("sandbox").args(args).output().unwrap();
     for name in ["agent-one", "agent-two"] {
-        ok(&sandbox(&[
+        let mut args = vec![
             "create",
             "--name",
             name,
@@ -48,12 +48,57 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
             "sandbox-fixture:local",
             "--workspace",
             workspace.to_str().unwrap(),
-        ]));
+        ];
+        if name == "agent-one" {
+            args.extend(["--agent", "Claude Code"]);
+        }
+        ok(&sandbox(&args));
     }
     let listed: Vec<podbag::sandbox::Summary> =
         serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().all(|s| s.git.is_none()));
+    assert_eq!(listed[0].assigned_agent.as_deref(), Some("Claude Code"));
+    assert_eq!(listed[1].assigned_agent, None);
+    assert!(listed.iter().all(|s| s.detected_agents.is_empty()));
+
+    // A fixture with a known executable name exercises the real engine's process lookup.
+    ok(&sandbox(&[
+        "exec",
+        "agent-one",
+        "--",
+        "sh",
+        "-ec",
+        "cp /bin/busybox /tmp/codex; ln -s /tmp/codex /tmp/sleep",
+    ]));
+    let mut worker = sb
+        .podbag()
+        .args(["sandbox", "exec", "agent-one", "--", "/tmp/sleep", "45"])
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+    loop {
+        let rows: Vec<podbag::sandbox::Summary> =
+            serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+        assert!(rows[1].detected_agents.is_empty());
+        if rows[0].detected_agents == ["Codex"] {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "missing fixture process in agent-one: {rows:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    ok(&sandbox(&[
+        "exec",
+        "agent-one",
+        "--",
+        "pkill",
+        "-f",
+        "^/tmp/sleep 45$",
+    ]));
+    let _ = worker.wait().unwrap();
     let command = sandbox(&[
         "exec",
         "agent-one",
@@ -92,7 +137,14 @@ exit 17"#,
         "source\n"
     );
 
+    let rows: Vec<podbag::sandbox::Summary> =
+        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+    assert!(rows[0].detected_agents.is_empty());
     ok(&sandbox(&["stop", "agent-one"]));
+    let stopped: Vec<podbag::sandbox::Summary> =
+        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+    assert_eq!(stopped[0].assigned_agent.as_deref(), Some("Claude Code"));
+    assert!(stopped[0].detected_agents.is_empty());
     let export = sandbox(&["export", "agent-one"]);
     assert!(export.status.success(), "{}", stderr(&export));
     let mut archive = tar::Archive::new(Cursor::new(export.stdout));

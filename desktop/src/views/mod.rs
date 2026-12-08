@@ -90,14 +90,18 @@ pub fn entered(d: &mut Desktop) {
 
 /// The pages' timers (the practice polls); true if one ran.
 pub fn tick(d: &mut Desktop, now: std::time::Instant) -> bool {
-    training::tick(d, now) | practice::tick(d, now)
+    training::tick(d, now) | practice::tick(d, now) | sandboxes::tick(d, now)
 }
 
 pub fn next_due(d: &Desktop) -> Option<std::time::Instant> {
-    [training::next_due(d), practice::next_due(d)]
-        .into_iter()
-        .flatten()
-        .min()
+    [
+        training::next_due(d),
+        practice::next_due(d),
+        sandboxes::next_due(d),
+    ]
+    .into_iter()
+    .flatten()
+    .min()
 }
 
 /// The pages' preview commands: `training [<id>]`, `training install <id>`,
@@ -565,7 +569,7 @@ pub fn fields(ui: &mut Ui, id: Id, x: f32, y: f32, w: f32, rows: &[Field], none:
         );
         if let Some(icon) = f.icon {
             let glyph = value.cut_left(21.);
-            ui.p.icon(icon.id(), glyph.center(15., 15.), t.ink2);
+            ui.p.icon(icon.id(), glyph.center(16., 16.), icon.ink(t));
         }
         let vx = value.x;
         let h = selectable_text(ui, id.with(i), Point::new(vx, yy), value.w, text, s, t.ink);

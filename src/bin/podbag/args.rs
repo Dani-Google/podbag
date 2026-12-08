@@ -899,6 +899,9 @@ pub enum SandboxCmd {
 
 #[derive(Args)]
 pub struct SandboxCreateArgs {
+    /// Name of the coding agent assigned to this workspace
+    #[arg(long, value_name = "NAME", value_parser = podbag::sandbox::parse_agent)]
+    pub agent: Option<String>,
     #[arg(long)]
     pub name: String,
     /// Linux image with /bin/sh and sleep
