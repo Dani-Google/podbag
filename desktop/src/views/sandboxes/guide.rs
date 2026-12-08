@@ -5,6 +5,7 @@ use crate::icons::Icon;
 use podbag_ui::widgets::button::{self, IconKind, Kind};
 use podbag_ui::widgets::scroll::scroll_view;
 use podbag_ui::{Color, Id, Rect, ui::Ui};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Step {
@@ -12,6 +13,14 @@ pub(super) enum Step {
     Workspace,
     Mcp,
 }
+
+pub(super) struct Motion {
+    step: Step,
+    started: Instant,
+    paused: Option<Duration>,
+}
+
+const LENGTH: Duration = Duration::from_millis(3800);
 
 impl Step {
     fn index(self) -> usize {
@@ -61,6 +70,7 @@ pub(super) fn open_button(d: &Desktop, ui: &mut Ui, bar: Rect, title_end: f32, r
 
 fn dismiss(d: &mut Desktop, ui: &mut Ui) {
     d.sandboxes.guide_step = None;
+    d.sandboxes.guide_motion = None;
     if !d.settings.sandbox_guide_seen {
         d.settings.sandbox_guide_seen = true;
         d.save_settings();
@@ -113,6 +123,8 @@ fn body(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, step: Step, compac
     let t = ui.theme;
     let skip = d.t("star.skip");
     let skip_w = button::width(ui, &skip, None, false);
+    let motion_rect = Rect::new(x + w - skip_w - 39., y, 32., 32.);
+    let progress = playback(d, ui, motion_rect, step);
     let heading = format!("{}   {} / 3", d.t("sandbox.guide"), step.index() + 1);
     ui.p.icon(
         Icon::Tutorials.id(),
@@ -120,7 +132,7 @@ fn body(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, step: Step, compac
         t.accent_text,
     );
     ui.label(
-        Rect::new(x + 24., y, w - skip_w - 32., 32.),
+        Rect::new(x + 24., y, w - skip_w - 72., 32.),
         &heading,
         ui.style().with_size(13.).weight(600),
         t.ink2,
@@ -148,8 +160,15 @@ fn body(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, step: Step, compac
     let (title, explanation) = step.copy();
     let mut cy = y + if compact { 56. } else { 70. };
     cy += blocks::heading(ui, x, cy, w, &d.t(title), 23.) + 16.;
-    let illustration = Rect::new(x, cy, w, if compact { 104. } else { 138. });
-    diagram(d, ui, illustration, step);
+    let illustration_h = if step == Step::Workspace {
+        (w * 252. / 900.).max(96.) + 24.
+    } else if compact {
+        104.
+    } else {
+        138.
+    };
+    let illustration = Rect::new(x, cy, w, illustration_h);
+    diagram(d, ui, illustration, step, progress);
     cy += illustration.h + 16.;
     cy - y + blocks::text(ui, x, cy, w, &d.t(explanation), t.ink)
 }
@@ -210,7 +229,67 @@ fn navigation(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, step: Step) 
     buttons.height(y)
 }
 
-fn diagram(d: &Desktop, ui: &mut Ui, rect: Rect, step: Step) {
+fn playback(d: &mut Desktop, ui: &mut Ui, rect: Rect, step: Step) -> f32 {
+    let now = ui.now();
+    let motion = d.sandboxes.guide_motion.get_or_insert(Motion {
+        step,
+        started: now,
+        paused: None,
+    });
+    if motion.step != step {
+        *motion = Motion {
+            step,
+            started: now,
+            paused: None,
+        };
+    }
+    let elapsed = motion
+        .paused
+        .unwrap_or_else(|| now.saturating_duration_since(motion.started));
+    let (icon, key) = if elapsed >= LENGTH {
+        (Icon::Restart, "sandbox.guideReplay")
+    } else if motion.paused.is_some() {
+        (Icon::Start, "action.resume")
+    } else {
+        (Icon::Pause, "action.pause")
+    };
+    if button::icon_button(
+        ui,
+        Id::of("sandbox-guide-playback"),
+        rect,
+        icon.id(),
+        &d.tr.t(key),
+        IconKind::Plain,
+        true,
+    ) {
+        if elapsed >= LENGTH {
+            motion.started = now;
+            motion.paused = None;
+        } else if let Some(held) = motion.paused.take() {
+            motion.started = now - held;
+        } else {
+            motion.paused = Some(elapsed);
+        }
+        ui.repaint();
+    }
+    if motion.paused.is_none() && elapsed < LENGTH {
+        ui.repaint_at(now + Duration::from_millis(33));
+    }
+    (elapsed.as_secs_f32() / LENGTH.as_secs_f32()).min(1.)
+}
+
+fn ease(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+fn marker(ui: &mut Ui, x: f32, y: f32, icon: Icon, color: Color) {
+    let r = Rect::new(x - 10., y - 10., 20., 20.);
+    ui.p.bordered(r, 6., ui.theme.surface, 1.5, color);
+    ui.p.icon(icon.id(), r.center(13., 13.), color);
+}
+
+fn diagram(d: &Desktop, ui: &mut Ui, rect: Rect, step: Step, progress: f32) {
     let Rect { x, y, w, h } = rect;
     let t = ui.theme;
     ui.p.rounded_gradient(Rect::new(x, y, w, h), 9., t.accent_soft, t.sunken);
@@ -241,33 +320,79 @@ fn diagram(d: &Desktop, ui: &mut Ui, rect: Rect, step: Step) {
             );
             node(ui, b, Icon::Containers, "workspace-a", t.green);
             node(ui, c, Icon::Containers, "workspace-b", t.green);
+            // Follow one shared path, then resolve each workspace link in turn.
+            for (i, row) in [b, c].into_iter().enumerate() {
+                let u = (progress * 1.6 - i as f32 * 0.52).clamp(0., 1.);
+                if u <= 0. {
+                    continue;
+                }
+                let target_y = row.y + row.h / 2.;
+                let mx = a.right()
+                    + (fork - a.right()) * ease(u / 0.35)
+                    + (row.x - fork) * ease((u - 0.55) / 0.45);
+                let my = ys + (target_y - ys) * ease((u - 0.35) / 0.2);
+                if u < 1. {
+                    marker(ui, mx, my, Icon::GitSandbox, t.accent_text);
+                } else {
+                    marker(ui, row.x, target_y, Icon::Check, t.green);
+                }
+            }
         }
-        Step::Workspace | Step::Mcp => {
-            let (nodes, ink) = if step == Step::Workspace {
-                (
-                    [
-                        (Icon::Images, "sample-app"),
-                        (Icon::GitSandbox, "feature/ui"),
-                        (Icon::Shell, "/workspace"),
-                    ],
-                    t.green,
-                )
-            } else {
-                (
-                    [
-                        (Icon::Containers, "/workspace"),
-                        (Icon::Mcp, "MCP"),
-                        (Icon::Shell, "sandbox_list"),
-                    ],
-                    t.accent_text,
-                )
-            };
+        Step::Workspace => {
+            let caption_h = 24.;
+            let frame = Rect::new(x, y, w, h - caption_h);
+            super::quay::tutorial(ui, frame, progress);
+            let halves = [
+                ("feature/ui", Icon::GitSandbox),
+                ("/workspace", Icon::Containers),
+            ];
+            for (i, (label, glyph)) in halves.into_iter().enumerate() {
+                let style = ui.style().mono().with_size(12.);
+                let text_w = ui.text(label, style).width;
+                let cx = x + w * (0.25 + 0.5 * i as f32);
+                let cy = frame.bottom();
+                ui.p.icon(
+                    glyph.id(),
+                    Rect::new(cx - text_w / 2. - 10., cy + 5., 14., 14.),
+                    t.ink2,
+                );
+                ui.label(
+                    Rect::new(cx - text_w / 2. + 9., cy, text_w + 1., caption_h),
+                    label,
+                    style,
+                    t.ink,
+                );
+            }
+        }
+        Step::Mcp => {
+            let nodes = [
+                (Icon::Containers, "/workspace"),
+                (Icon::Mcp, "MCP"),
+                (Icon::Shell, "sandbox_list"),
+            ];
+            let ink = t.accent_text;
             let cell = span / 3.;
             ui.p.fill(Rect::new(left + cell / 2., ys - 13., 2. * cell, 2.), ink);
+            // The client sends the tool call through MCP. The workspace sends its result back.
+            let returning = progress > 0.52;
+            let travel = if returning {
+                ease((progress - 0.52) / 0.43)
+            } else {
+                1. - ease(progress / 0.45)
+            };
+            let mx = left + cell / 2. + 2. * cell * travel;
             for (i, (icon, label)) in nodes.into_iter().enumerate() {
                 let center = left + (i as f32 + 0.5) * cell;
                 let tile = Rect::new(center - 22., ys - 34., 44., 44.);
-                ui.p.bordered(tile, 10., t.surface, 1., t.line);
+                let active = (mx - center).abs() < 28.;
+                let color = if returning { t.green } else { ink };
+                ui.p.bordered(
+                    tile,
+                    10.,
+                    if active { t.surface } else { t.sunken },
+                    if active { 2. } else { 1. },
+                    if active { color } else { t.line },
+                );
                 ui.p.icon(icon.id(), tile.center(24., 24.), ink);
                 let style = ui
                     .style()
@@ -281,6 +406,13 @@ fn diagram(d: &Desktop, ui: &mut Ui, rect: Rect, step: Step) {
                     t.ink,
                 );
             }
+            marker(
+                ui,
+                mx,
+                ys - 26.,
+                if returning { Icon::Check } else { Icon::Shell },
+                if returning { t.green } else { ink },
+            );
         }
     }
 }

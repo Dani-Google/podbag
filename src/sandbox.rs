@@ -158,6 +158,7 @@ impl GitCreate {
         if self.name.trim().is_empty() || self.image.trim().is_empty() {
             return Err("Enter a sandbox name and runtime image.".into());
         }
+        crate::container::check_name(self.name.trim()).map_err(|e| e.to_string())?;
         if !self.repo.is_absolute() {
             return Err("Enter an absolute path to the Git repository.".into());
         }
@@ -180,6 +181,7 @@ pub enum Action {
     Stop,
     Remove,
     SavePatch(PathBuf),
+    Rename(String),
 }
 
 fn checked(output: Output) -> Result<Vec<u8>, String> {
@@ -239,6 +241,14 @@ pub fn act(program: &Path, id: &str, action: &Action) -> Result<(), String> {
         Action::Stop => "stop",
         Action::Remove => "rm",
         Action::SavePatch(path) => return save_patch(program, id, path),
+        Action::Rename(name) => {
+            crate::container::check_name(name).map_err(|e| e.to_string())?;
+            let output = Command::new(program)
+                .args(["rename", "--", id, name])
+                .output()
+                .map_err(|e| e.to_string())?;
+            return checked(output).map(drop);
+        }
     };
     let output = Command::new(program)
         .args(["sandbox", verb, "--", id])

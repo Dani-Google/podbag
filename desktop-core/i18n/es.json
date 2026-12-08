@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "Repetir animación",
+  "sandbox.workspaceName": "Nombre del espacio de trabajo",
+  "sandbox.renameTitle": "Cambiar nombre del espacio",
   "sandbox.firstCommitCreate": "Crear commit inicial y sandbox",
   "sandbox.firstCommitHint": "{branch} no tiene commits. Se creará un primer commit vacío. Los archivos locales y los cambios preparados se conservarán.",
   "sandbox.engineUpgrade": "Este motor no admite sandboxes Git. Actualiza Podbag y reinicia el motor Linux.",

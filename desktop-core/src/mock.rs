@@ -2388,8 +2388,17 @@ impl Api for Mock {
             .iter()
             .position(|s| s.id == id)
             .ok_or("Sandbox not found.")?;
+        if let Action::Rename(name) = action
+            && state
+                .sandboxes
+                .iter()
+                .any(|s| s.id != id && s.name == *name)
+        {
+            return Err("A sandbox with that name already exists.".into());
+        }
         let sandbox = &mut state.sandboxes[i];
         match action {
+            Action::Rename(name) => sandbox.name.clone_from(name),
             Action::Start => sandbox.status = Status::Running,
             Action::Stop => sandbox.status = Status::Stopped,
             Action::Remove if sandbox.status.active() => {

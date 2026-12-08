@@ -94,6 +94,18 @@ fn sandbox_guide_can_be_skipped_reopened_and_completed() {
     let skip = Id::of("sandbox-guide-skip");
     h.click_id(nav);
     assert!(h.shows("Store shared files once"));
+    let playback = Id::of("sandbox-guide-playback");
+    let glyph_visible = |h: &H, icon: Icon| {
+        let rect = h.hitbox(playback).unwrap();
+        h.scene().layers.iter().flat_map(|l| &l.icons).any(|i| {
+            i.icon == icon.id() && rect.contains(podbag_ui::Point::new(i.rect.x, i.rect.y))
+        })
+    };
+    assert!(glyph_visible(&h, Icon::Pause));
+    h.click_id(playback);
+    assert!(glyph_visible(&h, Icon::Start));
+    h.click_id(playback);
+    assert!(glyph_visible(&h, Icon::Pause));
     assert!(!app(&h).api.settings().sandbox_guide_seen);
     h.click_id(skip);
     assert!(app(&h).api.settings().sandbox_guide_seen);
@@ -146,7 +158,7 @@ fn sandbox_guide_finishes_offline_and_stays_closed_in_a_new_window() {
 }
 
 #[test]
-fn sandbox_creation_animates_until_the_workspace_is_ready() {
+fn sandbox_creation_keeps_the_form_visible_and_prevents_duplicate_submissions() {
     use std::time::{Duration, Instant};
     let opts = MockOptions {
         instant: true,
@@ -189,7 +201,8 @@ fn sandbox_creation_animates_until_the_workspace_is_ready() {
     assert!(h.shows("Creating sandbox"));
     assert!(h.shows("git-main"));
     assert!(h.hitbox(Id::of("sandbox-create")).is_none());
-    assert!(h.wake_at().is_some());
+    assert!(h.shows("Workspace name"));
+    assert!(h.hitbox(Id::of("sandbox-new")).is_none());
     gate.open();
     until(
         &mut h,
@@ -368,8 +381,25 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     std::fs::remove_file(&patch).unwrap();
     assert!(saved.starts_with("base-commit: 00000002"));
 
+    h.click_id(beta.with("rename"));
+    enter(&mut h, dialogs::INPUT, "git-feature-search");
+    h.click_id(dialogs::YES);
+    wake(&mut h);
+    assert!(h.shows("A sandbox with that name already exists."));
+    enter(&mut h, dialogs::INPUT, "renamed-cache");
+    h.click_id(dialogs::YES);
+    wake(&mut h);
+    assert!(h.shows("renamed-cache"));
+    assert!(h.hitbox(beta.with("action.start")).is_some());
+    h.click_id(beta.with("copy-mcp"));
+    assert!(
+        h.clipboard()
+            .read()
+            .unwrap()
+            .contains("sandbox-git-feature-cache")
+    );
     h.click_id(beta.with("remove"));
-    assert!(h.shows("Remove git-feature-cache and its private changes?"));
+    assert!(h.shows("Remove renamed-cache and its private changes?"));
     h.click_id(dialogs::YES);
     wake(&mut h);
     assert!(h.shows("feature/search"));

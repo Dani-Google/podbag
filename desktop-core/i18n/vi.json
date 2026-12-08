@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "Phát lại hoạt ảnh",
+  "sandbox.workspaceName": "Tên không gian làm việc",
+  "sandbox.renameTitle": "Đổi tên không gian làm việc",
   "sandbox.firstCommitCreate": "Tạo commit đầu và sandbox",
   "sandbox.firstCommitHint": "Nhánh {branch} chưa có commit. Một commit đầu tiên rỗng sẽ được tạo trên nhánh này. Các tệp và thay đổi đã đưa vào vùng chờ được giữ nguyên.",
   "sandbox.engineUpgrade": "Engine này chưa hỗ trợ sandbox Git. Hãy cập nhật Podbag và khởi động lại engine Linux.",

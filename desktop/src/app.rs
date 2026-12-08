@@ -831,6 +831,9 @@ impl Desktop {
             return;
         };
         match then {
+            AskFor::SandboxRename { session, id, .. } => {
+                views::sandboxes::rename(self, *session, id.clone(), text)
+            }
             AskFor::Rename(id) => {
                 let id = id.clone();
                 let ok = self.tv("done.rename", &[("name", &text)]);
@@ -864,7 +867,7 @@ impl Desktop {
         }
     }
 
-    fn asked(&mut self, result: Result<Option<String>, String>) {
+    pub(crate) fn asked(&mut self, result: Result<Option<String>, String>) {
         let Some(Dialog::Ask {
             input,
             error,

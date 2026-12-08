@@ -75,6 +75,11 @@ pub enum Then {
 /// What an ask dialog's text is for.
 pub enum AskFor {
     Rename(String),
+    SandboxRename {
+        session: u64,
+        id: String,
+        original: String,
+    },
     CreateVolume,
     Socket,
     SandboxPatch {
@@ -376,7 +381,10 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
             if !error.is_empty() {
                 y += ui.paragraph(r.x, y, r.w, error, ui.style().with_size(13.), t.red) + 8.;
             }
-            if !*working && ui.has_focus(INPUT) && ui.key_pressed(NamedKey::Enter).is_some() {
+            let can_submit = !*working
+                && !input.content().trim().is_empty()
+                && !matches!(then, AskFor::SandboxRename { original, .. } if original == input.content().trim());
+            if can_submit && ui.has_focus(INPUT) && ui.key_pressed(NamedKey::Enter).is_some() {
                 submit = Some(input.content().trim().to_string());
             }
             let cancel = tr.t("action.cancel");
@@ -396,7 +404,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
             ) {
                 outcome = Outcome::Close;
             }
-            if button::button(ui, YES, rects[0], ok, None, ButtonKind::Primary, !*working) {
+            if button::button(ui, YES, rects[0], ok, None, ButtonKind::Primary, can_submit) {
                 submit = Some(input.content().trim().to_string());
             }
             y + 36. - r.y

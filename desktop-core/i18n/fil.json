@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "Ulitin ang animation",
+  "sandbox.workspaceName": "Pangalan ng workspace",
+  "sandbox.renameTitle": "Palitan ang pangalan ng workspace",
   "sandbox.firstCommitCreate": "Gumawa ng unang commit at sandbox",
   "sandbox.firstCommitHint": "Walang commit sa {branch}. Gagawa ng isang walang-lamang commit sa branch na ito. Mananatili ang iyong mga file at staged na pagbabago.",
   "sandbox.engineUpgrade": "Hindi suportado ng engine na ito ang mga Git sandbox. I-update ang Podbag at i-restart ang Linux engine.",

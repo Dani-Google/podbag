@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "重播动画",
+  "sandbox.workspaceName": "工作区名称",
+  "sandbox.renameTitle": "重命名工作区",
   "sandbox.firstCommitCreate": "创建首次提交和沙箱",
   "sandbox.firstCommitHint": "{branch} 上没有提交。将在此分支上创建一个空的首次提交。工作文件和暂存的更改会保留。",
   "sandbox.engineUpgrade": "当前引擎不支持 Git 沙箱。请更新 Podbag 并重启 Linux 引擎。",

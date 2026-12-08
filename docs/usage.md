@@ -246,6 +246,8 @@ Open **Git sandboxes** in Podbag Desktop. On your first visit, a three-step guid
 
 In a newly initialized repository, select **Create first commit and sandbox**. Desktop creates an empty first commit on the current branch and starts its workspace. Working files and staged changes stay in the repository.
 
+Enter a workspace name when creating a sandbox, or use the suggested name. Select a workspace and choose **Rename** to change its name while running or stopped. Existing MCP connections keep using its sandbox ID.
+
 Select a workspace to open its shell or save a patch.
 Search by workspace name, repository path, or branch. To create one, choose **New sandbox**,
 select a repository with **Browse**, and choose a branch or enter a Git ref. Press **W** in `podbag tui`

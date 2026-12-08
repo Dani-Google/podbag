@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "Повторить анимацию",
+  "sandbox.workspaceName": "Имя рабочей области",
+  "sandbox.renameTitle": "Переименовать рабочую область",
   "sandbox.firstCommitCreate": "Создать первый коммит и песочницу",
   "sandbox.firstCommitHint": "В ветке {branch} нет коммитов. Будет создан пустой первый коммит. Рабочие файлы и индекс сохранятся.",
   "sandbox.engineUpgrade": "Этот движок не поддерживает песочницы Git. Обновите Podbag и перезапустите движок Linux.",

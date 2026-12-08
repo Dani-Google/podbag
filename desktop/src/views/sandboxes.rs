@@ -22,7 +22,6 @@ use podbag_ui::winit::keyboard::NamedKey;
 use podbag_ui::{CursorIcon, Id, Rect, TextInput};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 pub struct State {
     repo: TextInput,
@@ -34,6 +33,7 @@ pub struct State {
     show_create: bool,
     guide_step: Option<guide::Step>,
     guide_scroll: ScrollState,
+    guide_motion: Option<guide::Motion>,
     selected: Option<String>,
     advanced: bool,
     name: TextInput,
@@ -45,8 +45,7 @@ pub struct State {
     loaded: bool,
     refresh_again: bool,
     next_scan: Option<std::time::Instant>,
-    creating: Option<(String, Instant)>,
-    last_created: Option<(String, Instant)>,
+    creating: bool,
     busy: HashSet<String>,
     scroll: ScrollState,
     list_scroll: ScrollState,
@@ -66,6 +65,7 @@ impl Default for State {
             show_create: false,
             guide_step: None,
             guide_scroll: ScrollState::default(),
+            guide_motion: None,
             selected: None,
             advanced: false,
             name: blocks::input(Id::of("sandbox-name"), ""),
@@ -77,8 +77,7 @@ impl Default for State {
             loaded: false,
             refresh_again: false,
             next_scan: None,
-            creating: None,
-            last_created: None,
+            creating: false,
             busy: HashSet::new(),
             scroll: ScrollState::default(),
             list_scroll: ScrollState::default(),
@@ -151,7 +150,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         width,
         34.,
     );
-    let idle = d.sandboxes.creating.is_none() && !d.sandboxes.scanning && !d.sandboxes.browsing;
+    let idle = !d.sandboxes.creating && !d.sandboxes.scanning && !d.sandboxes.browsing;
     if button::button(
         ui,
         Id::of("sandbox-new"),
@@ -238,13 +237,7 @@ fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) 
         let search = query.to_lowercase();
         let visible: Vec<_> = entries
             .iter()
-            .filter(|entry| {
-                entry.name.to_lowercase().contains(&search)
-                    || entry.git.as_ref().is_some_and(|git| {
-                        git.display_ref().to_lowercase().contains(&search)
-                            || git.repo.to_lowercase().contains(&search)
-                    })
-            })
+            .filter(|entry| matches_search(entry, &search))
             .collect();
         selected = visible
             .iter()
@@ -312,26 +305,19 @@ fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) 
     height
 }
 
+fn matches_search(entry: &Summary, query: &str) -> bool {
+    entry.name.to_lowercase().contains(query)
+        || entry.git.as_ref().is_some_and(|git| {
+            git.display_ref().to_lowercase().contains(query)
+                || git.repo.to_lowercase().contains(query)
+        })
+}
+
 fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: bool) -> bool {
     let t = ui.theme;
     let id = row_id(entry);
     if active || ui.hovered(id) {
         ui.p.rounded(row, 7., if active { t.accent_soft } else { t.hover });
-    }
-    if let Some((name, finished)) = &d.sandboxes.last_created
-        && name == &entry.name
-    {
-        let now = ui.now();
-        let elapsed = now.saturating_duration_since(*finished).as_secs_f32();
-        if elapsed < 1.2 {
-            let opacity = (1.2 - elapsed).min(1.);
-            ui.p.rounded(
-                Rect::new(row.x + 2., row.y + 8., 3., row.h - 16.),
-                1.5,
-                t.green.with_alpha(opacity),
-            );
-            ui.repaint_at(now + Duration::from_millis(40));
-        }
     }
     let x = row.x + 11.;
     let status = d.t(&format!("sandbox.{}", entry.status.name()));
@@ -382,73 +368,9 @@ fn field(
     label_h + 34.
 }
 
-fn creation_progress(
-    d: &Desktop,
-    ui: &mut Ui,
-    x: f32,
-    y: f32,
-    w: f32,
-    name: &str,
-    started: Instant,
-) -> f32 {
-    let now = ui.now();
-    let elapsed = now.saturating_duration_since(started);
-    let timer = format!("{}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
-    let timer_style = ui.style().with_size(13.).mono();
-    let timer_width = ui.text(&timer, timer_style).width;
-    ui.label(
-        Rect::new(x + w - timer_width, y, timer_width, 22.),
-        &timer,
-        timer_style,
-        ui.theme.ink2,
-    );
-    let mut cy =
-        y + blocks::heading(
-            ui,
-            x,
-            y,
-            w - timer_width - 12.,
-            &d.t("sandbox.creating"),
-            17.,
-        ) + 12.;
-    cy += quay::paint(ui, x, cy, w, elapsed.as_secs_f32()) + 10.;
-    let style = ui.style().with_size(13.);
-    let half = (w - 44.) / 2.;
-    let branch = branch_name(&d.sandboxes.reference);
-    let branch_width = ui.text(branch, style).width.min(half);
-    let name_width = ui.text(name, style).width.min(half);
-    ui.p.icon(
-        Icon::GitSandbox.id(),
-        Rect::new(x, cy + 3., 16., 16.),
-        ui.theme.ink2,
-    );
-    ui.label(
-        Rect::new(x + 22., cy, branch_width, 22.),
-        branch,
-        style,
-        ui.theme.ink,
-    );
-    ui.p.icon(
-        Icon::Containers.id(),
-        Rect::new(x + w - name_width - 22., cy + 3., 16., 16.),
-        ui.theme.ink2,
-    );
-    ui.label(
-        Rect::new(x + w - name_width, cy, name_width, 22.),
-        name,
-        style,
-        ui.theme.ink,
-    );
-    ui.repaint_at(now + Duration::from_millis(40));
-    cy + 22. - y
-}
-
 fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
-    if let Some((name, started)) = &d.sandboxes.creating {
-        return creation_progress(d, ui, x, y, w, name, *started);
-    }
     let mut cursor = y + blocks::heading(ui, x, y, w, &d.t("sandbox.new"), 16.) + 14.;
-    let editable = !d.sandboxes.browsing && !d.sandboxes.scanning;
+    let editable = !d.sandboxes.creating && !d.sandboxes.browsing && !d.sandboxes.scanning;
     let side_by_side = w >= 650.;
     let branch_w = if side_by_side {
         (w * 0.36).clamp(218., 380.)
@@ -543,28 +465,27 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         cursor += blocks::small(ui, x, cursor, w, error, ui.theme.red) + 8.;
     }
 
+    let suggested = suggested_name(&d.sandboxes.reference, &d.sandboxes.entries);
+    d.sandboxes.name.set_placeholder(&suggested);
+    cursor += field(
+        ui,
+        &mut d.sandboxes.name,
+        &d.tr.t("sandbox.workspaceName"),
+        x,
+        cursor,
+        w,
+        editable,
+    ) + 10.;
     if d.sandboxes.advanced {
-        let suggested = suggested_name(&d.sandboxes.reference, &d.sandboxes.entries);
-        d.sandboxes.name.set_placeholder(&suggested);
-        let name = d.t("col.name");
-        let image = d.t("col.image");
-        if w >= 520. {
-            let part = (w - 12.) / 2.;
-            let left = field(ui, &mut d.sandboxes.name, &name, x, cursor, part, editable);
-            let right = field(
-                ui,
-                &mut d.sandboxes.image,
-                &image,
-                x + part + 12.,
-                cursor,
-                part,
-                editable,
-            );
-            cursor += left.max(right) + 10.;
-        } else {
-            cursor += field(ui, &mut d.sandboxes.name, &name, x, cursor, w, editable) + 8.;
-            cursor += field(ui, &mut d.sandboxes.image, &image, x, cursor, w, editable) + 10.;
-        }
+        cursor += field(
+            ui,
+            &mut d.sandboxes.image,
+            &d.tr.t("col.image"),
+            x,
+            cursor,
+            w,
+            editable,
+        ) + 10.;
     }
     let valid = editable
         && d.sandboxes.branches.is_some()
@@ -573,7 +494,9 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
     if buttons.add(
         ui,
         Id::of("sandbox-create"),
-        &d.t(if unborn {
+        &d.t(if d.sandboxes.creating {
+            "sandbox.creating"
+        } else if unborn {
             "sandbox.firstCommitCreate"
         } else {
             "sandbox.create"
@@ -851,6 +774,27 @@ fn workspace_detail(
         let settings = McpScope::Workspace(entry).settings(&podbag_desktop_core::podbag_program());
         d.copy(&settings, ui);
     }
+    if actions.add(
+        ui,
+        id.with("rename"),
+        &d.t("action.rename"),
+        Some(Icon::Rename),
+        Kind::Normal,
+        enabled,
+    ) {
+        d.open_dialog(Dialog::ask(
+            d.t("sandbox.renameTitle"),
+            d.t("rename.label"),
+            &entry.name,
+            "",
+            d.t("action.rename"),
+            AskFor::SandboxRename {
+                session: d.session,
+                id: entry.id.clone(),
+                original: entry.name.clone(),
+            },
+        ));
+    }
     if entry.git.is_some()
         && actions.add(
             ui,
@@ -977,7 +921,7 @@ fn create(d: &mut Desktop, first_commit: bool) {
     };
     let session = d.session;
     let created_name = spec.name.clone();
-    d.sandboxes.creating = Some((created_name.clone(), Instant::now()));
+    d.sandboxes.creating = true;
     blocks::spawn(
         d,
         move |api| {
@@ -996,11 +940,10 @@ fn create(d: &mut Desktop, first_commit: bool) {
             if d.session != session {
                 return;
             }
-            d.sandboxes.creating = None;
+            d.sandboxes.creating = false;
             match result {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
-                    d.sandboxes.last_created = Some((created_name.clone(), Instant::now()));
                     d.sandboxes.selected = Some(created_name);
                     d.sandboxes.show_create = false;
                     d.sandboxes.filter.set_content("");
@@ -1015,6 +958,38 @@ fn create(d: &mut Desktop, first_commit: bool) {
                     }
                 }
             }
+        },
+    );
+}
+
+pub(crate) fn rename(d: &mut Desktop, session: u64, id: String, name: String) {
+    let target = id.clone();
+    let action = Action::Rename(name.clone());
+    blocks::spawn(
+        d,
+        move |api| api.sandbox_action(session, &target, &action),
+        move |d, result| {
+            if d.session != session {
+                return;
+            }
+            if matches!(&d.dialog, Some(Dialog::Ask { then: AskFor::SandboxRename { id: active, session: token, .. }, .. }) if active == &id && *token == session)
+            {
+                if result.is_ok() {
+                    d.sandboxes.selected = Some(name.clone());
+                    if let Some(entry) = d.sandboxes.entries.iter_mut().find(|s| s.id == id) {
+                        entry.name.clone_from(&name);
+                        if !matches_search(
+                            entry,
+                            &d.sandboxes.filter.content().trim().to_lowercase(),
+                        ) {
+                            d.sandboxes.filter.set_content("");
+                        }
+                    }
+                }
+                let message = d.tv("done.rename", &[("name", &name)]);
+                d.asked(result.map(|()| Some(message)));
+            }
+            refresh(d);
         },
     );
 }

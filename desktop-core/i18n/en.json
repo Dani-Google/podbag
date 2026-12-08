@@ -1,4 +1,7 @@
 {
+  "sandbox.guideReplay": "Replay animation",
+  "sandbox.workspaceName": "Workspace name",
+  "sandbox.renameTitle": "Rename workspace",
   "sandbox.firstCommitCreate": "Create first commit and sandbox",
   "sandbox.firstCommitHint": "{branch} has no commits. This creates an empty first commit on that branch. Your local files and staged changes stay as they are.",
   "sandbox.engineUpgrade": "This engine does not support Git sandboxes. Update Podbag and restart its Linux engine.",
