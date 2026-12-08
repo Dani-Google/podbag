@@ -1,5 +1,5 @@
 {
-  "sandbox.mcp": ["MCP connection", "MCP 연결", "MCP 接続", "MCP 连接", "Koneksyon ng MCP", "Conexión MCP", "Kết nối MCP", "Подключение MCP"],
+  "sandbox.mcp": ["MCP server command", "MCP 서버 명령", "MCP サーバーコマンド", "MCP 服务器命令", "Utos ng MCP server", "Comando del servidor MCP", "Lệnh máy chủ MCP", "Команда сервера MCP"],
   "nav.sandboxes": ["Git sandboxes", "Git 샌드박스", "Git サンドボックス", "Git 沙箱", "Mga Git sandbox", "Entornos aislados de Git", "Sandbox Git", "Песочницы Git"],
   "sandbox.repo": ["Git repository · absolute path", "Git 저장소 · 절대 경로", "Git リポジトリ · 絶対パス", "Git 仓库 · 绝对路径", "Git repository · Absolute path", "Repositorio Git · Ruta absoluta", "Kho Git · Đường dẫn tuyệt đối", "Репозиторий Git · Абсолютный путь"],
   "sandbox.assignedAgent": ["Assigned agent", "담당 에이전트", "担当エージェント", "指定的代理", "Itinalagang agent", "Agente asignado", "Tác nhân được giao", "Назначенный агент"],

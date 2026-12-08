@@ -2322,6 +2322,20 @@ impl Api for Mock {
         })
     }
 
+    fn open_sandbox_agent(
+        &self,
+        token: u64,
+        client: crate::sandbox_agent::Client,
+        target: &crate::sandbox_agent::Target,
+    ) -> Result<bool, String> {
+        self.sandbox_list(token)?;
+        let argv = target.launch_args(client, std::path::Path::new("podbag"));
+        self.opts
+            .calls
+            .push(format!("open_sandbox_agent {}", serde_json::json!(argv)));
+        Ok(true)
+    }
+
     fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String> {
         let state = lock(&self.state);
         if state.token != token || state.selected != "podbag" {

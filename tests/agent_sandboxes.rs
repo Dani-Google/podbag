@@ -461,6 +461,14 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
             .output()
             .unwrap());
     }
+    let check = |scope: &str, value: &str| {
+        sb.podbag()
+            .args(["sandbox", "mcp", "--check", scope, value])
+            .output()
+            .unwrap()
+    };
+    assert!(ok(&check("--repo", repo.to_str().unwrap())).is_empty());
+    assert!(!check("--sandbox", "missing").status.success());
     import_image(&sb);
     let mut project = McpClient::connect(
         &sb,
@@ -479,6 +487,7 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
         let created = project.call("sandbox_create", json!({"name":name,"reference":"main"}));
         assert_eq!(created["isError"], false, "{created}");
     }
+    assert!(ok(&check("--sandbox", "search")).is_empty());
     let mut selected = McpClient::connect(&sb, &["--sandbox", "search"]);
     let tools = selected.request("tools/list", json!({}));
     assert!(

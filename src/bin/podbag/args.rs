@@ -901,6 +901,9 @@ pub enum SandboxCmd {
 
 #[derive(Args)]
 pub struct SandboxMcpArgs {
+    /// Validate the selected scope on the engine and exit
+    #[arg(long)]
+    pub check: bool,
     /// Expose only this existing sandbox (name or full container ID)
     #[arg(long, required_unless_present = "repo", conflicts_with = "repo")]
     pub sandbox: Option<String>,

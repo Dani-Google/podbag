@@ -257,11 +257,21 @@ branches. `podbag sandbox list --json` lists the sandboxes and their pinned revi
 
 ### Connect a coding agent over MCP
 
-For an existing workspace, open **Git sandboxes → workspace → MCP** in Desktop.
-Choose **Codex** to copy a server entry for `~/.codex/config.toml`.
-Choose **Claude Code** to copy an entry for the project's `.mcp.json`.
-Merge it with any existing entries and reload the client. Both entries pin the
-workspace by its full ID. In the TUI, **MCP connection** shows the server command.
+In Desktop, select **Git sandboxes → Open agent**. Choose **Codex** or
+**Claude Code**, then choose the MCP access scope.
+
+- **One workspace** pins the selected workspace by its full ID.
+- **Git repository** lets the client manage workspaces in the specified repository and create new ones from its branches. You can start here with an empty workspace list.
+
+Choose **Open Codex** or **Open Claude Code** to launch the installed client in a host
+terminal. Desktop passes the MCP server configuration for this session. Commands sent
+through `sandbox_exec` run inside the selected sandbox. The client's own terminal
+and file tools follow the client's host permissions.
+
+For persistent setup, use **Copy settings**. Merge the entry into Codex's
+`~/.codex/config.toml` or the Claude Code project's `.mcp.json` and reload the client.
+In the TUI, **MCP server command** shows the stdio command.
+Use `podbag sandbox mcp --check --repo PATH` or `--check --sandbox ID` to validate the target on the engine before starting a client.
 
 For branch creation, register a repository instead. Run the command for your
 client from the Git repository on macOS or Linux:

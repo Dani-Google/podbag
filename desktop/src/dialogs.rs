@@ -88,6 +88,7 @@ pub enum AskFor {
 pub enum Dialog {
     LocalInstaller(podbag_ui::widgets::scroll::ScrollState),
     Notifications(podbag_ui::widgets::scroll::ScrollState),
+    SandboxAgent(Box<crate::views::sandboxes::agent::AgentSetup>),
     SandboxBranch(Box<crate::views::sandboxes::BranchPicker>),
     Confirm {
         title: String,
@@ -186,6 +187,7 @@ impl Dialog {
     /// The widget that has the focus when the dialog opens.
     pub fn first_focus(&self) -> Id {
         match self {
+            Self::SandboxAgent(_) => crate::views::sandboxes::agent::CLIENT,
             Self::SandboxBranch(_) => crate::views::sandboxes::BRANCH_SEARCH,
             Dialog::Ask { .. } => INPUT,
             Dialog::Run(f) => f.first_focus(),
@@ -213,6 +215,7 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui) {
     let escape = match &mut dlg {
         Dialog::LocalInstaller(scroll) => crate::views::local_kubernetes::installer(d, ui, scroll),
         Dialog::Notifications(scroll) => crate::views::notifications::history(d, ui, scroll),
+        Dialog::SandboxAgent(form) => crate::views::sandboxes::agent::paint(d, ui, form),
         Dialog::SandboxBranch(picker) => {
             crate::views::sandboxes::paint_branch_picker(d, ui, picker)
         }
@@ -609,6 +612,7 @@ fn finish(d: &mut Desktop, ui: &mut Ui, dlg: Dialog, yes: bool) {
         | Dialog::KubeObject { .. }
         | Dialog::Migration(_)
         | Dialog::Import(_)
+        | Dialog::SandboxAgent(_)
         | Dialog::SandboxBranch(_)
         | Dialog::Run(_) => {}
     }

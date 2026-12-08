@@ -1,5 +1,7 @@
 //! Git snapshot workspaces on the local Podbag engine.
 
+pub mod agent;
+
 use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::{Desktop, Page};
@@ -28,7 +30,6 @@ pub struct State {
     repo_error: Option<String>,
     show_create: bool,
     selected: Option<String>,
-    mcp_for: Option<String>,
     advanced: bool,
     name: TextInput,
     agent: TextInput,
@@ -59,7 +60,6 @@ impl Default for State {
             repo_error: None,
             show_create: false,
             selected: None,
-            mcp_for: None,
             advanced: false,
             agent: blocks::input(Id::of("sandbox-agent"), "Codex, Claude Code…"),
             name: blocks::input(Id::of("sandbox-name"), ""),
@@ -88,7 +88,7 @@ impl State {
 
 pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
     let bar = r.cut_top(TOOLBAR_H);
-    title_bar(ui, bar, &d.t("nav.sandboxes"));
+    let title_end = title_bar(ui, bar, &d.t("nav.sandboxes"));
     if !d.connection.local {
         blocks::text(
             ui,
@@ -136,6 +136,33 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         }
     }
 
+    let mut open_agent = false;
+    if !form {
+        let label = d.t("sandbox.openAgent");
+        let width = button::width(ui, &label, Some(Icon::Mcp.id()), false);
+        let right = control.x - 8.;
+        open_agent = if right - width >= title_end + 8. {
+            button::button(
+                ui,
+                Id::of("sandbox-open-agent"),
+                Rect::new(right - width, control.y, width, control.h),
+                &label,
+                Some(Icon::Mcp.id()),
+                Kind::Normal,
+                true,
+            )
+        } else {
+            button::icon_button(
+                ui,
+                Id::of("sandbox-open-agent"),
+                Rect::new(right - 32., control.y, 32., control.h),
+                Icon::Mcp.id(),
+                &label,
+                IconKind::Plain,
+                true,
+            )
+        };
+    }
     let mut scroll = std::mem::take(&mut d.sandboxes.scroll);
     scroll_view(ui, Id::of("sandbox-scroll"), r, &mut scroll, |ui, area| {
         let x = area.x + 20.;
@@ -146,14 +173,22 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
                 create_form(d, ui, x, y, w)
             })
         } else {
-            workspace(d, ui, x, y, w, r.h)
+            workspace(d, ui, x, y, w, r.h, open_agent)
         };
         h + 36.
     });
     d.sandboxes.scroll = scroll;
 }
 
-fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) -> f32 {
+fn workspace(
+    d: &mut Desktop,
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    w: f32,
+    height: f32,
+    open_agent: bool,
+) -> f32 {
     let entries = std::mem::take(&mut d.sandboxes.entries);
     let split = w >= 720.;
     let list_w = if split && !entries.is_empty() {
@@ -279,6 +314,9 @@ fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) 
         height = height.max(detail_h);
     }
     d.sandboxes.list_scroll = list_scroll;
+    if open_agent {
+        agent::AgentSetup::open(d, selected);
+    }
     d.sandboxes.entries = entries;
     height
 }
@@ -736,17 +774,6 @@ fn workspace_detail(
     {
         act(d, entry.id.clone(), Action::Start);
     }
-    let show_mcp = d.sandboxes.mcp_for.as_deref() == Some(entry.id.as_str());
-    if actions.add(
-        ui,
-        id.with("mcp"),
-        "MCP",
-        Some(Icon::Mcp),
-        Kind::Normal,
-        true,
-    ) {
-        d.sandboxes.mcp_for = (!show_mcp).then(|| entry.id.clone());
-    }
     if entry.git.is_some()
         && actions.add(
             ui,
@@ -792,34 +819,6 @@ fn workspace_detail(
         ));
     }
     cy += actions.height(cy) + 18.;
-    if d.sandboxes.mcp_for.as_deref() == Some(entry.id.as_str()) {
-        cy += blocks::small(ui, x, cy, w, &d.t("sandbox.copyMcp"), t.ink2) + 6.;
-        let mut clients = Buttons::new(x, cy, w);
-        for (key, label, icon) in [
-            ("codex", "Codex · config.toml", Icon::Codex),
-            ("claude", "Claude Code · .mcp.json", Icon::ClaudeCode),
-        ] {
-            if clients.add(ui, id.with(key), label, Some(icon), Kind::Normal, true) {
-                let program = podbag_desktop_core::podbag_program();
-                let server = format!("podbag-{}", entry.name);
-                let args = ["sandbox", "mcp", "--sandbox", &entry.id];
-                let command = program.to_string_lossy();
-                let config = if icon == Icon::Codex {
-                    // Quoted TOML keys and basic strings accept JSON's string escapes here.
-                    format!(
-                        "[mcp_servers.{}]\ncommand = {}\nargs = {}",
-                        serde_json::json!(server),
-                        serde_json::json!(command),
-                        serde_json::json!(args)
-                    )
-                } else {
-                    serde_json::to_string_pretty(&serde_json::json!({"mcpServers":{server:{"type":"stdio", "command":command,"args":args}}})).unwrap()
-                };
-                d.copy(&config, ui);
-            }
-        }
-        cy += clients.height(cy) + 14.;
-    }
     ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
     cy += 17.;
     let mut rows = Vec::new();

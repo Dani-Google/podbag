@@ -75,6 +75,9 @@ pub(super) fn run(args: SandboxMcpArgs) -> Result<(), Box<dyn std::error::Error>
         }
         Scope::Sandbox(handle.id().to_owned())
     };
+    if args.check {
+        return Ok(());
+    }
     let server = Server {
         scope,
         program: std::env::current_exe()?,

@@ -682,7 +682,7 @@ fn mac_command(cli: &Cli, argv: Vec<String>) -> podbag::macos::cli::Forward {
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Mcp(a),
         } => {
-            f.stdin = true;
+            f.stdin = !a.check;
             f.paths.extend(a.repo.clone());
         }
         Cmd::Sandbox {
@@ -1262,6 +1262,12 @@ mod tests {
                 .to_vec();
             let forward = mac_command(&parse(&args).unwrap(), args);
             assert!(forward.stdin);
+            assert_eq!(forward.paths, ["/projects/demo"]);
+            let args = ["sandbox", "mcp", "--check", "--repo", "/projects/demo"]
+                .map(str::to_owned)
+                .to_vec();
+            let forward = mac_command(&parse(&args).unwrap(), args);
+            assert!(!forward.stdin);
             assert_eq!(forward.paths, ["/projects/demo"]);
         }
     }

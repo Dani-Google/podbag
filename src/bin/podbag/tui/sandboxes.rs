@@ -180,7 +180,10 @@ fn actions(ui: &mut Screen, exe: &Path, s: &Summary) -> Result<Change> {
             Action::SavePatch(PathBuf::from(path.trim()))
         }
         "sandbox.mcp" => {
-            ui.message("MCP", &format!("podbag sandbox mcp --sandbox {}", s.id))?;
+            ui.message(
+                &ui.t("sandbox.mcp"),
+                &format!("podbag sandbox mcp --sandbox {}", s.id),
+            )?;
             return Ok(Change::None);
         }
         "action.remove" => {

@@ -591,7 +591,7 @@ fn views(out: &Path, filter: &str, scale: f32) {
                 h.repaint();
             }
             if *shot == "git-sandbox-mcp" {
-                h.click_id(podbag_ui::Id::of(("sandbox-row", "sandbox-agent-search")).with("mcp"));
+                h.click_id(podbag_ui::Id::of("sandbox-open-agent"));
             }
             if *shot == "git-sandbox-branches" {
                 use podbag_ui::Id;
