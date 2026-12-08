@@ -27,7 +27,6 @@ mod mock_training;
 pub use podbag::dashboard::model_runner;
 pub mod network_settings;
 pub use podbag::dashboard::run;
-pub mod sandbox_agent;
 pub mod session;
 pub mod settings;
 pub use podbag::dashboard::{shell, system_tray};

@@ -1,17 +1,10 @@
 //! Sandbox metadata and the local CLI operations used by the two dashboards.
 
-#[cfg(any(target_os = "linux", test))]
-mod agents;
-#[cfg(target_os = "linux")]
-pub use agents::{detected, detected_identities};
-
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 pub const LABEL: &str = "io.podbag.sandbox";
-pub const AGENT_LABEL: &str = "io.podbag.sandbox.agent";
-pub const MODEL_LABEL: &str = "io.podbag.sandbox.model";
 pub const IMAGE_LABEL: &str = "io.podbag.sandbox.base-image";
 pub const REPO_LABEL: &str = "io.podbag.sandbox.git.repo";
 pub const REF_LABEL: &str = "io.podbag.sandbox.git.ref";
@@ -75,14 +68,30 @@ pub struct Summary {
     pub image: String,
     pub status: Status,
     pub git: Option<GitSource>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assigned_agent: Option<String>,
-    #[serde(default)]
-    pub detected_agents: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub assigned_model: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub detected_models: Vec<String>,
+}
+
+pub enum McpScope<'a> {
+    Workspace(&'a Summary),
+    Repository(&'a str),
+}
+
+impl McpScope<'_> {
+    pub fn settings(&self, program: &Path) -> String {
+        let (name, flag, target) = match self {
+            Self::Workspace(s) => (format!("podbag-{}", s.name), "--sandbox", s.id.as_str()),
+            Self::Repository(path) => {
+                let digest = crate::image::registry::sha256_hex(path.as_bytes());
+                (format!("podbag-repo-{}", &digest[..12]), "--repo", *path)
+            }
+        };
+        let server = serde_json::json!({
+            "type": "stdio",
+            "command": program.to_string_lossy(),
+            "args": ["sandbox", "mcp", flag, target]
+        });
+        serde_json::to_string_pretty(&serde_json::json!({"mcpServers": {name: server}}))
+            .expect("MCP configuration")
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,39 +141,16 @@ impl Status {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCreate {
-    pub assigned_model: Option<String>,
     pub name: String,
-    pub assigned_agent: Option<String>,
     pub image: String,
     pub repo: PathBuf,
     pub reference: String,
-}
-
-pub fn parse_agent(value: &str) -> Result<String, String> {
-    parse_identity(value).ok_or_else(|| "Enter a printable agent name of 1–256 characters.".into())
-}
-
-pub fn parse_model(value: &str) -> Result<String, String> {
-    parse_identity(value).ok_or_else(|| "Enter a printable model ID of 1–256 characters.".into())
-}
-
-fn parse_identity(value: &str) -> Option<String> {
-    let name = value.trim_matches(' ');
-    (!name.is_empty() && name.chars().count() <= 256 && name.chars().all(|c| {
-        !c.is_control() && !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
-    })).then(|| name.to_owned())
 }
 
 impl GitCreate {
     pub fn validate(&self) -> Result<(), String> {
         if self.name.trim().is_empty() || self.image.trim().is_empty() {
             return Err("Enter a sandbox name and runtime image.".into());
-        }
-        if let Some(agent) = &self.assigned_agent {
-            parse_agent(agent)?;
-        }
-        if let Some(model) = &self.assigned_model {
-            parse_model(model)?;
         }
         if !self.repo.is_absolute() {
             return Err("Enter an absolute path to the Git repository.".into());
@@ -224,25 +210,20 @@ pub fn branches(program: &Path, repo: &Path) -> Result<Branches, String> {
 
 pub fn create(program: &Path, spec: &GitCreate) -> Result<(), String> {
     spec.validate()?;
-    let mut cmd = Command::new(program);
-    cmd.args([
-        "sandbox",
-        "create",
-        "--name",
-        spec.name.trim(),
-        "--image",
-        spec.image.trim(),
-        "--repo",
-    ])
-    .arg(&spec.repo)
-    .arg(format!("--ref={}", spec.revision()));
-    if let Some(agent) = &spec.assigned_agent {
-        cmd.arg(format!("--agent={}", agent.trim()));
-    }
-    if let Some(model) = &spec.assigned_model {
-        cmd.arg(format!("--model={model}"));
-    }
-    let output = cmd.output().map_err(|e| e.to_string())?;
+    let output = Command::new(program)
+        .args([
+            "sandbox",
+            "create",
+            "--name",
+            spec.name.trim(),
+            "--image",
+            spec.image.trim(),
+            "--repo",
+        ])
+        .arg(&spec.repo)
+        .arg(format!("--ref={}", spec.revision()))
+        .output()
+        .map_err(|e| e.to_string())?;
     checked(output).map(drop)
 }
 
@@ -281,16 +262,6 @@ fn save_patch(program: &Path, id: &str, path: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn old_lists_and_unassigned_workspaces_have_no_agent_identity() {
-        let old =
-            r#"{"id":"one","name":"codex","image":"claude:local","status":"running","git":null}"#;
-        let row: Summary = serde_json::from_str(old).unwrap();
-        assert!(row.assigned_agent.is_none() && row.detected_agents.is_empty());
-        assert_eq!(parse_agent("  Claude Code ").unwrap(), "Claude Code");
-        assert!(parse_agent("Codex\nfoo").is_err());
-    }
 
     #[test]
     fn patch_export_publishes_a_new_file_only_on_success() {

@@ -4,8 +4,7 @@ use crate::args::SandboxMcpArgs;
 use podbag::sandbox::{DEFAULT_IMAGE, REPO_LABEL};
 use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
 use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
-use rmcp::service::RequestContext;
-use rmcp::{RoleServer, ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
+use rmcp::{ServerHandler, ServiceExt, schemars, tool, tool_handler, tool_router};
 use serde::Deserialize;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -15,11 +14,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 #[derive(Clone)]
 enum Scope {
     Sandbox(String),
-    Repository {
-        root: PathBuf,
-        image: String,
-        agent: Option<String>,
-    },
+    Repository { root: PathBuf, image: String },
 }
 
 #[derive(Clone)]
@@ -48,8 +43,9 @@ struct Exec {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Create {
-    /// Model ID reported by the caller, if known.
-    model: Option<String>,
+    #[serde(rename = "model")]
+    #[schemars(skip)]
+    _legacy_model: Option<String>,
     /// Unique workspace name.
     name: String,
     /// Local branch, tag or commit. Defaults to HEAD.
@@ -64,7 +60,6 @@ pub(super) fn run(args: SandboxMcpArgs) -> Result<(), Box<dyn std::error::Error>
         Scope::Repository {
             root,
             image: args.image.unwrap_or_else(|| DEFAULT_IMAGE.into()),
-            agent: args.agent,
         }
     } else {
         let handle = lookup(
@@ -146,7 +141,7 @@ impl Server {
 #[tool_router]
 impl Server {
     #[tool(
-        description = "List workspaces visible to this connection, including branch, agent and status.",
+        description = "List workspaces visible to this connection, including branch and status.",
         annotations(read_only_hint = true)
     )]
     fn sandbox_list(&self) -> Result<CallToolResult, String> {
@@ -172,9 +167,8 @@ impl Server {
     async fn sandbox_create(
         &self,
         Parameters(p): Parameters<Create>,
-        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, String> {
-        let Scope::Repository { root, image, agent } = &self.scope else {
+        let Scope::Repository { root, image } = &self.scope else {
             return Err("Repository connection required.".into());
         };
         let mut cmd = self.command("create");
@@ -184,29 +178,6 @@ impl Server {
             .arg(root);
         if let Some(reference) = p.reference {
             cmd.arg(format!("--ref={reference}"));
-        }
-        if let Some(model) = p.model {
-            cmd.arg(format!("--model={}", podbag::sandbox::parse_model(&model)?));
-        }
-        let client = context.client_info().and_then(|info| {
-            if let Some(title) = info
-                .title
-                .as_deref()
-                .and_then(|text| podbag::sandbox::parse_agent(text).ok())
-            {
-                return Some(title);
-            }
-            let name = match info.name.to_ascii_lowercase().as_str() {
-                "codex" | "codex-mcp-client" => "Codex",
-                "claude-code" | "claude code" | "claude-ai" => "Claude Code",
-                "gemini-cli" | "gemini-cli-mcp-client" => "Gemini CLI",
-                "opencode" => "OpenCode",
-                _ => &info.name,
-            };
-            podbag::sandbox::parse_agent(name).ok()
-        });
-        if let Some(agent) = agent.as_ref().or(client.as_ref()) {
-            cmd.arg(format!("--agent={agent}"));
         }
         let out = capture(cmd).await?;
         out.check()?;

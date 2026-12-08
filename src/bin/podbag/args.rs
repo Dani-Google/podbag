@@ -913,18 +913,17 @@ pub struct SandboxMcpArgs {
     /// Runtime image for new Git sandboxes (default: python:3.13-alpine)
     #[arg(long, requires = "repo")]
     pub image: Option<String>,
-    /// Override the MCP client name assigned to new Git sandboxes
-    #[arg(long, requires = "repo", value_parser = podbag::sandbox::parse_agent)]
+    // Accepted for clients that still send workspace identity metadata.
+    #[arg(long, requires = "repo", hide = true)]
     pub agent: Option<String>,
 }
 
 #[derive(Args)]
 pub struct SandboxCreateArgs {
-    /// Record a model ID as workspace metadata
-    #[arg(long, value_name = "ID", value_parser = podbag::sandbox::parse_model)]
+    // Legacy metadata flags have no effect on the workspace.
+    #[arg(long, hide = true)]
     pub model: Option<String>,
-    /// Name of the coding agent assigned to this workspace
-    #[arg(long, value_name = "NAME", value_parser = podbag::sandbox::parse_agent)]
+    #[arg(long, hide = true)]
     pub agent: Option<String>,
     #[arg(long)]
     pub name: String,

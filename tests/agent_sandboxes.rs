@@ -2,6 +2,7 @@
 mod common;
 
 use common::*;
+use podbag::sandbox::McpScope;
 use std::fs;
 use std::io::{Cursor, Read};
 use std::process::{Command, Output};
@@ -40,7 +41,7 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
     import_image(&sb);
     let sandbox = |args: &[&str]| sb.podbag().arg("sandbox").args(args).output().unwrap();
     for name in ["agent-one", "agent-two"] {
-        let mut args = vec![
+        ok(&sandbox(&[
             "create",
             "--name",
             name,
@@ -48,95 +49,15 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
             "sandbox-fixture:local",
             "--workspace",
             workspace.to_str().unwrap(),
-        ];
-        if name == "agent-one" {
-            args.extend(["--agent", "Claude Code", "--model", "provider/private:v2"]);
-        }
-        ok(&sandbox(&args));
+        ]));
     }
     let listed: Vec<podbag::sandbox::Summary> =
         serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().all(|s| s.git.is_none()));
-    assert_eq!(listed[0].assigned_agent.as_deref(), Some("Claude Code"));
-    assert_eq!(
-        listed[0].assigned_model.as_deref(),
-        Some("provider/private:v2")
-    );
-    assert!(listed[0].detected_models.is_empty());
-    assert_eq!(listed[1].assigned_agent, None);
-    assert!(listed.iter().all(|s| s.detected_agents.is_empty()));
-
-    // A fixture with a known executable name exercises the real engine's process lookup.
-    ok(&sandbox(&[
-        "exec",
-        "agent-one",
-        "--",
-        "sh",
-        "-ec",
-        "cp /bin/busybox /tmp/codex; ln -s /tmp/codex /tmp/sleep",
-    ]));
-    let mut worker = sb
-        .podbag()
-        .args(["sandbox", "exec", "agent-one", "--", "/tmp/sleep", "45"])
-        .spawn()
-        .unwrap();
-    ok(&sandbox(&[
-        "exec",
-        "agent-two",
-        "--",
-        "sh",
-        "-ec",
-        "echo 'while test ! -f /tmp/finish; do sleep 1; done' > /tmp/future-agent",
-    ]));
-    let mut custom = sb
-        .podbag()
-        .args([
-            "sandbox",
-            "exec",
-            "agent-two",
-            "--",
-            "/bin/sh",
-            "/tmp/future-agent",
-            "--model",
-            "private/next:local",
-        ])
-        .spawn()
-        .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
-    loop {
-        let rows: Vec<podbag::sandbox::Summary> =
-            serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
-        assert!(rows[0].detected_models.is_empty());
-        if rows[0].detected_agents == ["Codex"]
-            && rows[1].detected_agents == ["future-agent"]
-            && rows[1].detected_models == ["private/next:local"]
-        {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "missing sandbox process or model: {rows:?}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    }
-    ok(&sandbox(&[
-        "exec",
-        "agent-one",
-        "--",
-        "pkill",
-        "-f",
-        "^/tmp/sleep 45$",
-    ]));
-    let _ = worker.wait().unwrap();
-    ok(&sandbox(&[
-        "exec",
-        "agent-two",
-        "--",
-        "touch",
-        "/tmp/finish",
-    ]));
-    assert!(custom.wait().unwrap().success());
+    let header = ok(&sandbox(&["list"]));
+    let columns: Vec<_> = header.lines().next().unwrap().split_whitespace().collect();
+    assert_eq!(columns, ["NAME", "REF", "COMMIT", "STATUS", "IMAGE"]);
     let command = sandbox(&[
         "exec",
         "agent-one",
@@ -175,17 +96,7 @@ exit 17"#,
         "source\n"
     );
 
-    let rows: Vec<podbag::sandbox::Summary> =
-        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
-    assert!(
-        rows.iter()
-            .all(|row| row.detected_agents.is_empty() && row.detected_models.is_empty())
-    );
     ok(&sandbox(&["stop", "agent-one"]));
-    let stopped: Vec<podbag::sandbox::Summary> =
-        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
-    assert_eq!(stopped[0].assigned_agent.as_deref(), Some("Claude Code"));
-    assert!(stopped[0].detected_agents.is_empty());
     let export = sandbox(&["export", "agent-one"]);
     assert!(export.status.success(), "{}", stderr(&export));
     let mut archive = tar::Archive::new(Cursor::new(export.stdout));
@@ -409,11 +320,20 @@ struct McpClient {
 }
 
 impl McpClient {
-    fn connect(sb: &Sandbox, args: &[&str]) -> Self {
+    fn connect(sb: &Sandbox, scope: McpScope<'_>, args: &[&str]) -> Self {
         use std::process::Stdio;
+        let settings: serde_json::Value =
+            serde_json::from_str(&scope.settings(std::path::Path::new(BIN))).unwrap();
+        let server = settings["mcpServers"]
+            .as_object()
+            .unwrap()
+            .values()
+            .next()
+            .unwrap();
+        let argv: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
         let mut child = sb
-            .podbag()
-            .args(["sandbox", "mcp"])
+            .podbag_bin(server["command"].as_str().unwrap())
+            .args(argv)
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -513,17 +433,21 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
     import_image(&sb);
     let mut project = McpClient::connect(
         &sb,
-        &[
-            "--repo",
-            repo.to_str().unwrap(),
-            "--image",
-            "sandbox-fixture:local",
-        ],
+        McpScope::Repository(repo.to_str().unwrap()),
+        &["--image", "sandbox-fixture:local"],
     );
     assert_eq!(
         project.call("sandbox_branches", json!({}))["structuredContent"]["current"],
         "main"
     );
+    let schema = project.request("tools/list", json!({}));
+    let create = schema["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "sandbox_create")
+        .unwrap();
+    assert!(create["inputSchema"]["properties"].get("model").is_none());
     for name in ["search", "cache"] {
         let created = project.call(
             "sandbox_create",
@@ -532,7 +456,11 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
         assert_eq!(created["isError"], false, "{created}");
     }
     assert!(ok(&check("--sandbox", "search")).is_empty());
-    let mut selected = McpClient::connect(&sb, &["--sandbox", "search"]);
+    let rows = project.call("sandbox_list", json!({}));
+    let rows: Vec<podbag::sandbox::Summary> =
+        serde_json::from_value(rows["structuredContent"]["sandboxes"].clone()).unwrap();
+    let search = rows.iter().find(|s| s.name == "search").unwrap();
+    let mut selected = McpClient::connect(&sb, McpScope::Workspace(search), &[]);
     let tools = selected.request("tools/list", json!({}));
     assert!(
         !tools["tools"]
@@ -544,8 +472,15 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
     let list = selected.call("sandbox_list", json!({}));
     let rows = list["structuredContent"]["sandboxes"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["assigned_agent"], "Private Research Agent");
-    assert_eq!(rows[0]["assigned_model"], "private/research:latest");
+    assert_eq!(rows[0]["name"], "search");
+    for field in [
+        "assigned_agent",
+        "detected_agents",
+        "assigned_model",
+        "detected_models",
+    ] {
+        assert!(rows[0].get(field).is_none(), "{field}");
+    }
     let denied = selected.call("sandbox_stop", json!({"sandbox":"cache"}));
     assert_eq!(denied["isError"], true, "{denied}");
     let exec = selected.call("sandbox_exec", json!({"argv":["sh","-c","echo changed > result; echo output; echo diagnostic >&2; exit 7"]}));

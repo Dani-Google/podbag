@@ -67,8 +67,8 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         1200.,
     ),
     ("terraform", &["nav terraform"], 1200.),
-    ("git-sandboxes", &["nav sandboxes"], 1200.),
     ("git-sandbox-mcp", &["nav sandboxes"], 1200.),
+    ("git-sandboxes", &["nav sandboxes"], 1200.),
     ("git-sandbox-branches", &["nav sandboxes"], 1200.),
     ("models", &["nav models"], 1200.),
     (
@@ -517,29 +517,21 @@ fn views(out: &Path, filter: &str, scale: f32) {
             } else {
                 Scenario::Default
             };
-            let sandbox_shot = matches!(
-                *shot,
-                "git-sandboxes" | "git-sandbox-branches" | "git-sandbox-mcp"
-            );
-            let mut opts = MockOptions {
+            let opts = MockOptions {
                 instant: true,
                 all_features: true,
                 scenario,
                 kube_unreachable: Some("staging"),
                 ..MockOptions::default()
             };
-            if sandbox_shot {
-                opts.sandbox_models.insert(
-                    "agent-search".into(),
-                    vec!["example-lab/search-v2:local".into()],
-                );
-                opts.sandbox_agents
-                    .insert("agent-search".into(), vec!["Search Agent".into()]);
-            }
             let (backend, events) = Backend::mock(opts, || {});
             let app = Desktop::new(backend, events, Options::inline());
             let width = wide.unwrap_or(*width);
             let mut h = Harness::with_fonts(UiView::new(app), width, height, load_fonts());
+            let sandbox_shot = matches!(
+                *shot,
+                "git-sandboxes" | "git-sandbox-branches" | "git-sandbox-mcp"
+            );
             let sample_repo = if cfg!(windows) {
                 r"C:\Projects\sample-app"
             } else {
@@ -548,10 +540,8 @@ fn views(out: &Path, filter: &str, scale: f32) {
             if sandbox_shot {
                 use podbag_desktop_core::sandbox::{Action, DEFAULT_IMAGE, GitCreate};
                 let app = &h.view().app;
-                for (name, reference, agent) in [
-                    ("agent-search", "feature/search", None),
-                    ("agent-cache", "feature/cache", Some("Claude Code")),
-                ] {
+                for (name, reference) in [("search", "feature/search"), ("cache", "feature/cache")]
+                {
                     app.api
                         .sandbox_create(
                             app.session,
@@ -560,14 +550,12 @@ fn views(out: &Path, filter: &str, scale: f32) {
                                 image: DEFAULT_IMAGE.into(),
                                 repo: PathBuf::from(sample_repo),
                                 reference: reference.into(),
-                                assigned_agent: agent.map(String::from),
-                                assigned_model: None,
                             },
                         )
                         .unwrap();
                 }
                 app.api
-                    .sandbox_action(app.session, "sandbox-agent-cache", &Action::Stop)
+                    .sandbox_action(app.session, "sandbox-cache", &Action::Stop)
                     .unwrap();
             }
             if *shot == "extensions" {
@@ -595,16 +583,17 @@ fn views(out: &Path, filter: &str, scale: f32) {
                 h.view_mut().app.command(c);
                 h.repaint();
             }
-            if *shot == "git-sandbox-mcp" {
-                h.click_id(podbag_ui::Id::of("sandbox-open-agent"));
-            }
-            if *shot == "git-sandbox-branches" {
+            if matches!(*shot, "git-sandbox-branches" | "git-sandbox-mcp") {
                 use podbag_ui::Id;
                 h.click_id(Id::of("sandbox-new"));
                 h.click_id(Id::of("sandbox-repo"));
                 h.input(Synthetic::Text(sample_repo.into()));
                 h.click_id(Id::of("sandbox-branches"));
                 h.message(podbag_desktop::Msg::Wake);
+                if *shot == "git-sandbox-mcp" {
+                    h.click_id(Id::of(("sandbox-branch", "main")));
+                    h.click_id(Id::of("sandbox-copy-repo-mcp"));
+                }
             }
             if *shot == "terraform" {
                 h.view_mut()

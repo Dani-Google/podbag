@@ -1,14 +1,13 @@
 //! Git snapshot workspaces on the local Podbag engine.
 
-pub mod agent;
-
 use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::{Desktop, Page};
 use crate::dialogs::{AskFor, Dialog, Then};
 use crate::icons::Icon;
 use podbag_desktop_core::sandbox::{
-    Action, Branches, DEFAULT_IMAGE, GitCreate, Status, Summary, branch_name, suggested_name,
+    Action, Branches, DEFAULT_IMAGE, GitCreate, McpScope, Status, Summary, branch_name,
+    suggested_name,
 };
 use podbag_ui::focus::FocusKind;
 use podbag_ui::ui::Ui;
@@ -32,8 +31,6 @@ pub struct State {
     selected: Option<String>,
     advanced: bool,
     name: TextInput,
-    agent: TextInput,
-    model: TextInput,
     image: TextInput,
     filter: TextInput,
     entries: Vec<Summary>,
@@ -62,8 +59,6 @@ impl Default for State {
             show_create: false,
             selected: None,
             advanced: false,
-            agent: blocks::input(Id::of("sandbox-agent"), ""),
-            model: blocks::input(Id::of("sandbox-model"), "provider/model:tag"),
             name: blocks::input(Id::of("sandbox-name"), ""),
             image,
             filter: blocks::input(Id::of("sandbox-filter"), ""),
@@ -90,7 +85,7 @@ impl State {
 
 pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
     let bar = r.cut_top(TOOLBAR_H);
-    let title_end = title_bar(ui, bar, &d.t("nav.sandboxes"));
+    title_bar(ui, bar, &d.t("nav.sandboxes"));
     if !d.connection.local {
         blocks::text(
             ui,
@@ -138,33 +133,6 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
         }
     }
 
-    let mut open_agent = false;
-    if !form {
-        let label = d.t("sandbox.openAgent");
-        let width = button::width(ui, &label, Some(Icon::Mcp.id()), false);
-        let right = control.x - 8.;
-        open_agent = if right - width >= title_end + 8. {
-            button::button(
-                ui,
-                Id::of("sandbox-open-agent"),
-                Rect::new(right - width, control.y, width, control.h),
-                &label,
-                Some(Icon::Mcp.id()),
-                Kind::Normal,
-                true,
-            )
-        } else {
-            button::icon_button(
-                ui,
-                Id::of("sandbox-open-agent"),
-                Rect::new(right - 32., control.y, 32., control.h),
-                Icon::Mcp.id(),
-                &label,
-                IconKind::Plain,
-                true,
-            )
-        };
-    }
     let mut scroll = std::mem::take(&mut d.sandboxes.scroll);
     scroll_view(ui, Id::of("sandbox-scroll"), r, &mut scroll, |ui, area| {
         let x = area.x + 20.;
@@ -175,22 +143,14 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, mut r: Rect) {
                 create_form(d, ui, x, y, w)
             })
         } else {
-            workspace(d, ui, x, y, w, r.h, open_agent)
+            workspace(d, ui, x, y, w, r.h)
         };
         h + 36.
     });
     d.sandboxes.scroll = scroll;
 }
 
-fn workspace(
-    d: &mut Desktop,
-    ui: &mut Ui,
-    x: f32,
-    y: f32,
-    w: f32,
-    height: f32,
-    open_agent: bool,
-) -> f32 {
+fn workspace(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32, height: f32) -> f32 {
     let entries = std::mem::take(&mut d.sandboxes.entries);
     let split = w >= 720.;
     let list_w = if split && !entries.is_empty() {
@@ -260,13 +220,7 @@ fn workspace(
             let label = d.tv("empty.search", &[("q", query)]);
             return cy - y + blocks::small(ui, x, cy, w, &label, ui.theme.ink2);
         }
-        let show_agents = visible.iter().any(|s| {
-            s.assigned_agent.is_some()
-                || !s.detected_agents.is_empty()
-                || s.assigned_model.is_some()
-                || !s.detected_models.is_empty()
-        });
-        let row_h = if show_agents { 77. } else { 57. };
+        let row_h = 57.;
         let rows_h = visible.len() as f32 * row_h;
         let view_h = (height - (cy - y) - 80.).max(row_h);
         let scroll_rows = split && rows_h > view_h;
@@ -319,9 +273,6 @@ fn workspace(
         height = height.max(detail_h);
     }
     d.sandboxes.list_scroll = list_scroll;
-    if open_agent {
-        agent::AgentSetup::open(d, selected);
-    }
     d.sandboxes.entries = entries;
     height
 }
@@ -358,27 +309,6 @@ fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: 
         d.t("sandbox.directory")
     };
     ui.label(source, &reference, ui.style().with_size(12.), t.ink2);
-    let names = [
-        (&entry.detected_agents[..], "sandbox.detectedAgents"),
-        (entry.assigned_agent.as_slice(), "sandbox.assignedAgent"),
-        (&entry.detected_models[..], "sandbox.detectedModels"),
-        (entry.assigned_model.as_slice(), "sandbox.assignedModel"),
-    ];
-    if let Some((values, label)) = names.into_iter().find(|(items, _)| !items.is_empty()) {
-        let line = Rect::new(x, row.y + 47., row.w - 22., 23.);
-        let names_text = values.join(", ");
-        ui.label(
-            line,
-            &names_text,
-            ui.style().with_size(13.).weight(600),
-            t.ink,
-        );
-        ui.tooltip(
-            id.with("agents"),
-            line,
-            &format!("{} · {names_text}", d.t(label)),
-        );
-    }
     ui.p.hitbox(row, id, CursorIcon::Pointer);
     ui.focusable(id, FocusKind::Activate, row, 7.);
     ui.clicked(id)
@@ -489,19 +419,7 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         cursor += blocks::small(ui, x, cursor, w, error, ui.theme.red) + 8.;
     }
 
-    let agent_label = d.t("sandbox.assignedAgent");
-    cursor += blocks::small(ui, x, cursor, w, &agent_label, ui.theme.ink2) + 6.;
-    text_field(
-        ui,
-        &mut d.sandboxes.agent,
-        Rect::new(x, cursor, w, 34.),
-        None,
-        editable,
-    );
-    cursor += 46.;
     if d.sandboxes.advanced {
-        let model = d.t("sandbox.assignedModel");
-        cursor += field(ui, &mut d.sandboxes.model, &model, x, cursor, w, editable) + 10.;
         let suggested = suggested_name(&d.sandboxes.reference, &d.sandboxes.entries);
         d.sandboxes.name.set_placeholder(&suggested);
         let name = d.t("col.name");
@@ -552,6 +470,18 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         editable,
     ) {
         d.sandboxes.advanced = !d.sandboxes.advanced;
+    }
+    if buttons.add(
+        ui,
+        Id::of("sandbox-copy-repo-mcp"),
+        &d.t("sandbox.copyRepoMcp"),
+        Some(Icon::Mcp),
+        Kind::Normal,
+        editable && d.sandboxes.branches.is_some(),
+    ) {
+        let repo = d.sandboxes.repo.content().trim();
+        let settings = McpScope::Repository(repo).settings(&podbag_desktop_core::podbag_program());
+        d.copy(&settings, ui);
     }
     cursor - y + buttons.height(cursor)
 }
@@ -775,6 +705,17 @@ fn workspace_detail(
     {
         act(d, entry.id.clone(), Action::Start);
     }
+    if actions.add(
+        ui,
+        id.with("copy-mcp"),
+        &d.t("sandbox.copyMcp"),
+        Some(Icon::Mcp),
+        Kind::Normal,
+        enabled,
+    ) {
+        let settings = McpScope::Workspace(entry).settings(&podbag_desktop_core::podbag_program());
+        d.copy(&settings, ui);
+    }
     if entry.git.is_some()
         && actions.add(
             ui,
@@ -823,38 +764,6 @@ fn workspace_detail(
     ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
     cy += 17.;
     let mut rows = Vec::new();
-    if let Some(agent) = &entry.assigned_agent {
-        rows.push(super::field(d.t("sandbox.assignedAgent"), agent, false));
-    }
-    if entry.status == Status::Running {
-        let label = d.t("sandbox.detectedAgents");
-        if entry.detected_agents.is_empty() {
-            rows.push(super::field(label, d.t("sandbox.noAgentDetected"), false));
-        } else {
-            for (index, name) in entry.detected_agents.iter().enumerate() {
-                let detected = super::field(
-                    if index == 0 {
-                        label.clone()
-                    } else {
-                        String::new()
-                    },
-                    name,
-                    false,
-                );
-                rows.push(detected);
-            }
-        }
-    }
-    if let Some(model) = &entry.assigned_model {
-        rows.push(super::field(d.t("sandbox.assignedModel"), model, true));
-    }
-    if !entry.detected_models.is_empty() {
-        rows.push(super::field(
-            d.t("sandbox.detectedModels"),
-            entry.detected_models.join(", "),
-            true,
-        ));
-    }
     if let Some(git) = &entry.git {
         rows.push(super::field(d.t("sandbox.repoLabel"), &git.repo, false));
         let mut reference = super::field(d.t("sandbox.ref"), git.display_ref(), true);
@@ -920,11 +829,7 @@ pub fn refresh(d: &mut Desktop) {
 
 fn create(d: &mut Desktop) {
     let name = d.sandboxes.name.content().trim();
-    let agent = d.sandboxes.agent.content().trim();
-    let model = d.sandboxes.model.content().trim();
     let spec = GitCreate {
-        assigned_model: (!model.is_empty()).then(|| model.to_owned()),
-        assigned_agent: (!agent.is_empty()).then(|| agent.to_owned()),
         name: if name.is_empty() {
             suggested_name(&d.sandboxes.reference, &d.sandboxes.entries)
         } else {
@@ -948,8 +853,6 @@ fn create(d: &mut Desktop) {
             match result {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
-                    d.sandboxes.agent.set_content("");
-                    d.sandboxes.model.set_content("");
                     d.sandboxes.selected = Some(created_name);
                     d.sandboxes.show_create = false;
                     d.sandboxes.filter.set_content("");

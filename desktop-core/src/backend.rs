@@ -237,13 +237,6 @@ pub trait Api: Send + Sync {
         action: crate::terraform::Action,
     ) -> Result<crate::terraform::Reply, String>;
 
-    fn open_sandbox_agent(
-        &self,
-        token: u64,
-        client: crate::sandbox_agent::Client,
-        target: &crate::sandbox_agent::Target,
-    ) -> Result<bool, String>;
-
     fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String>;
     fn sandbox_branches(
         &self,
@@ -672,21 +665,6 @@ impl Api for Desktop {
             return Err("Select the local Podbag engine.".into());
         }
         crate::terraform::run(self.podbag(), std::path::Path::new(path), version, action)
-    }
-
-    fn open_sandbox_agent(
-        &self,
-        token: u64,
-        client: crate::sandbox_agent::Client,
-        target: &crate::sandbox_agent::Target,
-    ) -> Result<bool, String> {
-        if !self.session(token)?.uses_podbag() {
-            return Err("Select the local Podbag engine.".into());
-        }
-        target.check(self.podbag())?;
-        Ok(crate::shell::open_terminal(Some(
-            &target.launch_args(client, self.podbag()),
-        )))
     }
 
     fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String> {

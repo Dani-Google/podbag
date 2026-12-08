@@ -119,9 +119,6 @@ pub struct Options {
     pub scenario: Scenario,
     /// Some(n): the containers are n synthetic rows, for long lists.
     pub rows: Option<usize>,
-    /// Recognized processes in each running sample workspace.
-    pub sandbox_agents: BTreeMap<String, Vec<String>>,
-    pub sandbox_models: BTreeMap<String, Vec<String>>,
     /// `features` all on (stats, top, pause, rename); else they are off.
     pub all_features: bool,
     /// The first language setting ("en" when none).
@@ -2323,37 +2320,12 @@ impl Api for Mock {
         })
     }
 
-    fn open_sandbox_agent(
-        &self,
-        token: u64,
-        client: crate::sandbox_agent::Client,
-        target: &crate::sandbox_agent::Target,
-    ) -> Result<bool, String> {
-        self.sandbox_list(token)?;
-        let argv = target.launch_args(client, std::path::Path::new("podbag"));
-        self.opts
-            .calls
-            .push(format!("open_sandbox_agent {}", serde_json::json!(argv)));
-        Ok(true)
-    }
-
     fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String> {
         let state = lock(&self.state);
         if state.token != token || state.selected != "podbag" {
             return Err("Select the local Podbag engine.".into());
         }
-        let mut rows = state.sandboxes.clone();
-        for row in &mut rows {
-            if row.status == crate::sandbox::Status::Running {
-                if let Some(agents) = self.opts.sandbox_agents.get(&row.name) {
-                    row.detected_agents.clone_from(agents);
-                }
-                if let Some(models) = self.opts.sandbox_models.get(&row.name) {
-                    row.detected_models.clone_from(models);
-                }
-            }
-        }
-        Ok(rows)
+        Ok(state.sandboxes.clone())
     }
 
     fn sandbox_branches(
@@ -2387,10 +2359,6 @@ impl Api for Mock {
             name: name.to_owned(),
             image: spec.image.clone(),
             status: Status::Running,
-            assigned_agent: spec.assigned_agent.clone(),
-            assigned_model: spec.assigned_model.clone(),
-            detected_models: Vec::new(),
-            detected_agents: Vec::new(),
             git: Some(GitSource {
                 repo: spec.repo.display().to_string(),
                 reference: spec.revision().to_owned(),

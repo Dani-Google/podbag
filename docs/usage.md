@@ -180,17 +180,12 @@ writable workspace. Create one sandbox per task. Give each sandbox a different
 name to run tasks concurrently.
 
 ```sh
-podbag sandbox create --name agent-tests --image node:22 --workspace . --agent Codex
+podbag sandbox create --name agent-tests --image node:22 --workspace .
 podbag sandbox exec agent-tests -- npm test
 podbag sandbox stop agent-tests
 podbag sandbox export agent-tests > agent-tests.tar
 podbag sandbox rm agent-tests
 ```
-
-- Set the optional **Assigned agent** in Desktop or add `--agent NAME` when creating a sandbox to identify its operator. This works for host-side tools that run only build or test commands inside the workspace.
-- **Assigned model** stores the model ID you enter with `--model ID`, the Desktop or TUI workspace options, or the MCP `sandbox_create` tool's `model` field. It is a label. It persists when the workspace stops. Provider namespaces, tags and local names are accepted without a model catalog.
-- **Detected agents** and **Detected models** show text reported by processes inside the running sandbox. Known tools include Codex, Claude Code, Gemini CLI, OpenCode, Aider, Ollama, vLLM, llama.cpp, LLM and MLX LM. A custom executable or script ending in `-agent`, `_agent`, `-llm`, or `_llm` is recognized when its startup options specify a model. For other names, set `--agent` to the executable, script name, Python module, or scoped Node package. Detection lasts while the matching process runs.
-- Detection reads explicit startup arguments, such as `ollama run org/model:tag`, `vllm serve org/model` and a recognized tool's leading `--model ID`. Each distinct ID appears once. For an SDK or a host-side API call that keeps the model private, supply the assigned model. A detected name describes the requested model and does not verify a provider's routing.
 
 - Ask a local coding agent, such as Codex, to use `podbag sandbox exec agent-tests --`
   for test commands. Each command starts in `/workspace`. Output streams to stdout and
@@ -258,21 +253,16 @@ branches. `podbag sandbox list --json` lists the sandboxes and their pinned revi
 
 [Workspace architecture](images/git-sandboxes/architecture.png) · [10-branch benchmark](images/git-sandboxes/benchmark.png)
 
-### Connect a coding agent over MCP
+### Connect a sandbox over MCP
 
-In Desktop, select **Git sandboxes → Open agent**. Choose **Codex**, **Claude Code**, or **Other MCP**, then choose the MCP access scope.
+In Desktop, open **Git sandboxes**, select a workspace, and choose **Copy MCP settings**.
+Paste the server entry into your MCP client's `mcpServers` configuration and reload the client.
+For clients with separate fields, enter the copied `command` and `args` as a stdio server.
+The settings pin the selected workspace by its full ID.
 
-- **One workspace** pins the selected workspace by its full ID.
-- **Git repository** lets the client manage workspaces in the specified repository and create new ones from its branches. You can start here with an empty workspace list.
+To manage branches and create workspaces, choose **New sandbox**, browse to a Git repository,
+then choose **Copy repository MCP settings**. This connection covers workspaces in that repository.
 
-Choose **Open Codex** or **Open Claude Code** to launch the installed client in a host
-terminal. Desktop passes the MCP server configuration for this session. Commands sent
-through `sandbox_exec` run inside the selected sandbox. The client's own terminal
-and file tools follow the client's host permissions.
-
-For another stdio client, choose **Other MCP** and copy the server definition into its MCP settings.
-For persistent Codex or Claude Code setup, use **Copy settings**. Merge the entry into Codex's
-`~/.codex/config.toml` or the Claude Code project's `.mcp.json` and reload the client.
 In the TUI, **MCP server command** shows the stdio command.
 Use `podbag sandbox mcp --check --repo PATH` or `--check --sandbox ID` to validate the target on the engine before starting a client.
 
@@ -290,7 +280,6 @@ claude mcp add --transport stdio podbag -- podbag sandbox mcp --repo "$PWD"
 On Windows, pass the full Windows repository path. The command uses the local
 Podbag engine through stdio. New workspaces use the configured runtime image
 (`--image`, default `python:3.13-alpine`) and the CLI's network-off default.
-The MCP client title or name supplies the assigned agent. Use `--agent` to override it.
 
 | Connection | Available tools |
 | --- | --- |

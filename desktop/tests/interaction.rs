@@ -87,17 +87,7 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 
 #[test]
 fn git_sandboxes_keep_branches_and_actions_independent() {
-    let mut opts = MockOptions::default();
-    opts.sandbox_models.insert(
-        "git-feature-search".into(),
-        vec!["lab/next-model:beta".into()],
-    );
-    opts.sandbox_agents.insert(
-        "git-feature-search".into(),
-        vec!["My Private Agent".into(), "OpenCode".into()],
-    );
-    let calls = opts.calls.clone();
-    let mut h = window_with(opts);
+    let mut h = window();
     h.resize(1280., 1000.);
     let nav = shell::nav_id(Page::Sandboxes);
     let nav_rect = h.hitbox(nav).expect("Git sandbox sidebar item");
@@ -121,10 +111,6 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
             type_text(h, text);
         }
     };
-    h.click_id(Id::of("sandbox-open-agent"));
-    assert!(h.hitbox(Id::of("agent-repo-path")).is_some());
-    assert!(h.hitbox(Id::of("agent-launch")).is_none());
-    key(&mut h, NamedKey::Escape);
     let repo = std::env::temp_dir();
     assert!(h.hitbox(Id::of("sandbox-repo")).is_none());
     h.click_id(Id::of("sandbox-new"));
@@ -156,22 +142,22 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
             branch,
         );
         h.click_id(Id::of(("sandbox-branch", branch)));
-        if branch == "feature/search" {
-            enter(&mut h, Id::of("sandbox-agent"), "Codex");
-        }
+        h.click_id(Id::of("sandbox-copy-repo-mcp"));
+        let config: serde_json::Value =
+            serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
+        let (_, server) = config["mcpServers"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .next()
+            .unwrap();
+        assert_eq!(
+            server["args"],
+            serde_json::json!(["sandbox", "mcp", "--repo", repo])
+        );
         h.click_id(Id::of("sandbox-create"));
         wake(&mut h);
         assert!(h.shows(branch), "{branch} in the list");
-        if branch == "feature/search" {
-            for name in [
-                "Codex",
-                "My Private Agent",
-                "OpenCode",
-                "lab/next-model:beta",
-            ] {
-                assert!(h.shows(name));
-            }
-        }
     }
     let alpha = Id::of(("sandbox-row", "sandbox-git-feature-search"));
     let beta = Id::of(("sandbox-row", "sandbox-git-feature-cache"));
@@ -193,78 +179,19 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     wake(&mut h);
     h.click_id(alpha);
     assert!(h.hitbox(alpha.with("shell")).is_some());
-    let setup = Id::of("sandbox-open-agent");
-    let client = podbag_desktop::views::sandboxes::agent::CLIENT;
-    h.click_id(setup);
-    h.click_id(Id::of("agent-copy"));
-    let toml = h.clipboard().read().unwrap();
-    assert!(toml.contains("[mcp_servers.\"podbag-git-feature-search\"]"));
-    assert!(toml.contains("sandbox-git-feature-search"));
-    assert!(calls.of("open_sandbox_agent").is_empty());
-    h.click_id(client.with(2_usize));
-    assert!(h.hitbox(Id::of("agent-launch")).is_none());
-    h.click_id(Id::of("agent-copy"));
-    let generic: serde_json::Value = serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
-    assert_eq!(generic["type"], "stdio");
-    assert_eq!(
-        generic["args"],
-        serde_json::json!(["sandbox", "mcp", "--sandbox", "sandbox-git-feature-search"])
-    );
-    h.click_id(client.with(1_usize));
-    h.click_id(Id::of("agent-copy"));
-    let json: serde_json::Value = serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
-    assert_eq!(
-        json["mcpServers"]["podbag-git-feature-search"]["args"],
-        serde_json::json!(["sandbox", "mcp", "--sandbox", "sandbox-git-feature-search"])
-    );
-    h.click_id(Id::of("agent-launch"));
-    wake(&mut h);
-    let launches = calls.of("open_sandbox_agent");
-    let argv: Vec<String> = serde_json::from_str(&launches[0]).unwrap();
-    assert_eq!(&argv[..2], ["claude", "--mcp-config"]);
-    let config: serde_json::Value = serde_json::from_str(&argv[2]).unwrap();
-    assert_eq!(
-        config["mcpServers"]["podbag_sandbox"]["args"],
-        json["mcpServers"]["podbag-git-feature-search"]["args"]
-    );
-    h.click_id(beta);
-    h.click_id(setup);
-    h.click_id(Id::of("agent-copy"));
-    assert!(
-        h.clipboard()
-            .read()
-            .unwrap()
-            .contains("sandbox-git-feature-cache")
-    );
-    h.click_id(Id::of("agent-scope").with(1_usize));
-    enter(&mut h, Id::of("agent-repo-path"), "relative");
-    assert!(h.hitbox(Id::of("agent-launch")).is_none());
-    assert_eq!(calls.of("open_sandbox_agent").len(), 1);
-    enter(&mut h, Id::of("agent-repo-path"), &repo.to_string_lossy());
-    h.click_id(Id::of("agent-copy"));
-    let first_repo = h.clipboard().read().unwrap();
-    enter(
-        &mut h,
-        Id::of("agent-repo-path"),
-        &repo.join("other").to_string_lossy(),
-    );
-    h.click_id(Id::of("agent-copy"));
-    assert_ne!(
-        first_repo.lines().next(),
-        h.clipboard().read().unwrap().lines().next()
-    );
-    enter(&mut h, Id::of("agent-repo-path"), &repo.to_string_lossy());
-    h.click_id(Id::of("agent-launch"));
-    wake(&mut h);
-    let launches = calls.of("open_sandbox_agent");
-    let argv: Vec<String> = serde_json::from_str(&launches[1]).unwrap();
-    assert_eq!(&argv[..2], ["codex", "-c"]);
-    assert!(argv[2].contains("--repo"));
-    assert!(argv[2].contains(&serde_json::json!(repo).to_string()));
-    h.click_id(alpha);
-    h.click_id(setup);
-    key(&mut h, NamedKey::Escape);
-    assert!(h.hitbox(Id::of("agent-launch")).is_none());
+    for (row, name) in [(beta, "git-feature-cache"), (alpha, "git-feature-search")] {
+        h.click_id(row);
+        h.click_id(row.with("copy-mcp"));
+        let config: serde_json::Value =
+            serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
+        let server = &config["mcpServers"][format!("podbag-{name}")];
+        assert_eq!(server["type"], "stdio");
+        assert!(server["command"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(
+            server["args"],
+            serde_json::json!(["sandbox", "mcp", "--sandbox", format!("sandbox-{name}")])
+        );
+    }
     let check_workspace = |h: &H, selected: &str| {
         let left = h.hitbox(alpha).expect("visible workspace list").x;
         let texts: Vec<_> = h
@@ -344,8 +271,6 @@ fn scrolling_ten_workspaces_keeps_the_selected_actions_in_view() {
             .sandbox_create(
                 app.session,
                 &GitCreate {
-                    assigned_agent: None,
-                    assigned_model: None,
                     name: format!("agent-{index}"),
                     repo: std::env::temp_dir(),
                     reference: format!("feature/task-{index}"),

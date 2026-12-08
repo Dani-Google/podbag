@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 pub fn open(ui: &mut Screen, exe: &Path) -> Result<Change> {
     let title = ui.t("nav.sandboxes");
     let mut draft = GitCreate {
-        assigned_agent: None,
-        assigned_model: None,
         name: String::new(),
         image: DEFAULT_IMAGE.into(),
         repo: std::env::current_dir()?,
@@ -41,32 +39,11 @@ fn summary(ui: &Screen, s: &Summary) -> String {
         || ui.t("sandbox.directory"),
         |source| format!("{} · {}", source.display_ref(), source.short_commit()),
     );
-    let mut text = format!(
+    format!(
         "{} · {} · {source}",
         s.name,
         ui.t(&format!("sandbox.{}", s.status.name()))
-    );
-    if let Some(agent) = &s.assigned_agent {
-        text.push_str(&format!(" · {} {agent}", ui.t("sandbox.assignedAgent")));
-    }
-    if !s.detected_agents.is_empty() {
-        text.push_str(&format!(
-            " · {} {}",
-            ui.t("sandbox.detectedAgents"),
-            s.detected_agents.join(", ")
-        ));
-    }
-    if let Some(model) = &s.assigned_model {
-        text.push_str(&format!(" · {} {model}", ui.t("sandbox.assignedModel")));
-    }
-    if !s.detected_models.is_empty() {
-        text.push_str(&format!(
-            " · {} {}",
-            ui.t("sandbox.detectedModels"),
-            s.detected_models.join(", ")
-        ));
-    }
-    text
+    )
 }
 
 fn create(ui: &mut Screen, exe: &Path, draft: &mut GitCreate, entries: &[Summary]) -> Result<()> {
@@ -117,8 +94,6 @@ fn create(ui: &mut Screen, exe: &Path, draft: &mut GitCreate, entries: &[Summary
     }
     ui.work(&ui.t("sandbox.creating"), |_| sandbox::create(exe, &spec))?;
     draft.name.clear();
-    draft.assigned_agent = None;
-    draft.assigned_model = None;
     Ok(())
 }
 
@@ -139,34 +114,10 @@ fn options(ui: &mut Screen, draft: &mut GitCreate) -> Result<()> {
     let rows = [
         format!("{} · {name}", ui.t("col.name")),
         format!("{} · {}", ui.t("col.image"), draft.image),
-        format!(
-            "{} · {}",
-            ui.t("sandbox.assignedAgent"),
-            draft.assigned_agent.as_deref().unwrap_or("—")
-        ),
-        format!(
-            "{} · {}",
-            ui.t("sandbox.assignedModel"),
-            draft.assigned_model.as_deref().unwrap_or("—")
-        ),
     ];
     match ui.pick(&ui.t("sandbox.options"), &rows)? {
         0 => draft.name = ui.field("col.name", &draft.name)?,
-        1 => draft.image = ui.field("col.image", &draft.image)?,
-        2 => {
-            let agent = ui.field(
-                "sandbox.assignedAgent",
-                draft.assigned_agent.as_deref().unwrap_or(""),
-            )?;
-            draft.assigned_agent = (!agent.trim().is_empty()).then(|| agent.trim().to_owned());
-        }
-        _ => {
-            let model = ui.field(
-                "sandbox.assignedModel",
-                draft.assigned_model.as_deref().unwrap_or(""),
-            )?;
-            draft.assigned_model = (!model.trim().is_empty()).then(|| model.trim().to_owned());
-        }
+        _ => draft.image = ui.field("col.image", &draft.image)?,
     }
     Ok(())
 }
