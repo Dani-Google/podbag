@@ -1,4 +1,7 @@
 {
+  "sandbox.firstCommitCreate": "Tạo commit đầu và sandbox",
+  "sandbox.firstCommitHint": "Nhánh {branch} chưa có commit. Một commit đầu tiên rỗng sẽ được tạo trên nhánh này. Các tệp và thay đổi đã đưa vào vùng chờ được giữ nguyên.",
+  "sandbox.engineUpgrade": "Engine này chưa hỗ trợ sandbox Git. Hãy cập nhật Podbag và khởi động lại engine Linux.",
   "sandbox.guide": "Hướng dẫn nhanh",
   "sandbox.guideNext": "Tiếp theo",
   "sandbox.guideShareTitle": "Dùng chung tệp, giữ riêng thay đổi",

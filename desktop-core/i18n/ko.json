@@ -1,4 +1,7 @@
 {
+  "sandbox.firstCommitCreate": "첫 커밋과 샌드박스 만들기",
+  "sandbox.firstCommitHint": "{branch}에 커밋이 없습니다. 이 브랜치에 빈 첫 커밋을 만듭니다. 작업 파일과 스테이징한 변경 사항은 그대로 유지합니다.",
+  "sandbox.engineUpgrade": "현재 엔진은 Git 샌드박스를 지원하지 않습니다. Podbag을 업데이트한 뒤 Linux 엔진을 다시 시작하세요.",
   "sandbox.guide": "사용 가이드",
   "sandbox.guideNext": "다음",
   "sandbox.guideShareTitle": "같은 파일은 한 번만 저장합니다",

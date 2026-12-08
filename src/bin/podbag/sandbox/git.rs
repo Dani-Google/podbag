@@ -106,7 +106,20 @@ impl Snapshot {
 
 pub(super) fn branches(repo: &Path) -> Result<Branches> {
     let repo = repository(repo)?;
-    let current = git_text(git(&repo).args(["rev-parse", "--abbrev-ref", "HEAD"]))?;
+    // An unborn branch has a symbolic HEAD but no commit for rev-parse to resolve.
+    let head = git(&repo)
+        .args(["symbolic-ref", "--quiet", "HEAD"])
+        .output()
+        .map_err(git_io)?;
+    let current = match head.status.code() {
+        Some(0) => std::str::from_utf8(&head.stdout)
+            .map_err(|_| invalid("unexpected branch name"))?
+            .trim_end()
+            .strip_prefix("refs/heads/")
+            .map(str::to_owned),
+        Some(1) => None, // detached HEAD
+        _ => return Err(invalid(String::from_utf8_lossy(&head.stderr).trim())),
+    };
     let names = git_text(git(&repo).args([
         "for-each-ref",
         "--format=%(refname:lstrip=2)",
@@ -114,7 +127,7 @@ pub(super) fn branches(repo: &Path) -> Result<Branches> {
         "refs/heads/",
     ]))?;
     Ok(Branches {
-        current: (current != "HEAD").then_some(current),
+        current,
         names: names.lines().map(str::to_owned).collect(),
     })
 }

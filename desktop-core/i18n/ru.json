@@ -1,4 +1,7 @@
 {
+  "sandbox.firstCommitCreate": "Создать первый коммит и песочницу",
+  "sandbox.firstCommitHint": "В ветке {branch} нет коммитов. Будет создан пустой первый коммит. Рабочие файлы и индекс сохранятся.",
+  "sandbox.engineUpgrade": "Этот движок не поддерживает песочницы Git. Обновите Podbag и перезапустите движок Linux.",
   "sandbox.guide": "Краткое руководство",
   "sandbox.guideNext": "Далее",
   "sandbox.guideShareTitle": "Общие файлы, независимые изменения",

@@ -34,6 +34,7 @@ pub mod strings;
 pub use podbag::client::podbag_program;
 pub use podbag::dashboard::terminal_cli;
 pub use podbag::sandbox;
+pub mod initial_commit;
 pub use podbag::terraform;
 pub mod training;
 pub mod tray;

@@ -1,4 +1,7 @@
 {
+  "sandbox.firstCommitCreate": "初回コミットとサンドボックスを作成",
+  "sandbox.firstCommitHint": "{branch} にコミットがありません。このブランチに空の初回コミットを作成します。作業ファイルとステージ済みの変更はそのままです。",
+  "sandbox.engineUpgrade": "このエンジンは Git サンドボックスに対応していません。Podbag を更新して Linux エンジンを再起動してください。",
   "sandbox.guide": "クイックガイド",
   "sandbox.guideNext": "次へ",
   "sandbox.guideShareTitle": "ファイルを共有し、変更は個別に保存します",

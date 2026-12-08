@@ -529,6 +529,16 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
         load_branches(d, true);
     }
     cursor = repo_y.max(branch_y) + 46.;
+    let unborn = d
+        .sandboxes
+        .branches
+        .as_ref()
+        .is_some_and(|b| b.is_unborn(&d.sandboxes.reference));
+    if unborn {
+        let branch = branch_name(&d.sandboxes.reference);
+        let hint = d.tv("sandbox.firstCommitHint", &[("branch", branch)]);
+        cursor += blocks::text(ui, x, cursor, w, &hint, ui.theme.ink2) + 10.;
+    }
     if let Some(error) = &d.sandboxes.repo_error {
         cursor += blocks::small(ui, x, cursor, w, error, ui.theme.red) + 8.;
     }
@@ -563,12 +573,16 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
     if buttons.add(
         ui,
         Id::of("sandbox-create"),
-        &d.t("sandbox.create"),
+        &d.t(if unborn {
+            "sandbox.firstCommitCreate"
+        } else {
+            "sandbox.create"
+        }),
         Some(Icon::Plus),
         Kind::Primary,
         valid,
     ) {
-        create(d);
+        create(d, unborn);
     }
     if buttons.add(
         ui,
@@ -624,6 +638,16 @@ fn browse_repo(d: &mut Desktop) {
     );
 }
 
+fn engine_error(d: &Desktop, error: String) -> String {
+    if error.contains("unrecognized subcommand 'branches'")
+        || error.contains("unrecognized subcommand 'list'")
+    {
+        d.t("sandbox.engineUpgrade")
+    } else {
+        error
+    }
+}
+
 fn load_branches(d: &mut Desktop, picker: bool) {
     if d.sandboxes.scanning {
         return;
@@ -646,14 +670,15 @@ fn load_branches(d: &mut Desktop, picker: bool) {
                         let current = branches.current.as_deref().unwrap_or("HEAD");
                         d.sandboxes.reference = Branches::git_ref(current);
                     }
+                    let has_choices = !branches.names.is_empty() || branches.current.is_none();
                     d.sandboxes.branches = Some(branches);
-                    if picker && d.page == Page::Sandboxes && d.dialog.is_none() {
+                    if picker && has_choices && d.page == Page::Sandboxes && d.dialog.is_none() {
                         d.open_dialog(Dialog::SandboxBranch(Box::new(BranchPicker::new(d))));
                     }
                 }
                 Err(error) => {
                     d.sandboxes.branches = None;
-                    d.sandboxes.repo_error = Some(error);
+                    d.sandboxes.repo_error = Some(engine_error(d, error));
                 }
             }
         },
@@ -929,7 +954,7 @@ pub fn refresh(d: &mut Desktop) {
                     d.sandboxes.entries = entries;
                     None
                 }
-                Err(error) => Some(error),
+                Err(error) => Some(engine_error(d, error)),
             };
             if std::mem::take(&mut d.sandboxes.refresh_again) {
                 refresh(d);
@@ -938,7 +963,7 @@ pub fn refresh(d: &mut Desktop) {
     );
 }
 
-fn create(d: &mut Desktop) {
+fn create(d: &mut Desktop, first_commit: bool) {
     let name = d.sandboxes.name.content().trim();
     let spec = GitCreate {
         name: if name.is_empty() {
@@ -955,7 +980,18 @@ fn create(d: &mut Desktop) {
     d.sandboxes.creating = Some((created_name.clone(), Instant::now()));
     blocks::spawn(
         d,
-        move |api| api.sandbox_create(session, &spec),
+        move |api| {
+            spec.validate()?;
+            if first_commit {
+                // Recheck the engine and the branch before changing the local repository.
+                let branches = api.sandbox_branches(session, &spec.repo)?;
+                if !branches.is_unborn(&spec.reference) {
+                    return Err("The branch changed. Select the branch again.".into());
+                }
+                podbag_desktop_core::initial_commit::create(&spec.repo, &spec.reference)?;
+            }
+            api.sandbox_create(session, &spec)
+        },
         move |d, result| {
             if d.session != session {
                 return;
@@ -971,7 +1007,13 @@ fn create(d: &mut Desktop) {
                     d.sandboxes.scroll.to_top();
                     refresh(d);
                 }
-                Err(error) => d.toasts.push(error, true),
+                Err(error) => {
+                    d.toasts.push(error, true);
+                    if first_commit {
+                        // Creation can fail after the commit succeeded. Retry from the actual ref.
+                        load_branches(d, false);
+                    }
+                }
             }
         },
     );

@@ -244,6 +244,8 @@ git apply --check agent-git.patch
 
 Open **Git sandboxes** in Podbag Desktop. On your first visit, a three-step guide covers shared files, branch workspaces, and MCP. Select **Skip** to go straight to the workspace list. Open **Quick guide** to revisit it.
 
+In a newly initialized repository, select **Create first commit and sandbox**. Desktop creates an empty first commit on the current branch and starts its workspace. Working files and staged changes stay in the repository.
+
 Select a workspace to open its shell or save a patch.
 Search by workspace name, repository path, or branch. To create one, choose **New sandbox**,
 select a repository with **Browse**, and choose a branch or enter a Git ref. Press **W** in `podbag tui`

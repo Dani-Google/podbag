@@ -30,6 +30,12 @@ impl Branches {
         )
     }
 
+    pub fn is_unborn(&self, reference: &str) -> bool {
+        self.current.as_deref().is_some_and(|name| {
+            reference == Self::git_ref(name) && !self.names.iter().any(|branch| branch == name)
+        })
+    }
+
     pub fn git_ref(branch: &str) -> String {
         if branch == "HEAD" {
             "HEAD".into()

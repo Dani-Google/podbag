@@ -153,6 +153,16 @@ fn git_snapshots_share_the_base_and_export_only_workspace_changes() {
             .unwrap())
     };
     git(&["init", "-qb", "main"]);
+    let empty = sb
+        .podbag()
+        .args(["sandbox", "branches", "--json", "--repo"])
+        .arg(&repo)
+        .output()
+        .unwrap();
+    let branches: podbag::sandbox::Branches = serde_json::from_str(&ok(&empty)).unwrap();
+    assert_eq!(branches.current.as_deref(), Some("main"));
+    assert!(branches.is_unborn("refs/heads/main"));
+    assert!(!branches.is_unborn("refs/heads/other"));
     git(&["config", "user.name", "Benchmark"]);
     git(&["config", "user.email", "benchmark@example.invalid"]);
     fs::write(repo.join("input"), "original\n").unwrap();
