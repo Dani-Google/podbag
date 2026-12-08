@@ -3,7 +3,7 @@
 #[cfg(any(target_os = "linux", test))]
 mod agents;
 #[cfg(target_os = "linux")]
-pub use agents::detected;
+pub use agents::{detected, detected_identities};
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 
 pub const LABEL: &str = "io.podbag.sandbox";
 pub const AGENT_LABEL: &str = "io.podbag.sandbox.agent";
+pub const MODEL_LABEL: &str = "io.podbag.sandbox.model";
 pub const IMAGE_LABEL: &str = "io.podbag.sandbox.base-image";
 pub const REPO_LABEL: &str = "io.podbag.sandbox.git.repo";
 pub const REF_LABEL: &str = "io.podbag.sandbox.git.ref";
@@ -78,6 +79,10 @@ pub struct Summary {
     pub assigned_agent: Option<String>,
     #[serde(default)]
     pub detected_agents: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assigned_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detected_models: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +132,7 @@ impl Status {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitCreate {
+    pub assigned_model: Option<String>,
     pub name: String,
     pub assigned_agent: Option<String>,
     pub image: String,
@@ -135,16 +141,18 @@ pub struct GitCreate {
 }
 
 pub fn parse_agent(value: &str) -> Result<String, String> {
-    let name = value.trim();
-    if name.is_empty()
-        || name.chars().count() > 64
-        || !name
-            .chars()
-            .all(|ch| ch.is_alphanumeric() || " ._+-".contains(ch))
-    {
-        return Err("Use 1–64 letters, digits, spaces, or . _ + - for the agent name.".into());
-    }
-    Ok(name.into())
+    parse_identity(value).ok_or_else(|| "Enter a printable agent name of 1–256 characters.".into())
+}
+
+pub fn parse_model(value: &str) -> Result<String, String> {
+    parse_identity(value).ok_or_else(|| "Enter a printable model ID of 1–256 characters.".into())
+}
+
+fn parse_identity(value: &str) -> Option<String> {
+    let name = value.trim_matches(' ');
+    (!name.is_empty() && name.chars().count() <= 256 && name.chars().all(|c| {
+        !c.is_control() && !matches!(c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    })).then(|| name.to_owned())
 }
 
 impl GitCreate {
@@ -154,6 +162,9 @@ impl GitCreate {
         }
         if let Some(agent) = &self.assigned_agent {
             parse_agent(agent)?;
+        }
+        if let Some(model) = &self.assigned_model {
+            parse_model(model)?;
         }
         if !self.repo.is_absolute() {
             return Err("Enter an absolute path to the Git repository.".into());
@@ -227,6 +238,9 @@ pub fn create(program: &Path, spec: &GitCreate) -> Result<(), String> {
     .arg(format!("--ref={}", spec.revision()));
     if let Some(agent) = &spec.assigned_agent {
         cmd.arg(format!("--agent={}", agent.trim()));
+    }
+    if let Some(model) = &spec.assigned_model {
+        cmd.arg(format!("--model={model}"));
     }
     let output = cmd.output().map_err(|e| e.to_string())?;
     checked(output).map(drop)

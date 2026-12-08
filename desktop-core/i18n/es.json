@@ -1,4 +1,8 @@
 {
+  "sandbox.assignedModel": "Modelo asignado",
+  "sandbox.detectedModels": "Modelos detectados",
+  "sandbox.otherClient": "Otro MCP",
+  "sandbox.genericSetup": "Copia la configuración de stdio en tu cliente MCP.",
   "sandbox.openAgent": "Abrir agente",
   "sandbox.agentSession": "El cliente se abre en tu terminal. Sus comandos MCP se ejecutan en Podbag.",
   "sandbox.checkAccess": "Comprobando el acceso MCP…",

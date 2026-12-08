@@ -920,6 +920,9 @@ pub struct SandboxMcpArgs {
 
 #[derive(Args)]
 pub struct SandboxCreateArgs {
+    /// Record a model ID as workspace metadata
+    #[arg(long, value_name = "ID", value_parser = podbag::sandbox::parse_model)]
+    pub model: Option<String>,
     /// Name of the coding agent assigned to this workspace
     #[arg(long, value_name = "NAME", value_parser = podbag::sandbox::parse_agent)]
     pub agent: Option<String>,

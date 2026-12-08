@@ -62,6 +62,10 @@ impl Target {
         }
     }
 
+    pub fn stdio_settings(&self, program: &Path) -> String {
+        serde_json::to_string_pretty(&self.server(program)).expect("JSON settings")
+    }
+
     pub fn settings(&self, client: Client, program: &Path) -> String {
         let server = self.server(program);
         let name = self.name();

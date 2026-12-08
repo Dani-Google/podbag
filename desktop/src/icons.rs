@@ -63,36 +63,10 @@ pub enum Icon {
     Sparkle,
     Terraform,
     GitSandbox,
-    Codex,
-    ClaudeCode,
-    GeminiCli,
-    OpenCode,
-    Agent,
     Mcp,
 }
 
 impl Icon {
-    pub fn for_agent(name: &str) -> Self {
-        match name.trim().to_ascii_lowercase().as_str() {
-            "codex" | "codex cli" => Self::Codex,
-            "claude" | "claude code" | "claude-code" => Self::ClaudeCode,
-            "gemini" | "gemini cli" | "gemini-cli" => Self::GeminiCli,
-            "opencode" | "open code" => Self::OpenCode,
-            _ => Self::Agent,
-        }
-    }
-
-    pub fn ink(self, theme: podbag_ui::ui::Theme) -> podbag_ui::Color {
-        let dark = theme.ink.r > theme.surface.r;
-        match self {
-            Self::Codex => podbag_ui::rgb(if dark { 0xa5a4ff } else { 0x5358c8 }),
-            Self::ClaudeCode => podbag_ui::rgb(if dark { 0xf1a185 } else { 0xa5472c }),
-            Self::GeminiCli => theme.accent_text,
-            Self::OpenCode => theme.ink,
-            _ => theme.ink2,
-        }
-    }
-
     pub fn id(self) -> u16 {
         self as u16
     }
@@ -286,33 +260,6 @@ pub fn install() {
             circle(6., 19., 2.),
             circle(17., 7., 2.),
             p("M6 7v10M17 9v1a5 5 0 0 1-5 5H6"),
-        ]),
-        // Lobe Icons product marks. See desktop/assets/registry/NOTICE.
-        IconDef {
-            stroke: "",
-            fill: include_str!("../assets/agents/codex.path"),
-            width: 0.,
-        },
-        IconDef {
-            stroke: "",
-            fill: include_str!("../assets/agents/claudecode.path"),
-            width: 0.,
-        },
-        IconDef {
-            stroke: "",
-            fill: include_str!("../assets/agents/geminicli.path"),
-            width: 0.,
-        },
-        IconDef {
-            stroke: "",
-            fill: include_str!("../assets/agents/opencode.path"),
-            width: 0.,
-        },
-        sp(&[
-            rect(3., 7., 18., 13., 3.),
-            circle(8., 13., 1.),
-            circle(16., 13., 1.),
-            p("M12 3v4"),
         ]),
         IconDef {
             stroke: "",

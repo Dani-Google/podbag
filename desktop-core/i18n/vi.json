@@ -1,4 +1,8 @@
 {
+  "sandbox.assignedModel": "Mô hình được gán",
+  "sandbox.detectedModels": "Mô hình phát hiện",
+  "sandbox.otherClient": "MCP khác",
+  "sandbox.genericSetup": "Sao chép cấu hình stdio vào ứng dụng khách MCP.",
   "sandbox.openAgent": "Mở tác nhân",
   "sandbox.agentSession": "Ứng dụng khách mở trong terminal. Lệnh MCP chạy trong Podbag.",
   "sandbox.checkAccess": "Đang kiểm tra quyền truy cập MCP…",

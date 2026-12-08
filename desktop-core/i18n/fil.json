@@ -1,4 +1,8 @@
 {
+  "sandbox.assignedModel": "Itinakdang modelo",
+  "sandbox.detectedModels": "Mga natukoy na modelo",
+  "sandbox.otherClient": "Ibang MCP",
+  "sandbox.genericSetup": "Kopyahin ang stdio settings sa iyong MCP client.",
   "sandbox.openAgent": "Buksan ang agent",
   "sandbox.agentSession": "Sa terminal bubukas ang client. Sa Podbag tatakbo ang mga utos ng MCP.",
   "sandbox.checkAccess": "Sinusuri ang access ng MCP…",

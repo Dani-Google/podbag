@@ -1,4 +1,8 @@
 {
+  "sandbox.assignedModel": "指定模型",
+  "sandbox.detectedModels": "检测到的模型",
+  "sandbox.otherClient": "其他 MCP",
+  "sandbox.genericSetup": "将 stdio 配置复制到使用的 MCP 客户端。",
   "sandbox.openAgent": "打开智能体",
   "sandbox.agentSession": "客户端在终端中打开。MCP 命令在 Podbag 中运行。",
   "sandbox.checkAccess": "正在检查 MCP 访问权限…",

@@ -33,6 +33,7 @@ pub struct State {
     advanced: bool,
     name: TextInput,
     agent: TextInput,
+    model: TextInput,
     image: TextInput,
     filter: TextInput,
     entries: Vec<Summary>,
@@ -61,7 +62,8 @@ impl Default for State {
             show_create: false,
             selected: None,
             advanced: false,
-            agent: blocks::input(Id::of("sandbox-agent"), "Codex, Claude Code…"),
+            agent: blocks::input(Id::of("sandbox-agent"), ""),
+            model: blocks::input(Id::of("sandbox-model"), "provider/model:tag"),
             name: blocks::input(Id::of("sandbox-name"), ""),
             image,
             filter: blocks::input(Id::of("sandbox-filter"), ""),
@@ -258,9 +260,12 @@ fn workspace(
             let label = d.tv("empty.search", &[("q", query)]);
             return cy - y + blocks::small(ui, x, cy, w, &label, ui.theme.ink2);
         }
-        let show_agents = visible
-            .iter()
-            .any(|s| s.assigned_agent.is_some() || !s.detected_agents.is_empty());
+        let show_agents = visible.iter().any(|s| {
+            s.assigned_agent.is_some()
+                || !s.detected_agents.is_empty()
+                || s.assigned_model.is_some()
+                || !s.detected_models.is_empty()
+        });
         let row_h = if show_agents { 77. } else { 57. };
         let rows_h = visible.len() as f32 * row_h;
         let view_h = (height - (cy - y) - 80.).max(row_h);
@@ -353,22 +358,17 @@ fn workspace_item(d: &Desktop, ui: &mut Ui, row: Rect, entry: &Summary, active: 
         d.t("sandbox.directory")
     };
     ui.label(source, &reference, ui.style().with_size(12.), t.ink2);
-    let (agents, label) = if entry.detected_agents.is_empty() {
-        (entry.assigned_agent.as_slice(), "sandbox.assignedAgent")
-    } else {
-        (entry.detected_agents.as_slice(), "sandbox.detectedAgents")
-    };
-    if !agents.is_empty() {
+    let names = [
+        (&entry.detected_agents[..], "sandbox.detectedAgents"),
+        (entry.assigned_agent.as_slice(), "sandbox.assignedAgent"),
+        (&entry.detected_models[..], "sandbox.detectedModels"),
+        (entry.assigned_model.as_slice(), "sandbox.assignedModel"),
+    ];
+    if let Some((values, label)) = names.into_iter().find(|(items, _)| !items.is_empty()) {
         let line = Rect::new(x, row.y + 47., row.w - 22., 23.);
-        let mut names = line;
-        for agent in agents {
-            let icon = Icon::for_agent(agent);
-            let glyph = names.cut_left(22.);
-            ui.p.icon(icon.id(), glyph.center(18., 18.), icon.ink(t));
-        }
-        let names_text = agents.join(", ");
+        let names_text = values.join(", ");
         ui.label(
-            names,
+            line,
             &names_text,
             ui.style().with_size(13.).weight(600),
             t.ink,
@@ -491,16 +491,17 @@ fn create_form(d: &mut Desktop, ui: &mut Ui, x: f32, y: f32, w: f32) -> f32 {
 
     let agent_label = d.t("sandbox.assignedAgent");
     cursor += blocks::small(ui, x, cursor, w, &agent_label, ui.theme.ink2) + 6.;
-    let agent_icon = Icon::for_agent(d.sandboxes.agent.content());
     text_field(
         ui,
         &mut d.sandboxes.agent,
         Rect::new(x, cursor, w, 34.),
-        Some(agent_icon.id()),
+        None,
         editable,
     );
     cursor += 46.;
     if d.sandboxes.advanced {
+        let model = d.t("sandbox.assignedModel");
+        cursor += field(ui, &mut d.sandboxes.model, &model, x, cursor, w, editable) + 10.;
         let suggested = suggested_name(&d.sandboxes.reference, &d.sandboxes.entries);
         d.sandboxes.name.set_placeholder(&suggested);
         let name = d.t("col.name");
@@ -823,9 +824,7 @@ fn workspace_detail(
     cy += 17.;
     let mut rows = Vec::new();
     if let Some(agent) = &entry.assigned_agent {
-        let mut assigned = super::field(d.t("sandbox.assignedAgent"), agent, false);
-        assigned.icon = Some(Icon::for_agent(agent));
-        rows.push(assigned);
+        rows.push(super::field(d.t("sandbox.assignedAgent"), agent, false));
     }
     if entry.status == Status::Running {
         let label = d.t("sandbox.detectedAgents");
@@ -833,7 +832,7 @@ fn workspace_detail(
             rows.push(super::field(label, d.t("sandbox.noAgentDetected"), false));
         } else {
             for (index, name) in entry.detected_agents.iter().enumerate() {
-                let mut detected = super::field(
+                let detected = super::field(
                     if index == 0 {
                         label.clone()
                     } else {
@@ -842,10 +841,19 @@ fn workspace_detail(
                     name,
                     false,
                 );
-                detected.icon = Some(Icon::for_agent(name));
                 rows.push(detected);
             }
         }
+    }
+    if let Some(model) = &entry.assigned_model {
+        rows.push(super::field(d.t("sandbox.assignedModel"), model, true));
+    }
+    if !entry.detected_models.is_empty() {
+        rows.push(super::field(
+            d.t("sandbox.detectedModels"),
+            entry.detected_models.join(", "),
+            true,
+        ));
     }
     if let Some(git) = &entry.git {
         rows.push(super::field(d.t("sandbox.repoLabel"), &git.repo, false));
@@ -913,7 +921,9 @@ pub fn refresh(d: &mut Desktop) {
 fn create(d: &mut Desktop) {
     let name = d.sandboxes.name.content().trim();
     let agent = d.sandboxes.agent.content().trim();
+    let model = d.sandboxes.model.content().trim();
     let spec = GitCreate {
+        assigned_model: (!model.is_empty()).then(|| model.to_owned()),
         assigned_agent: (!agent.is_empty()).then(|| agent.to_owned()),
         name: if name.is_empty() {
             suggested_name(&d.sandboxes.reference, &d.sandboxes.entries)
@@ -939,6 +949,7 @@ fn create(d: &mut Desktop) {
                 Ok(()) => {
                     d.sandboxes.name.set_content("");
                     d.sandboxes.agent.set_content("");
+                    d.sandboxes.model.set_content("");
                     d.sandboxes.selected = Some(created_name);
                     d.sandboxes.show_create = false;
                     d.sandboxes.filter.set_content("");

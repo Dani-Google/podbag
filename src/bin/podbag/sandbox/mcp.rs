@@ -48,6 +48,8 @@ struct Exec {
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Create {
+    /// Model ID reported by the caller, if known.
+    model: Option<String>,
     /// Unique workspace name.
     name: String,
     /// Local branch, tag or commit. Defaults to HEAD.
@@ -183,7 +185,17 @@ impl Server {
         if let Some(reference) = p.reference {
             cmd.arg(format!("--ref={reference}"));
         }
+        if let Some(model) = p.model {
+            cmd.arg(format!("--model={}", podbag::sandbox::parse_model(&model)?));
+        }
         let client = context.client_info().and_then(|info| {
+            if let Some(title) = info
+                .title
+                .as_deref()
+                .and_then(|text| podbag::sandbox::parse_agent(text).ok())
+            {
+                return Some(title);
+            }
             let name = match info.name.to_ascii_lowercase().as_str() {
                 "codex" | "codex-mcp-client" => "Codex",
                 "claude-code" | "claude code" | "claude-ai" => "Claude Code",

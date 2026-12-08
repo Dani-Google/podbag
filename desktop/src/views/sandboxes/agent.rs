@@ -18,7 +18,7 @@ pub struct AgentSetup {
     workspace: Option<(Target, String)>,
     repository: TextInput,
     repo_scope: bool,
-    client: Client,
+    client: Option<Client>,
 }
 
 impl AgentSetup {
@@ -43,11 +43,20 @@ impl AgentSetup {
             )
         });
         let client = match entry
-            .and_then(|s| s.assigned_agent.as_deref())
-            .map(Icon::for_agent)
+            .and_then(|s| {
+                s.assigned_agent
+                    .as_deref()
+                    .or(match s.detected_agents.as_slice() {
+                        [name] => Some(name.as_str()),
+                        _ => None,
+                    })
+            })
+            .map(str::to_ascii_lowercase)
+            .as_deref()
         {
-            Some(Icon::ClaudeCode) => Client::Claude,
-            _ => Client::Codex,
+            Some("claude" | "claude code" | "claude-code" | "claude-ai") => Some(Client::Claude),
+            None | Some("codex" | "codex cli" | "codex-mcp-client") => Some(Client::Codex),
+            _ => None,
         };
         d.open_dialog(Dialog::SandboxAgent(Box::new(Self {
             instance: Arc::new(()),
@@ -89,9 +98,8 @@ impl AgentSetup {
         );
     }
 
-    fn launch(&mut self, d: &Desktop, target: Target) {
+    fn launch(&mut self, d: &Desktop, target: Target, client: Client) {
         let session = d.session;
-        let client = self.client;
         let instance = self.instance.clone();
         self.working = true;
         self.error = None;
@@ -142,7 +150,12 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, form: &mut AgentSetup) -> bool {
         );
         let mut y =
             r.y + blocks::heading(ui, r.x, r.y, r.w - 40., &d.t("sandbox.openAgent"), 19.) + 7.;
-        y += blocks::small(ui, r.x, y, r.w, &d.t("sandbox.agentSession"), t.ink2) + 18.;
+        let hint = if form.client.is_some() {
+            "sandbox.agentSession"
+        } else {
+            "sandbox.genericSetup"
+        };
+        y += blocks::small(ui, r.x, y, r.w, &d.t(hint), t.ink2) + 18.;
         if form.working {
             return y - r.y + blocks::text(ui, r.x, y, r.w, &d.t("sandbox.checkAccess"), t.ink2);
         }
@@ -151,16 +164,21 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, form: &mut AgentSetup) -> bool {
             CLIENT,
             Rect::new(r.x, y, r.w, 36.),
             &[
-                (Some(Icon::Codex.id()), "Codex"),
-                (Some(Icon::ClaudeCode.id()), "Claude Code"),
+                (None, "Codex"),
+                (None, "Claude Code"),
+                (None, &d.t("sandbox.otherClient")),
             ],
-            usize::from(form.client == Client::Claude),
+            match form.client {
+                Some(Client::Codex) => 0,
+                Some(Client::Claude) => 1,
+                None => 2,
+            },
         ) {
             form.error = None;
-            form.client = if i == 0 {
-                Client::Codex
-            } else {
-                Client::Claude
+            form.client = match i {
+                0 => Some(Client::Codex),
+                1 => Some(Client::Claude),
+                _ => None,
             };
         }
         y += 54.;
@@ -218,44 +236,53 @@ pub fn paint(d: &mut Desktop, ui: &mut Ui, form: &mut AgentSetup) -> bool {
         }
         ui.p.fill(Rect::new(r.x, y, r.w, 1.), t.line);
         y += 15.;
-        let client = match form.client {
-            Client::Codex => "Codex",
-            Client::Claude => "Claude Code",
-        };
-        let launch = d.tv("sandbox.launchClient", &[("client", client)]);
         let copy = d.t("sandbox.copyAgentConfig");
-        let widths = [
-            button::width(ui, &launch, Some(Icon::Shell.id()), false),
-            button::width(ui, &copy, Some(Icon::Copy.id()), false),
-        ];
-        let buttons = buttons_row(r.x, y, r.w, &widths);
+        let copy_w = button::width(ui, &copy, Some(Icon::Copy.id()), false);
         let target = form.target();
-        let copy_clicked = button::button(
+        let mut copy_right = r.right();
+        if let Some(client) = form.client {
+            let name = match client {
+                Client::Codex => "Codex",
+                Client::Claude => "Claude Code",
+            };
+            let launch = d.tv("sandbox.launchClient", &[("client", name)]);
+            let width = button::width(ui, &launch, Some(Icon::Shell.id()), false);
+            let rect = buttons_row(r.x, y, r.w, &[width])[0];
+            if button::button(
+                ui,
+                Id::of("agent-launch"),
+                rect,
+                &launch,
+                Some(Icon::Shell.id()),
+                Kind::Primary,
+                target.is_some(),
+            ) && let Some(target) = target.clone()
+            {
+                form.launch(d, target, client);
+            }
+            copy_right = rect.x - 8.;
+        }
+        let kind = if form.client.is_none() {
+            Kind::Primary
+        } else {
+            Kind::Normal
+        };
+        if button::button(
             ui,
             Id::of("agent-copy"),
-            buttons[1],
+            Rect::new(copy_right - copy_w, y, copy_w, 32.),
             &copy,
             Some(Icon::Copy.id()),
-            Kind::Normal,
+            kind,
             target.is_some(),
-        );
-        let run_clicked = button::button(
-            ui,
-            Id::of("agent-launch"),
-            buttons[0],
-            &launch,
-            Some(Icon::Shell.id()),
-            Kind::Primary,
-            target.is_some(),
-        );
-        if let Some(target) = target {
-            if copy_clicked {
-                let program = podbag_desktop_core::podbag_program();
-                d.copy(&target.settings(form.client, &program), ui);
-            }
-            if run_clicked {
-                form.launch(d, target);
-            }
+        ) && let Some(target) = target
+        {
+            let program = podbag_desktop_core::podbag_program();
+            let settings = match form.client {
+                Some(client) => target.settings(client, &program),
+                None => target.stdio_settings(&program),
+            };
+            d.copy(&settings, ui);
         }
         y + 32. - r.y
     });

@@ -50,7 +50,7 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
             workspace.to_str().unwrap(),
         ];
         if name == "agent-one" {
-            args.extend(["--agent", "Claude Code"]);
+            args.extend(["--agent", "Claude Code", "--model", "provider/private:v2"]);
         }
         ok(&sandbox(&args));
     }
@@ -59,6 +59,11 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
     assert_eq!(listed.len(), 2);
     assert!(listed.iter().all(|s| s.git.is_none()));
     assert_eq!(listed[0].assigned_agent.as_deref(), Some("Claude Code"));
+    assert_eq!(
+        listed[0].assigned_model.as_deref(),
+        Some("provider/private:v2")
+    );
+    assert!(listed[0].detected_models.is_empty());
     assert_eq!(listed[1].assigned_agent, None);
     assert!(listed.iter().all(|s| s.detected_agents.is_empty()));
 
@@ -76,17 +81,42 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
         .args(["sandbox", "exec", "agent-one", "--", "/tmp/sleep", "45"])
         .spawn()
         .unwrap();
+    ok(&sandbox(&[
+        "exec",
+        "agent-two",
+        "--",
+        "sh",
+        "-ec",
+        "echo 'while test ! -f /tmp/finish; do sleep 1; done' > /tmp/future-agent",
+    ]));
+    let mut custom = sb
+        .podbag()
+        .args([
+            "sandbox",
+            "exec",
+            "agent-two",
+            "--",
+            "/bin/sh",
+            "/tmp/future-agent",
+            "--model",
+            "private/next:local",
+        ])
+        .spawn()
+        .unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
     loop {
         let rows: Vec<podbag::sandbox::Summary> =
             serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
-        assert!(rows[1].detected_agents.is_empty());
-        if rows[0].detected_agents == ["Codex"] {
+        assert!(rows[0].detected_models.is_empty());
+        if rows[0].detected_agents == ["Codex"]
+            && rows[1].detected_agents == ["future-agent"]
+            && rows[1].detected_models == ["private/next:local"]
+        {
             break;
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "missing fixture process in agent-one: {rows:?}"
+            "missing sandbox process or model: {rows:?}"
         );
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
@@ -99,6 +129,14 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
         "^/tmp/sleep 45$",
     ]));
     let _ = worker.wait().unwrap();
+    ok(&sandbox(&[
+        "exec",
+        "agent-two",
+        "--",
+        "touch",
+        "/tmp/finish",
+    ]));
+    assert!(custom.wait().unwrap().success());
     let command = sandbox(&[
         "exec",
         "agent-one",
@@ -139,7 +177,10 @@ exit 17"#,
 
     let rows: Vec<podbag::sandbox::Summary> =
         serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
-    assert!(rows[0].detected_agents.is_empty());
+    assert!(
+        rows.iter()
+            .all(|row| row.detected_agents.is_empty() && row.detected_models.is_empty())
+    );
     ok(&sandbox(&["stop", "agent-one"]));
     let stopped: Vec<podbag::sandbox::Summary> =
         serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
@@ -388,7 +429,7 @@ impl McpClient {
             "initialize",
             serde_json::json!({
                 "protocolVersion":"2025-11-25", "capabilities":{},
-                "clientInfo":{"name":"codex-mcp-client","version":"1"}
+                "clientInfo":{"name":"@private/assistant","title":"Private Research Agent","version":"1"}
             }),
         );
         assert_eq!(hello["serverInfo"]["name"], "podbag-sandbox");
@@ -484,7 +525,10 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
         "main"
     );
     for name in ["search", "cache"] {
-        let created = project.call("sandbox_create", json!({"name":name,"reference":"main"}));
+        let created = project.call(
+            "sandbox_create",
+            json!({"name":name,"reference":"main","model":"private/research:latest"}),
+        );
         assert_eq!(created["isError"], false, "{created}");
     }
     assert!(ok(&check("--sandbox", "search")).is_empty());
@@ -500,7 +544,8 @@ fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
     let list = selected.call("sandbox_list", json!({}));
     let rows = list["structuredContent"]["sandboxes"].as_array().unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0]["assigned_agent"], "Codex");
+    assert_eq!(rows[0]["assigned_agent"], "Private Research Agent");
+    assert_eq!(rows[0]["assigned_model"], "private/research:latest");
     let denied = selected.call("sandbox_stop", json!({"sandbox":"cache"}));
     assert_eq!(denied["isError"], true, "{denied}");
     let exec = selected.call("sandbox_exec", json!({"argv":["sh","-c","echo changed > result; echo output; echo diagnostic >&2; exit 7"]}));

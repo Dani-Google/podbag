@@ -529,8 +529,12 @@ fn views(out: &Path, filter: &str, scale: f32) {
                 ..MockOptions::default()
             };
             if sandbox_shot {
+                opts.sandbox_models.insert(
+                    "agent-search".into(),
+                    vec!["example-lab/search-v2:local".into()],
+                );
                 opts.sandbox_agents
-                    .insert("agent-search".into(), vec!["Codex".into()]);
+                    .insert("agent-search".into(), vec!["Search Agent".into()]);
             }
             let (backend, events) = Backend::mock(opts, || {});
             let app = Desktop::new(backend, events, Options::inline());
@@ -557,6 +561,7 @@ fn views(out: &Path, filter: &str, scale: f32) {
                                 repo: PathBuf::from(sample_repo),
                                 reference: reference.into(),
                                 assigned_agent: agent.map(String::from),
+                                assigned_model: None,
                             },
                         )
                         .unwrap();

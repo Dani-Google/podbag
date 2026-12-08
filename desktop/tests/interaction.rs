@@ -88,9 +88,13 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 #[test]
 fn git_sandboxes_keep_branches_and_actions_independent() {
     let mut opts = MockOptions::default();
+    opts.sandbox_models.insert(
+        "git-feature-search".into(),
+        vec!["lab/next-model:beta".into()],
+    );
     opts.sandbox_agents.insert(
         "git-feature-search".into(),
-        vec!["Gemini CLI".into(), "OpenCode".into()],
+        vec!["My Private Agent".into(), "OpenCode".into()],
     );
     let calls = opts.calls.clone();
     let mut h = window_with(opts);
@@ -159,15 +163,13 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
         wake(&mut h);
         assert!(h.shows(branch), "{branch} in the list");
         if branch == "feature/search" {
-            for name in ["Codex", "Gemini CLI", "OpenCode"] {
+            for name in [
+                "Codex",
+                "My Private Agent",
+                "OpenCode",
+                "lab/next-model:beta",
+            ] {
                 assert!(h.shows(name));
-                assert!(
-                    h.scene()
-                        .layers
-                        .iter()
-                        .flat_map(|l| &l.icons)
-                        .any(|i| i.icon == Icon::for_agent(name).id())
-                );
             }
         }
     }
@@ -199,6 +201,15 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     assert!(toml.contains("[mcp_servers.\"podbag-git-feature-search\"]"));
     assert!(toml.contains("sandbox-git-feature-search"));
     assert!(calls.of("open_sandbox_agent").is_empty());
+    h.click_id(client.with(2_usize));
+    assert!(h.hitbox(Id::of("agent-launch")).is_none());
+    h.click_id(Id::of("agent-copy"));
+    let generic: serde_json::Value = serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
+    assert_eq!(generic["type"], "stdio");
+    assert_eq!(
+        generic["args"],
+        serde_json::json!(["sandbox", "mcp", "--sandbox", "sandbox-git-feature-search"])
+    );
     h.click_id(client.with(1_usize));
     h.click_id(Id::of("agent-copy"));
     let json: serde_json::Value = serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
@@ -334,6 +345,7 @@ fn scrolling_ten_workspaces_keeps_the_selected_actions_in_view() {
                 app.session,
                 &GitCreate {
                     assigned_agent: None,
+                    assigned_model: None,
                     name: format!("agent-{index}"),
                     repo: std::env::temp_dir(),
                     reference: format!("feature/task-{index}"),

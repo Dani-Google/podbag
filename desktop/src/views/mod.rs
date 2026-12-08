@@ -569,7 +569,7 @@ pub fn fields(ui: &mut Ui, id: Id, x: f32, y: f32, w: f32, rows: &[Field], none:
         );
         if let Some(icon) = f.icon {
             let glyph = value.cut_left(21.);
-            ui.p.icon(icon.id(), glyph.center(16., 16.), icon.ink(t));
+            ui.p.icon(icon.id(), glyph.center(16., 16.), t.ink2);
         }
         let vx = value.x;
         let h = selectable_text(ui, id.with(i), Point::new(vx, yy), value.w, text, s, t.ink);

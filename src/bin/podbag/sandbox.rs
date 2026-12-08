@@ -9,8 +9,8 @@ use crate::args::{SandboxCmd, SandboxCreateArgs};
 use podbag::archive::PutOptions;
 use podbag::network::NetworkMode;
 use podbag::sandbox::{
-    AGENT_LABEL, COMMIT_LABEL, GitSource, IMAGE_LABEL, LABEL, REF_LABEL, REPO_LABEL, Status,
-    Summary,
+    AGENT_LABEL, COMMIT_LABEL, GitSource, IMAGE_LABEL, LABEL, MODEL_LABEL, REF_LABEL, REPO_LABEL,
+    Status, Summary,
 };
 use podbag::{Container, ContainerHandle, Error, ErrorKind, ExecOptions, Image, Result};
 use std::fs::File;
@@ -152,15 +152,21 @@ fn summaries(include: impl Fn(&str, Option<&str>) -> bool) -> Result<Vec<Summary
                 podbag::Status::Running => Status::Running,
                 podbag::Status::Exited => Status::Stopped,
             };
+            let assigned_agent = labels
+                .get(AGENT_LABEL)
+                .and_then(|s| podbag::sandbox::parse_agent(s).ok());
             #[cfg(target_os = "linux")]
-            let detected_agents = podbag::sandbox::detected(&c.state);
+            let (detected_agents, detected_models) =
+                podbag::sandbox::detected_identities(&c.state, assigned_agent.as_deref());
             #[cfg(not(target_os = "linux"))]
-            let detected_agents = Vec::new();
+            let (detected_agents, detected_models) = (Vec::new(), Vec::new());
             Some(Summary {
-                assigned_agent: labels
-                    .get(AGENT_LABEL)
-                    .and_then(|s| podbag::sandbox::parse_agent(s).ok()),
+                assigned_model: labels
+                    .get(MODEL_LABEL)
+                    .and_then(|s| podbag::sandbox::parse_model(s).ok()),
+                assigned_agent,
                 detected_agents,
+                detected_models,
                 id: c.id,
                 name: c.name,
                 image: labels.get(IMAGE_LABEL).cloned().unwrap_or(c.image),
@@ -209,6 +215,12 @@ fn list(json: bool) -> Result<()> {
                     } else {
                         s.detected_agents.join(", ")
                     },
+                    s.assigned_model.clone().unwrap_or_else(|| "—".into()),
+                    if s.detected_models.is_empty() {
+                        "—".into()
+                    } else {
+                        s.detected_models.join(", ")
+                    },
                 ]
             })
             .collect();
@@ -221,6 +233,8 @@ fn list(json: bool) -> Result<()> {
                 "IMAGE",
                 "ASSIGNED AGENT",
                 "DETECTED AGENTS",
+                "ASSIGNED MODEL",
+                "DETECTED MODELS",
             ],
             &rows,
         );
@@ -282,6 +296,7 @@ fn create(args: SandboxCreateArgs) -> Result<ContainerHandle> {
         .label(LABEL, "1")
         .label(IMAGE_LABEL, args.image)
         .label(AGENT_LABEL, args.agent.unwrap_or_default())
+        .label(MODEL_LABEL, args.model.unwrap_or_default())
         .entrypoint(["/bin/sh", "-c"])
         .command(["exec sleep infinity"])
         .workdir(WORKSPACE)

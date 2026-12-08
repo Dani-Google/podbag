@@ -121,6 +121,7 @@ pub struct Options {
     pub rows: Option<usize>,
     /// Recognized processes in each running sample workspace.
     pub sandbox_agents: BTreeMap<String, Vec<String>>,
+    pub sandbox_models: BTreeMap<String, Vec<String>>,
     /// `features` all on (stats, top, pause, rename); else they are off.
     pub all_features: bool,
     /// The first language setting ("en" when none).
@@ -2343,10 +2344,13 @@ impl Api for Mock {
         }
         let mut rows = state.sandboxes.clone();
         for row in &mut rows {
-            if row.status == crate::sandbox::Status::Running
-                && let Some(agents) = self.opts.sandbox_agents.get(&row.name)
-            {
-                row.detected_agents.clone_from(agents);
+            if row.status == crate::sandbox::Status::Running {
+                if let Some(agents) = self.opts.sandbox_agents.get(&row.name) {
+                    row.detected_agents.clone_from(agents);
+                }
+                if let Some(models) = self.opts.sandbox_models.get(&row.name) {
+                    row.detected_models.clone_from(models);
+                }
             }
         }
         Ok(rows)
@@ -2384,6 +2388,8 @@ impl Api for Mock {
             image: spec.image.clone(),
             status: Status::Running,
             assigned_agent: spec.assigned_agent.clone(),
+            assigned_model: spec.assigned_model.clone(),
+            detected_models: Vec::new(),
             detected_agents: Vec::new(),
             git: Some(GitSource {
                 repo: spec.repo.display().to_string(),
