@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "linux")]
 mod git;
+#[cfg(target_os = "linux")]
+mod mcp;
 
 use crate::args::{SandboxCmd, SandboxCreateArgs};
 use podbag::archive::PutOptions;
@@ -26,6 +28,27 @@ pub fn command(cmd: SandboxCmd) -> i32 {
 
 fn execute(cmd: SandboxCmd) -> Result<i32> {
     match cmd {
+        SandboxCmd::Mcp(args) => {
+            #[cfg(target_os = "linux")]
+            mcp::run(args).map_err(|e| {
+                Error::new(
+                    ErrorKind::Runtime,
+                    "cannot serve sandbox MCP",
+                    e.to_string(),
+                    "check the selected workspace or repository",
+                )
+            })?;
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = args;
+                return Err(Error::new(
+                    ErrorKind::Unsupported,
+                    "MCP needs the Podbag Linux engine",
+                    "the command did not reach the Linux guest",
+                    "start the Podbag guest",
+                ));
+            }
+        }
         SandboxCmd::List { json } => list(json)?,
         SandboxCmd::Branches { repo, json } => branches(Path::new(&repo), json)?,
         SandboxCmd::Create(args) => println!("{}", create(args)?.id()),
@@ -102,7 +125,7 @@ fn branches(repo: &Path, json: bool) -> Result<()> {
     }
 }
 
-fn list(json: bool) -> Result<()> {
+fn summaries(include: impl Fn(&str, Option<&str>) -> bool) -> Result<Vec<Summary>> {
     let dirs = podbag::paths::dirs()?;
     let mut list: Vec<_> = ContainerHandle::list(true)?
         .into_iter()
@@ -120,6 +143,9 @@ fn list(json: bool) -> Result<()> {
                     reference: labels.get(REF_LABEL).cloned().unwrap_or_default(),
                     commit: commit.clone(),
                 });
+            if !include(&c.id, git.as_ref().map(|g| g.repo.as_str())) {
+                return None;
+            }
             let status = match c.state.status {
                 podbag::Status::Created => Status::Created,
                 podbag::Status::Running if c.state.paused => Status::Paused,
@@ -144,6 +170,11 @@ fn list(json: bool) -> Result<()> {
         })
         .collect();
     list.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(list)
+}
+
+fn list(json: bool) -> Result<()> {
+    let list = summaries(|_, _| true)?;
     if json {
         let stdout = &mut io::stdout().lock();
         serde_json::to_writer(&mut *stdout, &list).map_err(|e| {

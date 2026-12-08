@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "复制此工作区的 MCP 设置",
   "nav.sandboxes": "Git 沙箱",
   "sandbox.repo": "Git 仓库 · 绝对路径",
   "sandbox.assignedAgent": "指定的代理",

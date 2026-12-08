@@ -68,6 +68,7 @@ pub enum Icon {
     GeminiCli,
     OpenCode,
     Agent,
+    Mcp,
 }
 
 impl Icon {
@@ -313,6 +314,11 @@ pub fn install() {
             circle(16., 13., 1.),
             p("M12 3v4"),
         ]),
+        IconDef {
+            stroke: "",
+            fill: include_str!("../assets/agents/mcp.path"),
+            width: 0.,
+        },
     ];
     register(icons);
 }

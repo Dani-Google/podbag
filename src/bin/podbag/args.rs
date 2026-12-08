@@ -853,6 +853,8 @@ pub struct ExecArgs {
 
 #[derive(Subcommand)]
 pub enum SandboxCmd {
+    /// Serve sandbox tools to a local Model Context Protocol client over stdio
+    Mcp(SandboxMcpArgs),
     /// List running and stopped workspaces
     #[command(visible_alias = "ls")]
     List {
@@ -895,6 +897,22 @@ pub enum SandboxCmd {
         force: bool,
         name: String,
     },
+}
+
+#[derive(Args)]
+pub struct SandboxMcpArgs {
+    /// Expose only this existing sandbox (name or full container ID)
+    #[arg(long, required_unless_present = "repo", conflicts_with = "repo")]
+    pub sandbox: Option<String>,
+    /// Expose Git sandboxes belonging to this repository
+    #[arg(long, required_unless_present = "sandbox")]
+    pub repo: Option<String>,
+    /// Runtime image for new Git sandboxes (default: python:3.13-alpine)
+    #[arg(long, requires = "repo")]
+    pub image: Option<String>,
+    /// Override the MCP client name assigned to new Git sandboxes
+    #[arg(long, requires = "repo", value_parser = podbag::sandbox::parse_agent)]
+    pub agent: Option<String>,
 }
 
 #[derive(Args)]

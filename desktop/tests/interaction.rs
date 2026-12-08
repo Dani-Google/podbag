@@ -186,6 +186,21 @@ fn git_sandboxes_keep_branches_and_actions_independent() {
     wake(&mut h);
     h.click_id(alpha);
     assert!(h.hitbox(alpha.with("shell")).is_some());
+    h.click_id(alpha.with("mcp"));
+    h.click_id(alpha.with("codex"));
+    let toml = h.clipboard().read().unwrap();
+    assert!(toml.contains("[mcp_servers.\"podbag-git-feature-search\"]"));
+    assert!(toml.contains("sandbox-git-feature-search"));
+    h.click_id(alpha.with("claude"));
+    let json: serde_json::Value = serde_json::from_str(&h.clipboard().read().unwrap()).unwrap();
+    assert_eq!(
+        json["mcpServers"]["podbag-git-feature-search"]["args"],
+        serde_json::json!(["sandbox", "mcp", "--sandbox", "sandbox-git-feature-search"])
+    );
+    h.click_id(beta);
+    assert!(h.hitbox(beta.with("claude")).is_none());
+    h.click_id(alpha);
+    h.click_id(alpha.with("mcp"));
     let check_workspace = |h: &H, selected: &str| {
         let left = h.hitbox(alpha).expect("visible workspace list").x;
         let texts: Vec<_> = h

@@ -162,6 +162,7 @@ fn actions(ui: &mut Screen, exe: &Path, s: &Summary) -> Result<Change> {
     if !s.status.active() {
         keys.push("action.remove");
     }
+    keys.push("sandbox.mcp");
     let title = summary(ui, s);
     let key = keys[ui.pick(&title, &keys.iter().map(|k| ui.t(k)).collect::<Vec<_>>())?];
     let operation = match key {
@@ -177,6 +178,10 @@ fn actions(ui: &mut Screen, exe: &Path, s: &Summary) -> Result<Change> {
             let default = std::env::current_dir()?.join(format!("{}.patch", s.name));
             let path = ui.field("sandbox.patchPath", &default.to_string_lossy())?;
             Action::SavePatch(PathBuf::from(path.trim()))
+        }
+        "sandbox.mcp" => {
+            ui.message("MCP", &format!("podbag sandbox mcp --sandbox {}", s.id))?;
+            return Ok(Change::None);
         }
         "action.remove" => {
             let confirmation = ui.t("sandbox.removeConfirm").replace("{name}", &s.name);

@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "Sao chép cấu hình MCP của không gian làm việc",
   "nav.sandboxes": "Sandbox Git",
   "sandbox.repo": "Kho Git · Đường dẫn tuyệt đối",
   "sandbox.assignedAgent": "Tác nhân được giao",

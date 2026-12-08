@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "Kopyahin ang MCP settings ng workspace",
   "nav.sandboxes": "Mga Git sandbox",
   "sandbox.repo": "Git repository · Absolute path",
   "sandbox.assignedAgent": "Itinalagang agent",

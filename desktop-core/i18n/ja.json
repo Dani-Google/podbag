@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "このワークスペースの MCP 設定をコピー",
   "nav.sandboxes": "Git サンドボックス",
   "sandbox.repo": "Git リポジトリ · 絶対パス",
   "sandbox.assignedAgent": "担当エージェント",

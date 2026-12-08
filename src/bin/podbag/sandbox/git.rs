@@ -119,7 +119,7 @@ pub(super) fn branches(repo: &Path) -> Result<Branches> {
     })
 }
 
-fn repository(path: &Path) -> Result<PathBuf> {
+pub(super) fn repository(path: &Path) -> Result<PathBuf> {
     let path = path.canonicalize().map_err(io_error)?;
     let root = path
         .ancestors()

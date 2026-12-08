@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "Copiar la configuración MCP de este espacio",
   "nav.sandboxes": "Entornos aislados de Git",
   "sandbox.repo": "Repositorio Git · Ruta absoluta",
   "sandbox.assignedAgent": "Agente asignado",

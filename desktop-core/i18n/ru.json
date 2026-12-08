@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "Скопировать настройки MCP рабочей области",
   "nav.sandboxes": "Песочницы Git",
   "sandbox.repo": "Репозиторий Git · Абсолютный путь",
   "sandbox.assignedAgent": "Назначенный агент",

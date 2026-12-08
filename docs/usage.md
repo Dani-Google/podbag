@@ -255,6 +255,44 @@ branches. `podbag sandbox list --json` lists the sandboxes and their pinned revi
 
 [Workspace architecture](images/git-sandboxes/architecture.png) · [10-branch benchmark](images/git-sandboxes/benchmark.png)
 
+### Connect a coding agent over MCP
+
+For an existing workspace, open **Git sandboxes → workspace → MCP** in Desktop.
+Choose **Codex** to copy a server entry for `~/.codex/config.toml`.
+Choose **Claude Code** to copy an entry for the project's `.mcp.json`.
+Merge it with any existing entries and reload the client. Both entries pin the
+workspace by its full ID. In the TUI, **MCP connection** shows the server command.
+
+For branch creation, register a repository instead. Run the command for your
+client from the Git repository on macOS or Linux:
+
+```sh
+codex mcp add podbag -- podbag sandbox mcp --repo "$PWD"
+```
+
+```sh
+claude mcp add --transport stdio podbag -- podbag sandbox mcp --repo "$PWD"
+```
+
+On Windows, pass the full Windows repository path. The command uses the local
+Podbag engine through stdio. New workspaces use the configured runtime image
+(`--image`, default `python:3.13-alpine`) and the CLI's network-off default.
+The MCP client name supplies the assigned agent. Use `--agent` to override it.
+
+| Connection | Available tools |
+| --- | --- |
+| `--sandbox NAME_OR_ID` | `sandbox_list`, `sandbox_exec`, `sandbox_patch`, `sandbox_start`, `sandbox_stop`, `sandbox_remove` |
+| `--repo PATH` | All six tools for that repository, plus `sandbox_branches` and `sandbox_create` |
+
+For example, ask the agent to create a workspace from `feature/search`, run the
+project tests there, and return its Git patch. In a repository connection, pass
+the workspace name or ID as `sandbox` on each workspace operation. Pass commands
+as an `argv` array, such as `["python", "-m", "unittest"]`. Execution returns the
+exit code and up to 64 KiB each of stdout and stderr, with truncation flags.
+Patch export requires a Git workspace. For a patch larger than 64 KiB or with
+non-UTF-8 text, use `podbag sandbox patch NAME > changes.patch`. Stop a workspace
+before removing it.
+
 ## How containers run
 
 ### Forward container logs

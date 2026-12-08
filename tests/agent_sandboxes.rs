@@ -360,3 +360,161 @@ fn git_snapshots_share_the_base_and_export_only_workspace_changes() {
             .is_empty()
     );
 }
+
+struct McpClient {
+    child: std::process::Child,
+    output: std::io::BufReader<std::process::ChildStdout>,
+    sequence: u32,
+}
+
+impl McpClient {
+    fn connect(sb: &Sandbox, args: &[&str]) -> Self {
+        use std::process::Stdio;
+        let mut child = sb
+            .podbag()
+            .args(["sandbox", "mcp"])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut client = Self {
+            child,
+            output,
+            sequence: 0,
+        };
+        let hello = client.request(
+            "initialize",
+            serde_json::json!({
+                "protocolVersion":"2025-11-25", "capabilities":{},
+                "clientInfo":{"name":"codex-mcp-client","version":"1"}
+            }),
+        );
+        assert_eq!(hello["serverInfo"]["name"], "podbag-sandbox");
+        client.send(serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+        client
+    }
+
+    fn send(&mut self, message: serde_json::Value) {
+        use std::io::Write;
+        writeln!(self.child.stdin.as_mut().unwrap(), "{message}").unwrap();
+    }
+
+    fn request(&mut self, method: &str, params: serde_json::Value) -> serde_json::Value {
+        use std::io::BufRead;
+        self.sequence += 1;
+        self.send(
+            serde_json::json!({"jsonrpc":"2.0","id":self.sequence,"method":method,"params":params}),
+        );
+        loop {
+            let mut line = String::new();
+            assert!(
+                self.output.read_line(&mut line).unwrap() > 0,
+                "server closed during {method}"
+            );
+            let message: serde_json::Value = serde_json::from_str(&line).unwrap();
+            if message["id"] == self.sequence {
+                assert!(message.get("result").is_some(), "{message}");
+                return message["result"].clone();
+            }
+        }
+    }
+
+    fn call(&mut self, name: &str, args: serde_json::Value) -> serde_json::Value {
+        self.request(
+            "tools/call",
+            serde_json::json!({"name":name, "arguments":args}),
+        )
+    }
+}
+
+impl Drop for McpClient {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        let _ = self.child.wait();
+    }
+}
+
+#[test]
+fn mcp_pins_workspace_access_and_recovers_a_branch_patch() {
+    use serde_json::json;
+    let sb = Sandbox::new();
+    let repo = sb.tmp.path().join("project");
+    fs::create_dir(&repo).unwrap();
+    for args in [
+        vec!["init", "-qb", "main"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "Base",
+        ],
+    ] {
+        ok(&Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap());
+    }
+    import_image(&sb);
+    let mut project = McpClient::connect(
+        &sb,
+        &[
+            "--repo",
+            repo.to_str().unwrap(),
+            "--image",
+            "sandbox-fixture:local",
+        ],
+    );
+    assert_eq!(
+        project.call("sandbox_branches", json!({}))["structuredContent"]["current"],
+        "main"
+    );
+    for name in ["search", "cache"] {
+        let created = project.call("sandbox_create", json!({"name":name,"reference":"main"}));
+        assert_eq!(created["isError"], false, "{created}");
+    }
+    let mut selected = McpClient::connect(&sb, &["--sandbox", "search"]);
+    let tools = selected.request("tools/list", json!({}));
+    assert!(
+        !tools["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "sandbox_create" || t["name"] == "sandbox_branches")
+    );
+    let list = selected.call("sandbox_list", json!({}));
+    let rows = list["structuredContent"]["sandboxes"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["assigned_agent"], "Codex");
+    let denied = selected.call("sandbox_stop", json!({"sandbox":"cache"}));
+    assert_eq!(denied["isError"], true, "{denied}");
+    let exec = selected.call("sandbox_exec", json!({"argv":["sh","-c","echo changed > result; echo output; echo diagnostic >&2; exit 7"]}));
+    assert_eq!(exec["isError"], true);
+    assert_eq!(exec["structuredContent"]["exit_code"], 7);
+    assert_eq!(exec["structuredContent"]["stdout"], "output\n");
+    assert_eq!(exec["structuredContent"]["stderr"], "diagnostic\n");
+    assert_eq!(selected.call("sandbox_stop", json!({}))["isError"], false);
+    let patch = selected.call("sandbox_patch", json!({}));
+    assert!(
+        patch["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("+changed")
+    );
+    assert!(!repo.join("result").exists());
+    assert_eq!(selected.call("sandbox_remove", json!({}))["isError"], false);
+    assert_eq!(
+        project.call("sandbox_create", json!({"name":"search"}))["isError"],
+        false
+    );
+    assert_eq!(
+        selected.call("sandbox_exec", json!({"argv":["true"]}))["isError"],
+        true
+    );
+}

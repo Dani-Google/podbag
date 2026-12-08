@@ -31,6 +31,7 @@ pub mod session;
 pub mod settings;
 pub use podbag::dashboard::{shell, system_tray};
 pub mod strings;
+pub use podbag::client::podbag_program;
 pub use podbag::dashboard::terminal_cli;
 pub use podbag::sandbox;
 pub use podbag::terraform;

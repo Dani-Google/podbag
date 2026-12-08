@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "이 작업 공간의 MCP 설정 복사",
   "nav.sandboxes": "Git 샌드박스",
   "sandbox.repo": "Git 저장소 · 절대 경로",
   "sandbox.assignedAgent": "담당 에이전트",

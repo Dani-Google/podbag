@@ -28,6 +28,7 @@ pub struct State {
     repo_error: Option<String>,
     show_create: bool,
     selected: Option<String>,
+    mcp_for: Option<String>,
     advanced: bool,
     name: TextInput,
     agent: TextInput,
@@ -58,6 +59,7 @@ impl Default for State {
             repo_error: None,
             show_create: false,
             selected: None,
+            mcp_for: None,
             advanced: false,
             agent: blocks::input(Id::of("sandbox-agent"), "Codex, Claude Code…"),
             name: blocks::input(Id::of("sandbox-name"), ""),
@@ -734,6 +736,17 @@ fn workspace_detail(
     {
         act(d, entry.id.clone(), Action::Start);
     }
+    let show_mcp = d.sandboxes.mcp_for.as_deref() == Some(entry.id.as_str());
+    if actions.add(
+        ui,
+        id.with("mcp"),
+        "MCP",
+        Some(Icon::Mcp),
+        Kind::Normal,
+        true,
+    ) {
+        d.sandboxes.mcp_for = (!show_mcp).then(|| entry.id.clone());
+    }
     if entry.git.is_some()
         && actions.add(
             ui,
@@ -779,6 +792,34 @@ fn workspace_detail(
         ));
     }
     cy += actions.height(cy) + 18.;
+    if d.sandboxes.mcp_for.as_deref() == Some(entry.id.as_str()) {
+        cy += blocks::small(ui, x, cy, w, &d.t("sandbox.copyMcp"), t.ink2) + 6.;
+        let mut clients = Buttons::new(x, cy, w);
+        for (key, label, icon) in [
+            ("codex", "Codex · config.toml", Icon::Codex),
+            ("claude", "Claude Code · .mcp.json", Icon::ClaudeCode),
+        ] {
+            if clients.add(ui, id.with(key), label, Some(icon), Kind::Normal, true) {
+                let program = podbag_desktop_core::podbag_program();
+                let server = format!("podbag-{}", entry.name);
+                let args = ["sandbox", "mcp", "--sandbox", &entry.id];
+                let command = program.to_string_lossy();
+                let config = if icon == Icon::Codex {
+                    // Quoted TOML keys and basic strings accept JSON's string escapes here.
+                    format!(
+                        "[mcp_servers.{}]\ncommand = {}\nargs = {}",
+                        serde_json::json!(server),
+                        serde_json::json!(command),
+                        serde_json::json!(args)
+                    )
+                } else {
+                    serde_json::to_string_pretty(&serde_json::json!({"mcpServers":{server:{"type":"stdio", "command":command,"args":args}}})).unwrap()
+                };
+                d.copy(&config, ui);
+            }
+        }
+        cy += clients.height(cy) + 14.;
+    }
     ui.p.fill(Rect::new(x, cy, w, 1.), t.line);
     cy += 17.;
     let mut rows = Vec::new();

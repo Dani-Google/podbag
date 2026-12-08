@@ -68,6 +68,7 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
     ),
     ("terraform", &["nav terraform"], 1200.),
     ("git-sandboxes", &["nav sandboxes"], 1200.),
+    ("git-sandbox-mcp", &["nav sandboxes"], 1200.),
     ("git-sandbox-branches", &["nav sandboxes"], 1200.),
     ("models", &["nav models"], 1200.),
     (
@@ -516,7 +517,10 @@ fn views(out: &Path, filter: &str, scale: f32) {
             } else {
                 Scenario::Default
             };
-            let sandbox_shot = matches!(*shot, "git-sandboxes" | "git-sandbox-branches");
+            let sandbox_shot = matches!(
+                *shot,
+                "git-sandboxes" | "git-sandbox-branches" | "git-sandbox-mcp"
+            );
             let mut opts = MockOptions {
                 instant: true,
                 all_features: true,
@@ -585,6 +589,9 @@ fn views(out: &Path, filter: &str, scale: f32) {
             for c in *commands {
                 h.view_mut().app.command(c);
                 h.repaint();
+            }
+            if *shot == "git-sandbox-mcp" {
+                h.click_id(podbag_ui::Id::of(("sandbox-row", "sandbox-agent-search")).with("mcp"));
             }
             if *shot == "git-sandbox-branches" {
                 use podbag_ui::Id;

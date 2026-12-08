@@ -287,6 +287,11 @@ fn wsl_argv(cli: &Cli, mut argv: Vec<String>) -> Result<Vec<String>, String> {
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Branches { .. },
         } => rewrite(&mut argv, None, "--repo", 1, wsl_path)?,
+        Cmd::Sandbox {
+            cmd: args::SandboxCmd::Mcp(a),
+        } if a.repo.is_some() => {
+            rewrite(&mut argv, None, "--repo", 1, wsl_path)?;
+        }
         Cmd::Run(a) | Cmd::Create(a) => {
             rewrite(&mut argv, Some('v'), "--volume", a.volume.len(), wsl_volume)?;
             let rootfs = usize::from(a.rootfs.is_some());
@@ -589,6 +594,9 @@ fn forwarded_logins(cli: &Cli) -> Vec<(String, String)> {
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Create(a),
         } => vec![a.image.clone()],
+        Cmd::Sandbox {
+            cmd: args::SandboxCmd::Mcp(a),
+        } => a.image.iter().cloned().collect(),
         Cmd::Run(a) | Cmd::Create(a) if a.rootfs.is_none() => {
             a.args.first().cloned().into_iter().collect()
         }
@@ -671,6 +679,12 @@ fn mac_command(cli: &Cli, argv: Vec<String>) -> podbag::macos::cli::Forward {
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Branches { repo, .. },
         } => f.paths.push(repo.clone()),
+        Cmd::Sandbox {
+            cmd: args::SandboxCmd::Mcp(a),
+        } => {
+            f.stdin = true;
+            f.paths.extend(a.repo.clone());
+        }
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Exec { interactive, .. },
         } => f.stdin = *interactive,
@@ -1228,6 +1242,28 @@ mod tests {
             .err()
             .unwrap();
         assert!(e.to_string().contains("podbag, docker"), "{e}");
+    }
+
+    #[test]
+    fn sandbox_mcp_routes_only_the_configured_scope() {
+        assert!(parse(&["sandbox".into(), "mcp".into()]).is_err());
+        let both = ["sandbox", "mcp", "--sandbox", "one", "--repo", "."].map(str::to_owned);
+        assert!(parse(&both).is_err());
+        assert_eq!(
+            via_wsl(&["sandbox", "mcp", r"--repo=C:\Projects\demo"]).unwrap()[2],
+            "--repo=/mnt/c/Projects/demo"
+        );
+        let fixed = ["sandbox", "mcp", "--sandbox", "one"];
+        assert_eq!(via_wsl(&fixed).unwrap(), fixed);
+        #[cfg(target_os = "macos")]
+        {
+            let args = ["sandbox", "mcp", "--repo", "/projects/demo"]
+                .map(str::to_owned)
+                .to_vec();
+            let forward = mac_command(&parse(&args).unwrap(), args);
+            assert!(forward.stdin);
+            assert_eq!(forward.paths, ["/projects/demo"]);
+        }
     }
 
     #[test]

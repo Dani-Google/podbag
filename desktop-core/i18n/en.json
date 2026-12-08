@@ -1,4 +1,5 @@
 {
+  "sandbox.copyMcp": "Copy MCP settings for this workspace",
   "nav.sandboxes": "Git sandboxes",
   "sandbox.repo": "Git repository · absolute path",
   "sandbox.assignedAgent": "Assigned agent",
