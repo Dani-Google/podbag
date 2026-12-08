@@ -86,6 +86,79 @@ fn terraform_runs_the_selected_project_from_the_sidebar() {
 }
 
 #[test]
+fn git_sandboxes_keep_branches_and_actions_independent() {
+    let mut h = window();
+    h.resize(1280., 1000.);
+    let nav = shell::nav_id(Page::Sandboxes);
+    let nav_rect = h.hitbox(nav).expect("Git sandbox sidebar item");
+    assert!(h.scene().layers.iter().flat_map(|l| &l.icons).any(|i| {
+        i.icon == Icon::GitSandbox.id()
+            && nav_rect.contains(podbag_ui::Point::new(i.rect.x, i.rect.y))
+    }));
+    h.click_id(nav);
+    wake(&mut h);
+    let enter = |h: &mut H, id: Id, text: &str| {
+        h.click_id(id);
+        let command = if cfg!(target_os = "macos") {
+            ModifiersState::SUPER
+        } else {
+            ModifiersState::CONTROL
+        };
+        h.press_key(KeyPress::char("a").with_mods(command));
+        type_text(h, text);
+    };
+    let repo = std::env::temp_dir();
+    enter(&mut h, Id::of("sandbox-repo"), &repo.to_string_lossy());
+    for branch in ["feature/search", "feature/cache"] {
+        h.click_id(Id::of("sandbox-branches"));
+        wake(&mut h);
+        enter(
+            &mut h,
+            podbag_desktop::views::sandboxes::BRANCH_SEARCH,
+            branch,
+        );
+        h.click_id(Id::of(("sandbox-branch", branch)));
+        h.click_id(Id::of("sandbox-create"));
+        wake(&mut h);
+        assert!(h.shows(branch), "{branch} in the list");
+    }
+    let alpha = Id::of(("sandbox-row", "sandbox-git-feature-search"));
+    let beta = Id::of(("sandbox-row", "sandbox-git-feature-cache"));
+    assert!(h.hitbox(alpha.with("shell")).is_some());
+    assert!(h.hitbox(beta.with("shell")).is_some());
+
+    h.click_id(beta.with("action.stop"));
+    wake(&mut h);
+    assert!(h.hitbox(alpha.with("shell")).is_some());
+    assert!(h.hitbox(beta.with("action.start")).is_some());
+    assert!(h.hitbox(beta.with("shell")).is_none());
+    assert!(h.hitbox(beta.with("patch")).is_some());
+
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let patch = repo.join(format!(
+        "podbag-sandbox-test-{}-{now}.patch",
+        std::process::id()
+    ));
+    h.click_id(beta.with("patch"));
+    enter(&mut h, dialogs::INPUT, &patch.to_string_lossy());
+    h.click_id(dialogs::YES);
+    wake(&mut h);
+    let saved = std::fs::read_to_string(&patch).expect("saved Git patch");
+    std::fs::remove_file(&patch).unwrap();
+    assert!(saved.starts_with("base-commit: 00000002"));
+
+    h.click_id(beta.with("remove"));
+    assert!(h.shows("Remove git-feature-cache and its private changes?"));
+    h.click_id(dialogs::YES);
+    wake(&mut h);
+    assert!(h.shows("feature/search"));
+    assert!(h.hitbox(beta.with("action.start")).is_none());
+}
+
+#[test]
 fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
     let h = start_window(MockOptions::default());
     assert_eq!(app(&h).page, Page::Migrate, "Migrate is the start page");
@@ -98,6 +171,7 @@ fn every_view_is_reached_from_the_sidebar_and_history_goes_back() {
         Page::Images,
         Page::Volumes,
         Page::Networks,
+        Page::Sandboxes,
         Page::Terraform,
         Page::Models,
         Page::Training,

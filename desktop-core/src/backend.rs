@@ -237,6 +237,20 @@ pub trait Api: Send + Sync {
         action: crate::terraform::Action,
     ) -> Result<crate::terraform::Reply, String>;
 
+    fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String>;
+    fn sandbox_branches(
+        &self,
+        token: u64,
+        repo: &std::path::Path,
+    ) -> Result<crate::sandbox::Branches, String>;
+    fn sandbox_create(&self, token: u64, spec: &crate::sandbox::GitCreate) -> Result<(), String>;
+    fn sandbox_action(
+        &self,
+        token: u64,
+        id: &str,
+        action: &crate::sandbox::Action,
+    ) -> Result<(), String>;
+
     // Local models.
     /// The local model runner (Ollama): its state after `action`. Only `Start` starts
     /// it, and only `Pull` downloads. Slow.
@@ -651,6 +665,43 @@ impl Api for Desktop {
             return Err("Select the local Podbag engine.".into());
         }
         crate::terraform::run(self.podbag(), std::path::Path::new(path), version, action)
+    }
+
+    fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String> {
+        if !self.session(token)?.uses_podbag() {
+            return Err("Select the local Podbag engine.".into());
+        }
+        crate::sandbox::list(self.podbag())
+    }
+
+    fn sandbox_branches(
+        &self,
+        token: u64,
+        repo: &std::path::Path,
+    ) -> Result<crate::sandbox::Branches, String> {
+        if !self.session(token)?.uses_podbag() {
+            return Err("Select the local Podbag engine.".into());
+        }
+        crate::sandbox::branches(self.podbag(), repo)
+    }
+
+    fn sandbox_create(&self, token: u64, spec: &crate::sandbox::GitCreate) -> Result<(), String> {
+        if !self.session(token)?.uses_podbag() {
+            return Err("Select the local Podbag engine.".into());
+        }
+        crate::sandbox::create(self.podbag(), spec)
+    }
+
+    fn sandbox_action(
+        &self,
+        token: u64,
+        id: &str,
+        action: &crate::sandbox::Action,
+    ) -> Result<(), String> {
+        if !self.session(token)?.uses_podbag() {
+            return Err("Select the local Podbag engine.".into());
+        }
+        crate::sandbox::act(self.podbag(), id, action)
     }
 
     fn models(

@@ -11,15 +11,7 @@ fn ok(output: &Output) -> String {
     stdout(output)
 }
 
-#[test]
-fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
-    let sb = Sandbox::with_env("PODBAG_AGENT_FIXTURE_SECRET", "host-only");
-    let workspace = sb.tmp.path().join("source");
-    fs::create_dir(&workspace).unwrap();
-    fs::write(workspace.join("input"), "source\n").unwrap();
-    fs::write(sb.tmp.path().join("outside"), "outside\n").unwrap();
-    std::os::unix::fs::symlink("../outside", workspace.join("external")).unwrap();
-
+fn import_image(sb: &Sandbox) {
     let image_archive = sb.tmp.path().join("alpine.tar");
     ok(&Command::new("tar")
         .args(["-C", &rootfs(), "-cf"])
@@ -34,6 +26,18 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
         .arg("sandbox-fixture:local")
         .output()
         .unwrap());
+}
+
+#[test]
+fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
+    let sb = Sandbox::with_env("PODBAG_AGENT_FIXTURE_SECRET", "host-only");
+    let workspace = sb.tmp.path().join("source");
+    fs::create_dir(&workspace).unwrap();
+    fs::write(workspace.join("input"), "source\n").unwrap();
+    fs::write(sb.tmp.path().join("outside"), "outside\n").unwrap();
+    std::os::unix::fs::symlink("../outside", workspace.join("external")).unwrap();
+
+    import_image(&sb);
     let sandbox = |args: &[&str]| sb.podbag().arg("sandbox").args(args).output().unwrap();
     for name in ["agent-one", "agent-two"] {
         ok(&sandbox(&[
@@ -46,6 +50,10 @@ fn independent_sandboxes_stream_commands_export_changes_and_remove_resources() {
             workspace.to_str().unwrap(),
         ]));
     }
+    let listed: Vec<podbag::sandbox::Summary> =
+        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed.iter().all(|s| s.git.is_none()));
     let command = sandbox(&[
         "exec",
         "agent-one",
@@ -124,4 +132,179 @@ exit 17"#,
     assert!(!unrelated.status.success());
     assert!(stderr(&unrelated).contains("not a Podbag sandbox"));
     ok(&sb.podbag().args(["rm", "ordinary"]).output().unwrap());
+}
+
+#[test]
+fn git_snapshots_share_the_base_and_export_only_workspace_changes() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let sb = Sandbox::new();
+    let repo = sb.tmp.path().join("repo: with spaces");
+    fs::create_dir(&repo).unwrap();
+    let git = |args: &[&str]| {
+        ok(&Command::new("git")
+            .current_dir(&repo)
+            .args(args)
+            .output()
+            .unwrap())
+    };
+    git(&["init", "-qb", "main"]);
+    git(&["config", "user.name", "Benchmark"]);
+    git(&["config", "user.email", "benchmark@example.invalid"]);
+    fs::write(repo.join("input"), "original\n").unwrap();
+    fs::write(repo.join("asset"), [0, 128, 255, 1]).unwrap();
+    fs::create_dir(repo.join("directory")).unwrap();
+    fs::write(repo.join("directory/old"), "old\n").unwrap();
+    fs::write(repo.join(".gitattributes"), "archived export-ignore\n").unwrap();
+    fs::write(repo.join("archived"), "tracked even with export-ignore\n").unwrap();
+    fs::write(repo.join("tool"), "#!/bin/sh\n:").unwrap();
+    fs::set_permissions(repo.join("tool"), fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("input", repo.join("link")).unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "Create original"]);
+    let base = git(&["rev-parse", "HEAD"]).trim().to_owned();
+    git(&["tag", "original"]);
+    fs::write(repo.join("input"), "new HEAD\n").unwrap();
+    git(&["commit", "-qam", "Change HEAD"]);
+    fs::write(repo.join("untracked"), "host only\n").unwrap();
+    fs::write(repo.join("input"), "dirty\n").unwrap();
+
+    import_image(&sb);
+    let sandbox = |args: &[&str]| sb.podbag().arg("sandbox").args(args).output().unwrap();
+    git(&["branch", "feature/search"]);
+    git(&["branch", "feature/cache"]);
+    let nested = repo.join("directory");
+    let listed_refs: podbag::sandbox::Branches = serde_json::from_str(&ok(&sandbox(&[
+        "branches",
+        "--json",
+        "--repo",
+        nested.to_str().unwrap(),
+    ])))
+    .unwrap();
+    assert_eq!(listed_refs.current.as_deref(), Some("main"));
+    assert_eq!(
+        listed_refs.choices().collect::<Vec<_>>(),
+        ["main", "feature/cache", "feature/search"]
+    );
+    let create = |name, revision: Option<&str>| {
+        let mut args = vec![
+            "create",
+            "--name",
+            name,
+            "--image",
+            "sandbox-fixture:local",
+            "--repo",
+            repo.to_str().unwrap(),
+        ];
+        if let Some(revision) = revision {
+            args.extend_from_slice(&["--ref", revision]);
+        }
+        sandbox(&args)
+    };
+    let (one, two) = std::thread::scope(|scope| {
+        let one = scope.spawn(|| create("git-one", Some("original")));
+        let two = scope.spawn(|| create("git-two", Some(&base)));
+        (ok(&one.join().unwrap()), ok(&two.join().unwrap()))
+    });
+    let inspect = |id: &str| {
+        let json = ok(&sb.podbag().args(["inspect", id.trim()]).output().unwrap());
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        value["image"].as_str().expect("snapshot image").to_owned()
+    };
+    assert_eq!(inspect(&one), inspect(&two));
+    let listed: Vec<podbag::sandbox::Summary> =
+        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+    assert_eq!(
+        listed.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
+        ["git-one", "git-two"]
+    );
+    assert!(listed.iter().all(
+        |s| s.status == podbag::sandbox::Status::Running && s.image == "sandbox-fixture:local"
+    ));
+    let source = listed[0].git.as_ref().expect("Git source");
+    assert_eq!(source.reference, "original");
+    assert_eq!(source.commit, base);
+    assert_eq!(
+        std::path::Path::new(&source.repo),
+        repo.canonicalize().unwrap()
+    );
+
+    let head = ok(&create("git-head", None));
+    assert_ne!(inspect(&one), inspect(&head));
+    assert_eq!(
+        ok(&sandbox(&["exec", "git-head", "--", "cat", "input"])).trim(),
+        "new HEAD"
+    );
+
+    ok(&sandbox(&[
+        "exec",
+        "git-one",
+        "--",
+        "sh",
+        "-ec",
+        r#"
+        test "$(cat input)" = original
+        test -x tool
+        test -L link
+        test -f archived
+        test ! -e untracked
+        test ! -e .git
+        printf 'updated\n' > input
+        chmod -x tool
+        printf '\000\377\200' > asset
+        rm link
+        ln -s tool link
+        rm -r directory
+        mkdir directory
+        printf 'new\n' > directory/new
+        printf 'outside\n' > /tmp/not-in-patch
+    "#,
+    ]));
+    assert_eq!(
+        ok(&sandbox(&["exec", "git-two", "--", "cat", "input"])).trim(),
+        "original"
+    );
+    assert!(ok(&sandbox(&["patch", "git-two"])).is_empty());
+    assert_eq!(fs::read(repo.join("input")).unwrap(), b"dirty\n");
+    assert!(git(&["diff", "--cached", "--name-only"]).is_empty());
+    ok(&sandbox(&["stop", "git-one"]));
+    let listed: Vec<podbag::sandbox::Summary> =
+        serde_json::from_str(&ok(&sandbox(&["list", "--json"]))).unwrap();
+    assert_eq!(
+        listed.iter().find(|s| s.name == "git-one").unwrap().status,
+        podbag::sandbox::Status::Stopped
+    );
+    assert_eq!(
+        listed.iter().find(|s| s.name == "git-two").unwrap().status,
+        podbag::sandbox::Status::Running
+    );
+    let exported = sandbox(&["patch", "git-one"]);
+    assert!(exported.status.success(), "{}", stderr(&exported));
+    let content = String::from_utf8(exported.stdout).unwrap();
+    assert!(content.starts_with(&format!("base-commit: {base}\n")));
+    assert!(content.contains("GIT binary patch"));
+    assert!(content.contains("old mode 100755\nnew mode 100644"));
+    assert!(!content.contains("not-in-patch"));
+
+    git(&["checkout", "--quiet", "-f", &base]);
+    let patch = sb.tmp.path().join("agent.patch");
+    fs::write(&patch, content).unwrap();
+    git(&["apply", "--check", patch.to_str().unwrap()]);
+    git(&["apply", patch.to_str().unwrap()]);
+    assert_eq!(fs::read(repo.join("input")).unwrap(), b"updated\n");
+    assert_eq!(fs::read(repo.join("asset")).unwrap(), [0, 255, 128]);
+    assert_eq!(
+        fs::read_link(repo.join("link")).unwrap().to_str(),
+        Some("tool")
+    );
+    assert!(!repo.join("directory/old").exists());
+    assert_eq!(fs::read(repo.join("directory/new")).unwrap(), b"new\n");
+    for name in ["git-one", "git-two", "git-head"] {
+        ok(&sandbox(&["rm", "--force", name]));
+    }
+    assert!(
+        ok(&sb.podbag().args(["ps", "-aq"]).output().unwrap())
+            .trim()
+            .is_empty()
+    );
 }

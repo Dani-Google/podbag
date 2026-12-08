@@ -41,7 +41,7 @@ pub enum ArchiveOp {
     /// Unpack the tar (gzip-compressed or not) on stdin into the directory.
     Put,
     /// Report `done`, then write what changed since the image as a layer tar on stdout
-    /// (builds, `commit`). The path is not used.
+    /// (builds, `commit`). The path selects a top-level subtree.
     Layer,
     /// Report what changed since the image, as a list (`diff`).
     Changes,
@@ -268,12 +268,22 @@ fn serve_layer(
         }
         ArchiveOp::Layer => {
             let upper = upper()?;
+            let scope =
+                crate::store::layer::normalize_path(req.path.as_bytes())?.unwrap_or_default();
+            if scope.contains('/') {
+                return Err(Error::new(
+                    ErrorKind::InvalidInput,
+                    "cannot export a layer subtree",
+                    "the path must select one entry in the container root",
+                    "use a top-level container path",
+                ));
+            }
             status.report(&StatusMessage::Done {
                 output: serde_json::Value::Null,
             });
             let mut raw = stdout();
             let mut out = std::io::BufWriter::with_capacity(256 * 1024, &mut *raw);
-            layer::write_layer(upper, Path::new(&view.merged), space, &mut out)
+            layer::write_layer_under(upper, Path::new(&view.merged), space, &scope, &mut out)
                 .and_then(|()| std::io::Write::flush(&mut out))
                 .map_err(read_fail)
         }

@@ -62,6 +62,7 @@ pub enum Icon {
     Restore,
     Sparkle,
     Terraform,
+    GitSandbox,
 }
 
 impl Icon {
@@ -253,6 +254,12 @@ pub fn install() {
             fill: "M2 .6v7.197l6.212 3.6V4.199zM15.107 8.215 8.893 4.617v7.198l6.214 3.6zM15.788 15.414V8.215L22 4.617v7.198zM15.105 23.4l-6.212-3.6v-7.197l6.212 3.6z",
             width: 0.,
         },
+        sp(&[
+            circle(6., 5., 2.),
+            circle(6., 19., 2.),
+            circle(17., 7., 2.),
+            p("M6 7v10M17 9v1a5 5 0 0 1-5 5H6"),
+        ]),
     ];
     register(icons);
 }

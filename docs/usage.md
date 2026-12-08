@@ -175,9 +175,9 @@ podbag upgrade                               # update the CLI and installed Desk
 
 ## Coding task sandboxes
 
-`podbag sandbox` runs commands in a normal Podbag container with its own copy of a
-workspace. Create one sandbox per task. Give each sandbox a different name to run
-tasks concurrently.
+`podbag sandbox` runs commands in a normal Podbag container with a private
+writable workspace. Create one sandbox per task. Give each sandbox a different
+name to run tasks concurrently.
 
 ```sh
 podbag sandbox create --name agent-tests --image node:22 --workspace .
@@ -210,6 +210,47 @@ podbag sandbox rm agent-tests
   source directory must be shared with the VM so the CLI can read it for the copy.
   Each sandbox shares the Linux kernel with the engine and its other containers.
   Use a dedicated VM for code that requires a stronger isolation boundary.
+
+
+### Sandboxes from Git commits
+
+Use `--repo` to start from a committed tree in a local Git repository. The default
+revision is `HEAD`. Pass `--ref` for another revision.
+
+```sh
+podbag sandbox branches --repo .
+podbag sandbox create --name agent-git --image node:22 --repo . --ref main
+podbag sandbox list
+podbag sandbox exec agent-git -- npm test
+podbag sandbox stop agent-git
+podbag sandbox patch agent-git > agent-git.patch
+podbag sandbox rm agent-git
+git apply --check agent-git.patch
+```
+
+- Podbag caches the selected tree and base image together. Identical files with
+  the same Git mode share storage across snapshots. Each sandbox keeps its own
+  changes.
+- The snapshot contains the tracked files, executable bits, and symbolic links.
+  It contains the committed bytes of Git LFS pointers and other filtered files.
+  Submodules and non-UTF-8 repository paths or file names require a directory
+  sandbox prepared with `--workspace`.
+- `sandbox patch` writes additions, modifications, and deletions as a Git patch.
+  It includes the base commit ID when there are changes. Use the same base
+  commit when checking and applying the patch. Keep the source repository and its
+  base commit available for export.
+- The Git repository must be accessible to the engine. The engine needs Git
+  on `PATH`; the Podbag VM supplies it on macOS.
+
+Open **Git sandboxes** in Podbag Desktop and select a folder with **Browse**. Choose
+a local branch from the searchable list or enter a Git ref. Press **W** in `podbag tui`
+on the local engine to create a sandbox from the current repository. Select a branch
+to create the sandbox with a suggested name. Use **Options** to set a name or runtime
+image. In either interface, open a shell to work in `/workspace` and save a Git patch
+to recover the changes. `podbag sandbox branches --json` lists the current and local
+branches. `podbag sandbox list --json` lists the sandboxes and their pinned revisions.
+
+[Workspace architecture](images/git-sandboxes/architecture.png) · [10-branch benchmark](images/git-sandboxes/benchmark.png)
 
 ## How containers run
 

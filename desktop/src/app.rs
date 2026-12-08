@@ -49,6 +49,7 @@ pub enum Page {
     /// The local model runner.
     Models,
     Terraform,
+    Sandboxes,
     Extensions,
     Training,
     /// The practice session's containers and volumes (Training).
@@ -59,7 +60,7 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 13] = [
+    pub const ALL: [Page; 14] = [
         Page::Migrate,
         Page::Containers,
         Page::Images,
@@ -67,6 +68,7 @@ impl Page {
         Page::Networks,
         Page::Models,
         Page::Terraform,
+        Page::Sandboxes,
         Page::Extensions,
         Page::Training,
         Page::LabContainers,
@@ -103,6 +105,7 @@ impl Page {
             Page::Networks => "networks",
             Page::Models => "models",
             Page::Terraform => "terraform",
+            Page::Sandboxes => "sandboxes",
             Page::Extensions => "extensions",
             Page::Training => "training",
             Page::LabContainers => "lab-containers",
@@ -362,6 +365,7 @@ pub struct Desktop {
     pub registry_proxy: views::registry_proxy::Form,
     pub run: views::run::RunState,
     pub terraform: views::terraform::State,
+    pub sandboxes: views::sandboxes::State,
     pub models: views::models::ModelsState,
     pub settings_search: views::settings_search::SettingsSearch,
     pub sync: views::sync_shares::SyncState,
@@ -488,6 +492,7 @@ impl Desktop {
             registry_proxy: views::registry_proxy::Form::default(),
             run: views::run::RunState::default(),
             terraform: Default::default(),
+            sandboxes: Default::default(),
             models: views::models::ModelsState::default(),
             settings_search: views::settings_search::SettingsSearch::default(),
             sync: views::sync_shares::SyncState::default(),
@@ -588,6 +593,7 @@ impl Desktop {
         self.live = false;
         self.loaded = false;
         self.lists = Lists::default();
+        self.sandboxes = Default::default();
         views::compression::reset(self);
         self.builders = views::builders::Form::default();
         self.vm_storage = views::vm_storage::Form::default();
@@ -838,6 +844,17 @@ impl Desktop {
             AskFor::Socket => {
                 let result = self.switch_engine(&text).map(|()| None);
                 self.asked(result);
+            }
+            AskFor::SandboxPatch { session, id } => {
+                let (session, id) = (*session, id.clone());
+                let action = podbag_desktop_core::sandbox::Action::SavePatch(text.into());
+                let saved = self.t("sandbox.patchSaved");
+                self.jobs.run(move |api| {
+                    Done::Asked(
+                        api.sandbox_action(session, &id, &action)
+                            .map(|()| Some(saved)),
+                    )
+                });
             }
             AskFor::ModuleFile => {
                 if let Err(e) = views::training::chose_file(self, &text) {
@@ -1551,7 +1568,12 @@ impl Desktop {
             return; // from the engine used before
         }
         match ev {
-            Event::Changed { .. } => self.refresh_soon(),
+            Event::Changed { kind, .. } => {
+                self.refresh_soon();
+                if self.page == Page::Sandboxes && kind == Kind::Containers.event_type() {
+                    views::sandboxes::refresh(self);
+                }
+            }
             Event::Live { on, .. } => self.live = on,
             Event::Logs {
                 generation, lines, ..

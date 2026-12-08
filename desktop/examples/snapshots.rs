@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use podbag_desktop::{Desktop, Options, icons};
 use podbag_desktop_core::Backend;
 use podbag_desktop_core::mock::{Options as MockOptions, Scenario};
-use podbag_ui::load_fonts;
 use podbag_ui::testing::Harness;
 use podbag_ui::ui::UiView;
+use podbag_ui::{Synthetic, load_fonts};
 
 /// A picture: its name and the preview commands that lead to it.
 struct Shot {
@@ -67,6 +67,8 @@ const VIEW_SHOTS: &[(&str, &[&str], f32)] = &[
         1200.,
     ),
     ("terraform", &["nav terraform"], 1200.),
+    ("git-sandboxes", &["nav sandboxes"], 1200.),
+    ("git-sandbox-branches", &["nav sandboxes"], 1200.),
     ("models", &["nav models"], 1200.),
     (
         "models-report",
@@ -525,6 +527,35 @@ fn views(out: &Path, filter: &str, scale: f32) {
             let app = Desktop::new(backend, events, Options::inline());
             let width = wide.unwrap_or(*width);
             let mut h = Harness::with_fonts(UiView::new(app), width, height, load_fonts());
+            let sandbox_shot = matches!(*shot, "git-sandboxes" | "git-sandbox-branches");
+            let sample_repo = if cfg!(windows) {
+                r"C:\Projects\sample-app"
+            } else {
+                "/projects/sample-app"
+            };
+            if sandbox_shot {
+                use podbag_desktop_core::sandbox::{Action, DEFAULT_IMAGE, GitCreate};
+                let app = &h.view().app;
+                for (name, reference) in [
+                    ("agent-search", "feature/search"),
+                    ("agent-cache", "feature/cache"),
+                ] {
+                    app.api
+                        .sandbox_create(
+                            app.session,
+                            &GitCreate {
+                                name: name.into(),
+                                image: DEFAULT_IMAGE.into(),
+                                repo: PathBuf::from(sample_repo),
+                                reference: reference.into(),
+                            },
+                        )
+                        .unwrap();
+                }
+                app.api
+                    .sandbox_action(app.session, "sandbox-agent-cache", &Action::Stop)
+                    .unwrap();
+            }
             if *shot == "extensions" {
                 use podbag_desktop_core::extensions::Action;
                 let api = &h.view().app.api;
@@ -549,6 +580,16 @@ fn views(out: &Path, filter: &str, scale: f32) {
             for c in *commands {
                 h.view_mut().app.command(c);
                 h.repaint();
+            }
+            if sandbox_shot {
+                use podbag_ui::Id;
+                h.click_id(Id::of("sandbox-repo"));
+                h.input(Synthetic::Text(sample_repo.into()));
+                h.click_id(Id::of("sandbox-branches"));
+                h.message(podbag_desktop::Msg::Wake);
+                if *shot == "git-sandboxes" {
+                    h.click_id(Id::of(("sandbox-branch", "feature/search")));
+                }
             }
             if *shot == "terraform" {
                 h.view_mut()

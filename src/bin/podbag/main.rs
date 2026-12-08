@@ -267,8 +267,26 @@ fn wsl_argv(cli: &Cli, mut argv: Vec<String>) -> Result<Vec<String>, String> {
     }
     match &cli.cmd {
         Cmd::Sandbox {
-            cmd: args::SandboxCmd::Create(_),
-        } => rewrite(&mut argv, None, "--workspace", 1, wsl_path)?,
+            cmd: args::SandboxCmd::Create(a),
+        } => {
+            rewrite(
+                &mut argv,
+                None,
+                "--workspace",
+                usize::from(a.workspace.is_some()),
+                wsl_path,
+            )?;
+            rewrite(
+                &mut argv,
+                None,
+                "--repo",
+                usize::from(a.repo.is_some()),
+                wsl_path,
+            )?;
+        }
+        Cmd::Sandbox {
+            cmd: args::SandboxCmd::Branches { .. },
+        } => rewrite(&mut argv, None, "--repo", 1, wsl_path)?,
         Cmd::Run(a) | Cmd::Create(a) => {
             rewrite(&mut argv, Some('v'), "--volume", a.volume.len(), wsl_volume)?;
             let rootfs = usize::from(a.rootfs.is_some());
@@ -646,7 +664,13 @@ fn mac_command(cli: &Cli, argv: Vec<String>) -> podbag::macos::cli::Forward {
     match &cli.cmd {
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Create(a),
-        } => f.paths.push(a.workspace.clone()),
+        } => {
+            f.paths.extend(a.workspace.clone());
+            f.paths.extend(a.repo.clone());
+        }
+        Cmd::Sandbox {
+            cmd: args::SandboxCmd::Branches { repo, .. },
+        } => f.paths.push(repo.clone()),
         Cmd::Sandbox {
             cmd: args::SandboxCmd::Exec { interactive, .. },
         } => f.stdin = *interactive,

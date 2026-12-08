@@ -198,12 +198,23 @@ pub fn write_layer(
     space: XattrSpace,
     out: &mut dyn Write,
 ) -> std::io::Result<()> {
+    write_layer_under(upper, merged, space, "", out)
+}
+
+/// Write only the given top-level entry and its descendants. An empty name writes all entries.
+pub fn write_layer_under(
+    upper: &Path,
+    merged: &Path,
+    space: XattrSpace,
+    name: &str,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
     let (upper, merged) = (Root::open(upper)?, Root::open(merged)?);
     let mut w = Writer {
         tar: tar::Builder::new(out),
         links: HashMap::new(),
     };
-    w.upper_dir(&upper, &merged, "", space)?;
+    w.upper_dir(&upper, &merged, "", space, name)?;
     w.tar.finish()
 }
 
@@ -297,12 +308,22 @@ impl Writer<'_> {
         merged: &Root,
         rel: &str,
         space: XattrSpace,
+        scope: &str,
     ) -> std::io::Result<()> {
         for (name, st) in upper.children(rel)? {
+            if !scope.is_empty() && rel.is_empty() && scope != name {
+                continue;
+            }
             let child = join(rel, &name);
             if is_whiteout(&st) {
                 self.marker(&join(rel, &format!(".wh.{name}")))?;
                 continue;
+            }
+            if !scope.is_empty() && name.starts_with(".wh.") {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    format!("{child}: .wh. names are reserved for layer whiteouts"),
+                ));
             }
             if FileType::from_raw_mode(st.st_mode) != FileType::Directory {
                 self.entry(merged, &child, Some(&st))?;
@@ -321,7 +342,7 @@ impl Writer<'_> {
                 if opaque {
                     self.marker(&format!("{child}/.wh..wh..opq"))?;
                 }
-                self.upper_dir(upper, merged, &child, space)?;
+                self.upper_dir(upper, merged, &child, space, scope)?;
             }
         }
         Ok(())

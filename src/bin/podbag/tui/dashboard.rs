@@ -18,6 +18,10 @@ pub enum Change {
         name: String,
     },
     Notice(String),
+    SandboxShell {
+        id: String,
+        name: String,
+    },
     Engine(Choice),
     Vm(bool),
     Terminal,
@@ -74,6 +78,7 @@ impl Page {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Workflow {
     Terraform,
+    Sandboxes,
     Run,
     BrowseImage,
     Scan,
@@ -95,6 +100,10 @@ impl Workflow {
                 super::tools::terraform(ui, exe)?
             }
             Self::Terraform => return Err(Error::Back),
+            Self::Sandboxes if target.choice == Choice::Podbag && !in_practice() => {
+                return super::sandboxes::open(ui, exe);
+            }
+            Self::Sandboxes => return Err(Error::Back),
             Self::Run => return super::containers::create(ui, target, image),
             Self::BrowseImage => super::images::browse(ui, target, image)?,
             Self::Scan => super::containers::scan(ui, target, image)?,
@@ -163,13 +172,14 @@ pub fn open(
         keys.insert(2, "import.button")
     }
     if !in_practice() && target.choice == Choice::Podbag {
-        keys.push("nav.terraform");
+        keys.extend(["nav.sandboxes", "nav.terraform"]);
     }
     if !in_practice() {
         keys.extend(["run.button", "analysis.scan", "image.browse"]);
     }
     let i = ui.menu("col.actions", &keys)?;
     match keys[i] {
+        "nav.sandboxes" => return Workflow::Sandboxes.open(ui, target, exe, image),
         "nav.terraform" => return Workflow::Terraform.open(ui, target, exe, image),
         "run.button" => return Workflow::Run.open(ui, target, exe, image),
         "image.browse" => return Workflow::BrowseImage.open(ui, target, exe, image),

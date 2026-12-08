@@ -779,27 +779,36 @@ impl ContainerHandle {
         self.tar_of(
             #[cfg(target_os = "linux")]
             crate::linux::archive::ArchiveOp::Export,
+            "/",
         )
     }
 
     /// What changed since its image, as a layer tar (builds and `commit`).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn layer(&self) -> Result<CopyOut> {
+        self.layer_under("/")
+    }
+
+    /// The container's layer entries for one top-level path, or "/" for the whole layer.
+    #[doc(hidden)]
+    pub fn layer_under(&self, path: &str) -> Result<CopyOut> {
         self.tar_of(
             #[cfg(target_os = "linux")]
             crate::linux::archive::ArchiveOp::Layer,
+            path,
         )
     }
 
     fn tar_of(
         &self,
         #[cfg(target_os = "linux")] op: crate::linux::archive::ArchiveOp,
+        path: &str,
     ) -> Result<CopyOut> {
         #[cfg(target_os = "linux")]
         {
             let mut helper = self.archive_helper(
                 op,
-                "/",
+                path,
                 Default::default(),
                 std::process::Stdio::null(),
                 std::process::Stdio::piped(),
@@ -814,6 +823,7 @@ impl ContainerHandle {
         }
         #[cfg(not(target_os = "linux"))]
         {
+            let _ = path;
             Err(Error::unsupported_os())
         }
     }

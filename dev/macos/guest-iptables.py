@@ -1,4 +1,4 @@
-"""Add iptables and its shared libraries to the Linux guest's gen_init_cpio list."""
+"""Add iptables, Git, and their shared libraries to the Linux guest initramfs."""
 import re
 import subprocess
 from pathlib import Path
@@ -25,9 +25,10 @@ multiarch = subprocess.check_output(["gcc", "-print-multiarch"], text=True).stri
 binary = Path("/usr/sbin/xtables-legacy-multi")
 plugins = Path("/usr/lib") / multiarch / "xtables"
 installed = set()
-files = [binary, *sorted(plugins.glob("*.so"))]
-if len(files) == 1:
+extensions = sorted(plugins.glob("*.so"))
+if not extensions:
     raise SystemExit(f"iptables extensions missing from {plugins}")
+files = [binary, Path("/usr/bin/git"), *extensions]
 for path in files:
     add_file(path)
     libraries = subprocess.check_output(["ldd", path], text=True)

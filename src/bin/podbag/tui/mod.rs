@@ -15,6 +15,7 @@ mod native;
 mod preferences;
 mod pull;
 mod resources;
+mod sandboxes;
 mod session;
 mod settings;
 mod theme;
@@ -698,6 +699,10 @@ impl Runtime {
                 self.next_action = Some(next);
             }
             Ok(Change::Quit) => self.quit = true,
+            Ok(Change::SandboxShell { id, name }) => {
+                self.shell(&id, &name, terminal)?;
+                self.next_action = Some(Effect::Workflow(dashboard::Workflow::Sandboxes));
+            }
             Ok(Change::Training(launch)) => {
                 let mut cmd = std::process::Command::new(std::env::current_exe()?);
                 cmd.args(["lab", "start", &launch.module, "--lang", &launch.lang]);

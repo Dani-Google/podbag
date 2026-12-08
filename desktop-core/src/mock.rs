@@ -289,6 +289,7 @@ struct State {
     images: Vec<ImageSummary>,
     volumes: Vec<VolumeSummary>,
     networks: Vec<NetworkSummary>,
+    sandboxes: Vec<crate::sandbox::Summary>,
     kube: Value,
     local_cluster: Option<LocalCluster>,
     engine: EngineStatus,
@@ -888,6 +889,7 @@ impl Mock {
             images,
             volumes,
             networks: sample_networks(),
+            sandboxes: Vec::new(),
             kube: sample_kube(),
             local_cluster: None,
             selected: engine.engine.to_string(),
@@ -2318,7 +2320,103 @@ impl Api for Mock {
         })
     }
 
-    /// Start fails when Ollama is `missing`; a run waits for the gate.
+    fn sandbox_list(&self, token: u64) -> Result<Vec<crate::sandbox::Summary>, String> {
+        let state = lock(&self.state);
+        if state.token != token || state.selected != "podbag" {
+            return Err("Select the local Podbag engine.".into());
+        }
+        Ok(state.sandboxes.clone())
+    }
+
+    fn sandbox_branches(
+        &self,
+        token: u64,
+        _repo: &std::path::Path,
+    ) -> Result<crate::sandbox::Branches, String> {
+        self.sandbox_list(token)?;
+        Ok(crate::sandbox::Branches {
+            current: Some("main".into()),
+            names: ["feature/cache", "feature/search", "main"]
+                .map(str::to_owned)
+                .into(),
+        })
+    }
+
+    fn sandbox_create(&self, token: u64, spec: &crate::sandbox::GitCreate) -> Result<(), String> {
+        use crate::sandbox::{GitSource, Status, Summary};
+        spec.validate()?;
+        let mut state = lock(&self.state);
+        if state.token != token || state.selected != "podbag" {
+            return Err("Select the local Podbag engine.".into());
+        }
+        let name = spec.name.trim();
+        if state.sandboxes.iter().any(|s| s.name == name) {
+            return Err("A sandbox with that name already exists.".into());
+        }
+        let sequence = state.sandboxes.len() + 1;
+        state.sandboxes.push(Summary {
+            id: format!("sandbox-{name}"),
+            name: name.to_owned(),
+            image: spec.image.clone(),
+            status: Status::Running,
+            git: Some(GitSource {
+                repo: spec.repo.display().to_string(),
+                reference: spec.revision().to_owned(),
+                commit: format!("{sequence:08x}{sequence:032x}"),
+            }),
+        });
+        Ok(())
+    }
+
+    fn sandbox_action(
+        &self,
+        token: u64,
+        id: &str,
+        action: &crate::sandbox::Action,
+    ) -> Result<(), String> {
+        use crate::sandbox::{Action, Status};
+        use std::io::Write;
+        let mut state = lock(&self.state);
+        if state.token != token || state.selected != "podbag" {
+            return Err("Select the local Podbag engine.".into());
+        }
+        let i = state
+            .sandboxes
+            .iter()
+            .position(|s| s.id == id)
+            .ok_or("Sandbox not found.")?;
+        let sandbox = &mut state.sandboxes[i];
+        match action {
+            Action::Start => sandbox.status = Status::Running,
+            Action::Stop => sandbox.status = Status::Stopped,
+            Action::Remove if sandbox.status.active() => {
+                return Err("Stop the sandbox first.".into());
+            }
+            Action::Remove => {
+                state.sandboxes.remove(i);
+            }
+            Action::SavePatch(path) => {
+                let commit = sandbox
+                    .git
+                    .as_ref()
+                    .ok_or("Git sandbox required.")?
+                    .commit
+                    .clone();
+                drop(state);
+                if !path.is_absolute() {
+                    return Err("Enter an absolute path to a new patch file.".into());
+                }
+                let mut file = std::fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .open(path)
+                    .map_err(|e| e.to_string())?;
+                writeln!(file, "base-commit: {commit}").map_err(|e| e.to_string())?;
+            }
+        }
+        Ok(())
+    }
+
     fn models(&self, action: model_runner::Action) -> Result<Reply, Failure> {
         use model_runner::Action;
         self.opts.calls.push(format!("models {}", action.name()));

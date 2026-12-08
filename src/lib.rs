@@ -84,6 +84,8 @@ pub mod oci;
 #[doc(hidden)]
 pub mod paths;
 pub mod restart;
+/// Git snapshot sandbox records and local engine operations.
+pub mod sandbox;
 #[doc(hidden)]
 pub mod seccomp;
 #[cfg(unix)]

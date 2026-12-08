@@ -27,8 +27,9 @@ for tool in flex bison bc cpio zstd mkfs.ext4 gcc make; do command -v $tool >/de
 [ -e /usr/include/openssl/ssl.h ] || need+=(libssl)
 command -v musl-gcc >/dev/null || need+=(musl-gcc)
 [ -x /usr/sbin/xtables-legacy-multi ] || need+=(iptables)
+[ -x /usr/bin/git ] || need+=(git)
 if [ ${#need[@]} -gt 0 ]; then
-  sudo -n apt-get install -y -q build-essential flex bison bc cpio zstd e2fsprogs libelf-dev libssl-dev musl-tools iptables >/dev/null
+  sudo -n apt-get install -y -q build-essential flex bison bc cpio zstd e2fsprogs libelf-dev libssl-dev musl-tools iptables git >/dev/null
 fi
 
 # The kernel, checked against kernel.org's list of sha256 sums.

@@ -25,6 +25,7 @@ pub mod pull;
 pub mod registry_proxy;
 pub mod resources;
 pub mod run;
+pub mod sandboxes;
 pub mod settings;
 pub mod settings_search;
 pub mod sync_shares;
@@ -51,6 +52,7 @@ pub fn paint_main(d: &mut Desktop, ui: &mut Ui, r: Rect) {
         Page::LabContainers | Page::LabVolumes => practice::paint(d, ui, r),
         Page::Migrate => migrate::paint(d, ui, r),
         Page::Terraform => terraform::paint(d, ui, r),
+        Page::Sandboxes => sandboxes::paint(d, ui, r),
         Page::Models => models::paint(d, ui, r),
         Page::Extensions => extensions::paint(d, ui, r),
         page => {
@@ -79,6 +81,7 @@ pub fn entered(d: &mut Desktop) {
         Page::LabContainers | Page::LabVolumes => practice::entered(d),
         Page::Migrate => migrate::reload(d),
         Page::Models => models::entered(d),
+        Page::Sandboxes => sandboxes::refresh(d),
         Page::Extensions => extensions::refresh(d),
         Page::Settings => compression::read(d),
         _ => {}

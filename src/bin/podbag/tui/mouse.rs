@@ -241,6 +241,7 @@ mod tests {
     fn workflow_buttons_follow_the_tab_engine_and_terminal_width() {
         use super::super::dashboard::{Page, Workflow};
         let mut app = sample();
+        assert_eq!(app.on_key(key('W')), Effect::Workflow(Workflow::Sandboxes));
         app.on_key(key('2'));
         for (w, h) in [(128, 32), (80, 24)] {
             let shown = screen(&mut app, w, h);
@@ -249,6 +250,7 @@ mod tests {
                 ("I Image details", Workflow::BrowseImage),
                 ("S Scan image", Workflow::Scan),
                 ("M Import from Docker", Workflow::Import),
+                ("W Git sandboxes", Workflow::Sandboxes),
                 ("T Terraform", Workflow::Terraform),
             ] {
                 assert_eq!(
