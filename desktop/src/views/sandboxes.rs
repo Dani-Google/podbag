@@ -1,5 +1,7 @@
 //! Git snapshot workspaces on the local Podbag engine.
 
+mod quay;
+
 use super::blocks::{self, Buttons};
 use super::{TOOLBAR_H, title_bar};
 use crate::app::{Desktop, Page};
@@ -360,36 +362,52 @@ fn creation_progress(
     started: Instant,
 ) -> f32 {
     let now = ui.now();
-    let mut cy = y + blocks::heading(ui, x, y, w, &d.t("sandbox.creating"), 16.) + 12.;
-    let theme = ui.theme;
-    let width = w.min(380.);
-    let start = x + 18.;
-    let end = x + width - 18.;
-    let center = cy + 18.;
-    let from = start + 23.;
-    let to = end - 23.;
-    ui.p.rounded(Rect::new(from, center - 1., to - from, 2.), 1., theme.line);
-    // The engine reports completion only. A moving pulse keeps the duration open-ended.
-    let phase = (now.saturating_duration_since(started).as_secs_f32() / 1.4).fract();
-    let eased = phase * phase * (3. - 2. * phase);
-    let pulse = from + (to - from) * eased;
-    ui.p.rounded(Rect::new(pulse - 4., center - 4., 8., 8.), 4., theme.accent);
-    for (cx, icon) in [(start, Icon::GitSandbox), (end, Icon::Containers)] {
-        let tile = Rect::new(cx - 18., cy, 36., 36.);
-        ui.p.rounded(tile, 9., theme.accent_soft);
-        ui.p.icon(icon.id(), tile.center(20., 20.), theme.accent_text);
-    }
-    cy += 44.;
-    let half = (width - 16.) / 2.;
-    let style = ui.style().with_size(12.5);
-    let branch = branch_name(&d.sandboxes.reference);
-    ui.label(Rect::new(x, cy, half, 22.), branch, style, theme.ink2);
-    let label_w = ui.text(name, style).width.min(half);
+    let elapsed = now.saturating_duration_since(started);
+    let timer = format!("{}:{:02}", elapsed.as_secs() / 60, elapsed.as_secs() % 60);
+    let timer_style = ui.style().with_size(13.).mono();
+    let timer_width = ui.text(&timer, timer_style).width;
     ui.label(
-        Rect::new(x + width - label_w, cy, label_w, 22.),
+        Rect::new(x + w - timer_width, y, timer_width, 22.),
+        &timer,
+        timer_style,
+        ui.theme.ink2,
+    );
+    let mut cy =
+        y + blocks::heading(
+            ui,
+            x,
+            y,
+            w - timer_width - 12.,
+            &d.t("sandbox.creating"),
+            17.,
+        ) + 12.;
+    cy += quay::paint(ui, x, cy, w, elapsed.as_secs_f32()) + 10.;
+    let style = ui.style().with_size(13.);
+    let half = (w - 44.) / 2.;
+    let branch = branch_name(&d.sandboxes.reference);
+    let branch_width = ui.text(branch, style).width.min(half);
+    let name_width = ui.text(name, style).width.min(half);
+    ui.p.icon(
+        Icon::GitSandbox.id(),
+        Rect::new(x, cy + 3., 16., 16.),
+        ui.theme.ink2,
+    );
+    ui.label(
+        Rect::new(x + 22., cy, branch_width, 22.),
+        branch,
+        style,
+        ui.theme.ink,
+    );
+    ui.p.icon(
+        Icon::Containers.id(),
+        Rect::new(x + w - name_width - 22., cy + 3., 16., 16.),
+        ui.theme.ink2,
+    );
+    ui.label(
+        Rect::new(x + w - name_width, cy, name_width, 22.),
         name,
         style,
-        theme.ink,
+        ui.theme.ink,
     );
     ui.repaint_at(now + Duration::from_millis(40));
     cy + 22. - y
