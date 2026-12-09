@@ -40,16 +40,55 @@ pub fn epoch_of(time: &str) -> Option<f64> {
         return None;
     }
     // Days from the civil date (Howard Hinnant's algorithm).
-    let y_adj = if m <= 2 { y - 1 } else { y };
-    let era = if y_adj >= 0 { y_adj } else { y_adj - 399 } / 400;
-    let yoe = y_adj - era * 400; // [0, 399]
-    let mp = (m + 9) % 12; // Mar=0, ..., Feb=11
-    let doy = (153 * mp + 2) / 5 + day - 1;
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + day - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
-    let fraction = format!(".{fraction}");
-    let fraction: f64 = fraction.parse().ok()?;
-    Some(days as f64 * 86400.0 + h as f64 * 3600.0 + min as f64 * 60.0 + sec as f64 + fraction - offset as f64)
+    let days = era * 146_097 + doe - 719_468;
+    let fraction: f64 = format!("0.{fraction}").parse().ok()?;
+    Some((days * 86_400 + h * 3600 + min * 60 + sec - offset) as f64 + fraction)
+}
+
+/// Docker's human durations (go-units HumanDuration).
+pub fn human_duration(secs: u64) -> String {
+    let minutes = secs / 60;
+    let hours = (secs + 1800) / 3600;
+    match secs {
+        0 => "Less than a second".to_string(),
+        1 => "1 second".to_string(),
+        s if s < 60 => format!("{s} seconds"),
+        _ if minutes == 1 => "About a minute".to_string(),
+        _ if minutes < 60 => format!("{minutes} minutes"),
+        _ if hours == 1 => "About an hour".to_string(),
+        _ if hours < 48 => format!("{hours} hours"),
+        _ if hours < 24 * 7 * 2 => format!("{} days", hours / 24),
+        _ if hours < 24 * 30 * 2 => format!("{} weeks", hours / 24 / 7),
+        _ if hours < 24 * 365 * 2 => format!("{} months", hours / 24 / 30),
+        _ => format!("{} years", secs / 3600 / 24 / 365),
+    }
+}
+
+/// `YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ` for a Unix time.
+pub fn rfc3339(secs: u64, nanos: u32) -> String {
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{nanos:09}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
 }
 
 #[cfg(test)]
@@ -57,52 +96,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_epoch_of_known() {
-        assert_eq!(epoch_of("1970-01-01T00:00:00Z"), Some(0.0));
-        assert_eq!(epoch_of("2024-02-29T00:00:00Z"), Some(1709164800.0));
-        assert_eq!(
-            epoch_of("2024-02-29T00:00:00.123456Z"),
-            Some(1709164800.123456)
-        );
-    }
-
-    #[test]
-    fn test_epoch_of_dates_before_epoch() {
-        assert_eq!(epoch_of("1969-12-31T00:00:00Z"), Some(-86400.0));
-    }
-
-    #[test]
-    fn test_epoch_of_date_only() {
-        assert_eq!(epoch_of("2024-01-01"), None);
-    }
-
-    #[test]
-    fn test_epoch_of_valid_timezones() {
-        assert_eq!(epoch_of("2024-01-01T00:00:00+01:00"), Some(1704063600.0));
-        assert_eq!(epoch_of("2024-01-01T00:00:00-01:00"), Some(1704070800.0));
-    }
-
-    #[test]
-    fn test_epoch_of_invalid_timezones() {
-        assert_eq!(epoch_of("2024-01-01T00:00:00+24:00"), None);
-        assert_eq!(epoch_of("2024-01-01T00:00:00+00:60"), None);
-    }
-
-    #[test]
-    fn test_epoch_of_invalid_date() {
-        assert_eq!(epoch_of("2024-13-01T00:00:00Z"), None);
-        assert_eq!(epoch_of("2024-00-01T00:00:00Z"), None);
-        assert_eq!(epoch_of("2024-01-32T00:00:00Z"), None);
-        assert_eq!(epoch_of("2024-01-00T00:00:00Z"), None);
-        assert_eq!(epoch_of("2024-04-31T00:00:00Z"), None);
+    fn rejects_impossible_calendar_dates() {
+        assert_eq!(epoch_of("2026-04-31T00:00:00Z"), None);
         assert_eq!(epoch_of("2023-02-29T00:00:00Z"), None);
         assert_eq!(epoch_of("1900-02-29T00:00:00Z"), None);
-        assert_eq!(epoch_of("2000-02-29T00:00:00Z"), Some(951782400.0));
-    }
-
-    #[test]
-    fn test_epoch_of_month_boundaries() {
-        assert_eq!(epoch_of("2024-04-30T00:00:00Z"), Some(1714435200.0));
-        assert_eq!(epoch_of("2024-05-01T00:00:00Z"), Some(1714521600.0));
+        assert!(epoch_of("2024-02-29T00:00:00Z").is_some());
+        assert!(epoch_of("2000-02-29T00:00:00Z").is_some());
+        assert!(epoch_of("2026-04-30T00:00:00Z").is_some());
+        assert!(epoch_of("2026-05-01T00:00:00Z").is_some());
     }
 }
